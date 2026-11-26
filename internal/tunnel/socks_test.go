@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -443,34 +444,38 @@ func TestSocksReconcileFollowsTheHost(t *testing.T) {
 	}
 }
 
-// TestSocksReportsTheHalfOfThePairItOpened is
-// TestALocalForwardReportsTheHalfOfThePairItOpened for the proxy.
-func TestSocksReportsTheHalfOfThePairItOpened(t *testing.T) {
+// TestSocksFailsWhenOneHalfIsHeld is TestALocalForwardFailsWhenOneHalfIsHeld
+// for the proxy: a held IPv4 half fails the proxy rather than opening the IPv6
+// one alone over it.
+func TestSocksFailsWhenOneHalfIsHeld(t *testing.T) {
 	if !ipv6LoopbackAvailable() {
-		t.Skip("::1 cannot be listened on here, so there is no IPv6 half to open")
+		t.Skip("::1 cannot be listened on here, so there is no IPv6 half to hold against")
 	}
 
-	targetIP, targetPort := startEchoService(t, "echo:")
 	port := freeDualStackPort(t)
 	holdIPv4Loopback(t, port)
 
 	f := newSocksFixture(t, port, "")
 	f.reconcile(t)
 
-	state := waitSocksConnected(t, f.m, 3)
-	if state.OpenReach != openReachV6 {
-		t.Fatalf("the proxy reports open_reach %q with 127.0.0.1 held, want %q", state.OpenReach, openReachV6)
+	var state SocksState
+	waitFor(t, localTestTimeout, "the proxy to report the held half", func() bool {
+		s, ok := f.m.SocksStatus(3)
+		state = s
+		return ok && s.Status == localStatusError
+	})
+
+	if !strings.Contains(state.LastError, ":"+strconv.Itoa(port)) {
+		t.Fatalf("the proxy reports the error %q, want the held port named", state.LastError)
+	}
+	if state.OpenReach != "" {
+		t.Fatalf("a proxy that opened neither half reports open_reach %q, want it empty", state.OpenReach)
 	}
 
-	ip := netip.MustParseAddr(targetIP).As4()
-
-	conn := dialSocks(t, state, port)
-	socksGreet(t, conn)
-	if rep := socksRequest(t, conn, socksCmdConnect, socksAtypIPv4, ip[:], targetPort); rep != socksRepSucceeded {
-		t.Fatalf("CONNECT through the half that opened was answered with %d", rep)
-	}
-	if got := socksExchange(t, conn, "ping"); got != "echo:ping" {
-		t.Fatalf("the answer through the half that opened was %q, want %q", got, "echo:ping")
+	if ln, err := net.Listen("tcp6", net.JoinHostPort("::1", strconv.Itoa(port))); err != nil {
+		t.Fatalf("the IPv6 half is still held after the proxy failed: %v", err)
+	} else {
+		_ = ln.Close()
 	}
 }
 

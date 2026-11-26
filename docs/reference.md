@@ -3840,20 +3840,25 @@ not a port that is up or down, so the status screen never says a port is open.
 ### Which half of a local forward or proxy opened
 
 A local forward and a SOCKS5 proxy open their port on the Tunnel Manager
-server, on both addresses of their scope, and stand once one of the two has
-opened. Which of them did is `open_reach` on the forward, on its status row and
-in `GET /api/host/:id/local-forward`, and `socks_open_reach` on the Host for its
+server, on both addresses of their scope. They stand on both, or on the one
+whose family is the only one this machine carries, where the other is not an
+address that could be opened at all: `::1` and `::` are not on a machine
+without IPv6, and the IPv4 half stands alone. Which of the two opened is
+`open_reach` on the forward, on its status row and in
+`GET /api/host/:id/local-forward`, and `socks_open_reach` on the Host for its
 proxy: `both`, `ipv4` where only `127.0.0.1` or `0.0.0.0` opened, `ipv6` where
 only `::1` or `::` did, and empty while nothing runs or before the first
-connection has opened the port. Neither opening is a forward in error and is
-reported on `status` and `last_error`.
+connection has opened the port. Opening the one half that the machine carries
+is not a forward in error, and is reported on `status` and `last_error`.
 
 **Here it is a measurement and not an answer.** The port is opened by this
-server itself, so a half that is missing is one this server could not open:
-another program already holds the port on that address, or the address is not
-available on it, as `::1` is not on a machine without IPv6. A client that
-connects to that address does not reach the forward. It reaches the program
-that holds it, or nothing.
+server itself, so a half that is missing is one whose family is not on this
+machine at all, as `::1` is not on a machine without IPv6. A port that another
+program already holds on one address is a different matter: the half over it is
+not opened, and the forward does not stand on the other half either, because a
+client that connected to the held address would reach that program and not the
+forward. Such a forward fails as a whole, with the held address named in
+`last_error`, the way a forward whose whole port is taken does.
 
 The status row of such a forward names the half that opened in `local`, the way
 a tunnel row does, and the status screen draws only that address under

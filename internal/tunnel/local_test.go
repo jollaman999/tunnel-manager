@@ -838,13 +838,14 @@ func holdIPv4Loopback(t *testing.T, port int) {
 	}()
 }
 
-// TestALocalForwardReportsTheHalfOfThePairItOpened is the IPv4 half of a
-// loopback forward held by another program. The forward opens the IPv6 half
-// alone and stands, it says so on open_reach, and the address that reports
-// gives is the one that carries a client to the target.
-func TestALocalForwardReportsTheHalfOfThePairItOpened(t *testing.T) {
+// TestALocalForwardFailsWhenOneHalfIsHeld is the IPv4 half of a loopback
+// forward held by another program. The forward does not open the IPv6 half
+// alone over it, because a client that connected to ::1 would reach that
+// program, so it fails as a whole with the held port named and open_reach
+// empty.
+func TestALocalForwardFailsWhenOneHalfIsHeld(t *testing.T) {
 	if !ipv6LoopbackAvailable() {
-		t.Skip("::1 cannot be listened on here, so there is no IPv6 half to open")
+		t.Skip("::1 cannot be listened on here, so there is no IPv6 half to hold against")
 	}
 
 	targetIP, targetPort := startEchoService(t, "echo:")
@@ -854,13 +855,23 @@ func TestALocalForwardReportsTheHalfOfThePairItOpened(t *testing.T) {
 	f := newLocalForwardFixture(t, models.BindScopeLoopback, localPort, targetIP, targetPort)
 	f.reconcile(t)
 
-	state := waitLocalStatus(t, f.m, f.key(), "the local forward to connect", isConnected)
-	if state.OpenReach != openReachV6 {
-		t.Fatalf("the forward reports open_reach %q with 127.0.0.1 held, want %q", state.OpenReach, openReachV6)
+	state := waitLocalStatus(t, f.m, f.key(), "the local forward to report the held half", func(state LocalForwardState) bool {
+		return state.Status == localStatusError
+	})
+
+	if !strings.Contains(state.LastError, ":"+strconv.Itoa(localPort)) {
+		t.Fatalf("the forward reports the error %q, want the held port named", state.LastError)
+	}
+	if state.OpenReach != "" {
+		t.Fatalf("a forward that opened neither half reports open_reach %q, want it empty", state.OpenReach)
 	}
 
-	if got := exchange(t, openedLoopback(t, state.OpenReach, localPort), "ping"); got != "echo:ping" {
-		t.Fatalf("the answer through the half that opened was %q, want %q", got, "echo:ping")
+	// Nothing of this server listens on the IPv6 half: the one listener on the
+	// port is the program holding the IPv4 one.
+	if ln, err := net.Listen("tcp6", net.JoinHostPort("::1", strconv.Itoa(localPort))); err != nil {
+		t.Fatalf("the IPv6 half is still held after the forward failed: %v", err)
+	} else {
+		_ = ln.Close()
 	}
 }
 
