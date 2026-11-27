@@ -1321,7 +1321,7 @@
   "tokens.scope-operations.label": "Reiniciar, actualizar, desinstalar y vaciar el registro",
   "tokens.scope-read.label": "Leer el estado y todas las listas",
   "tokens.scope-settings.label": "Cambiar los ajustes y el certificado",
-  "tokens.scope-transfer.label": "Exportar e importar",
+  "tokens.scope-transfer.label": "Exportar e importar (importar los ajustes también necesita el ámbito de ajustes)",
   "tokens.scope-tunnels.label": "Cambiar puertos de servicio, asignaciones y reenvíos locales",
   "tokens.scopes.error": "Marque al menos un ámbito.",
   "tokens.scopes.hint": "Marque solo lo que el script necesita. La lectura viene marcada; todos los demás ámbitos abren cambios.",

@@ -1321,7 +1321,7 @@
   "tokens.scope-operations.label": "إعادة التشغيل والتحديث وإزالة التثبيت وإفراغ السجل",
   "tokens.scope-read.label": "قراءة الحالة وكل القوائم",
   "tokens.scope-settings.label": "تغيير الإعدادات والشهادة",
-  "tokens.scope-transfer.label": "التصدير والاستيراد",
+  "tokens.scope-transfer.label": "التصدير والاستيراد (استيراد الإعدادات يحتاج صلاحية الإعدادات أيضًا)",
   "tokens.scope-tunnels.label": "تغيير منافذ الخدمة والتعيينات والتوجيهات المحلية",
   "tokens.scopes.error": "اختر صلاحية واحدة على الأقل.",
   "tokens.scopes.hint": "اختر ما يحتاجه السكربت فقط. القراءة مختارة من البداية، وكل صلاحية أخرى تفتح تغييرات.",

@@ -898,6 +898,12 @@ fieldset.field > label {
   color: var(--text);
 }
 
+/* A scope whose name runs onto a second line would otherwise take the room for
+   it out of its box, which then draws smaller than the boxes beside it. */
+fieldset.field > label > input {
+  flex-shrink: 0;
+}
+
 fieldset.field > small {
   margin-top: 0.15rem;
 }

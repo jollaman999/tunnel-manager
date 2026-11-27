@@ -3949,11 +3949,11 @@ func TestTheImportOfTheSettingsDoesNotAskForTheAccountPassword(t *testing.T) {
 }
 
 // transferServer is the installation served the way main serves it, behind the
-// session middleware, with a token that carries the transfer scope. It is what
+// session middleware, with a token that carries the scopes given. It is what
 // holds a token to the same answers a session gets: the middleware leaves the
 // account and the limiter on the context for either, and the password is
 // asked for all the same.
-func (i *transferInstall) transferServer(t *testing.T) (*echo.Echo, string) {
+func (i *transferInstall) transferServer(t *testing.T, scopes ...string) (*echo.Echo, string) {
 	t.Helper()
 
 	e := echo.New()
@@ -3973,7 +3973,7 @@ func (i *transferInstall) transferServer(t *testing.T) (*echo.Echo, string) {
 	cookies := csrfLoginCookies(t, e, loginBody(t, testUsername, testPassword))
 
 	rec := do(e, http.MethodPost, "/api/token",
-		`{"name":"backup","scopes":["`+TokenScopeTransfer+`"],"account_password":"`+testPassword+`"}`, cookies...) // hook:allow
+		`{"name":"backup","scopes":["`+strings.Join(scopes, `","`)+`"],"account_password":"`+testPassword+`"}`, cookies...) // hook:allow
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("the creation of the token answered %d, want 201: %s", rec.Code, rec.Body.String())
 	}
@@ -4003,7 +4003,7 @@ func TestATokenIsAskedForTheAccountPasswordToo(t *testing.T) {
 			install.registerHost(t, withKey)
 			install.registerHost(t, withPassword)
 
-			e, token := install.transferServer(t)
+			e, token := install.transferServer(t, TokenScopeTransfer)
 
 			send := func(accountPassword *string) *httptest.ResponseRecorder {
 				req := httptest.NewRequest(http.MethodPost, tc.path,
@@ -4039,7 +4039,7 @@ func TestATokenIsAskedForTheAccountPasswordToo(t *testing.T) {
 	t.Run("the import of the settings", func(t *testing.T) {
 		install := newTransferInstall(t)
 		file := install.exportSettings(t, testExportPassword)
-		e, token := install.transferServer(t)
+		e, token := install.transferServer(t, TokenScopeTransfer, TokenScopeSettings)
 
 		req := httptest.NewRequest(http.MethodPost, "/api/import/settings",
 			strings.NewReader(`{"password":`+jsonString(t, testExportPassword)+`,"file":`+jsonString(t, file)+`}`)) // hook:allow

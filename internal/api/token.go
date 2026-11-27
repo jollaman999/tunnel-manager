@@ -76,7 +76,8 @@ const (
 	TokenScopeHostKeys = "host-keys"
 	// TokenScopeSettings opens the settings and the certificate.
 	TokenScopeSettings = "settings"
-	// TokenScopeTransfer opens the exports and the imports.
+	// TokenScopeTransfer opens the exports and the imports. The import of the
+	// settings needs TokenScopeSettings beside it.
 	TokenScopeTransfer = "transfer"
 	// TokenScopeOperations opens what acts on the process itself: the
 	// restart, the update, the uninstall and emptying the log.
@@ -105,62 +106,67 @@ const (
 	TokenRoutePublic = "public"
 )
 
-// tokenRouteScopes is the scope each route needs, keyed by the method and the
-// route as echo names it. A route that is in none of the three tables is
-// refused to a token, so a route added later is closed to tokens until it is
-// written in here. TestEveryRouteIsInTheTokenTable in package main is what
-// makes that show.
-var tokenRouteScopes = map[string]string{
-	"GET /api/host":                           TokenScopeRead,
-	"GET /api/host/:id":                       TokenScopeRead,
-	"GET /api/host-key":                       TokenScopeRead,
-	"GET /api/host/:id/service-port":          TokenScopeRead,
-	"GET /api/host/:id/local-forward":         TokenScopeRead,
-	"GET /api/host/:id/local-forward/:number": TokenScopeRead,
-	"GET /api/service-port":                   TokenScopeRead,
-	"GET /api/service-port/:id":               TokenScopeRead,
-	"GET /api/service-port/:id/host":          TokenScopeRead,
-	"GET /api/status":                         TokenScopeRead,
-	"GET /api/status/:hostId":                 TokenScopeRead,
-	"GET /api/metrics":                        TokenScopeRead,
-	"GET /api/settings":                       TokenScopeRead,
-	"GET /api/certificate":                    TokenScopeRead,
-	"GET /api/logs":                           TokenScopeRead,
-	"GET /api/restart":                        TokenScopeRead,
-	"GET /api/update":                         TokenScopeRead,
+// tokenRouteScopes is the scopes each route needs, keyed by the method and the
+// route as echo names it. A token has to carry every scope its route names.
+// Most routes name one. The import of the settings names two, transfer and
+// settings: it is sealed with a password the sender picks and the account
+// password is not asked for, so with transfer alone a token that cannot change
+// one setting could change all of them by importing a file it made itself.
+//
+// A route that is in none of the three tables is refused to a token, so a
+// route added later is closed to tokens until it is written in here.
+// TestEveryRouteIsInTheTokenTable in package main is what makes that show.
+var tokenRouteScopes = map[string][]string{
+	"GET /api/host":                           {TokenScopeRead},
+	"GET /api/host/:id":                       {TokenScopeRead},
+	"GET /api/host-key":                       {TokenScopeRead},
+	"GET /api/host/:id/service-port":          {TokenScopeRead},
+	"GET /api/host/:id/local-forward":         {TokenScopeRead},
+	"GET /api/host/:id/local-forward/:number": {TokenScopeRead},
+	"GET /api/service-port":                   {TokenScopeRead},
+	"GET /api/service-port/:id":               {TokenScopeRead},
+	"GET /api/service-port/:id/host":          {TokenScopeRead},
+	"GET /api/status":                         {TokenScopeRead},
+	"GET /api/status/:hostId":                 {TokenScopeRead},
+	"GET /api/metrics":                        {TokenScopeRead},
+	"GET /api/settings":                       {TokenScopeRead},
+	"GET /api/certificate":                    {TokenScopeRead},
+	"GET /api/logs":                           {TokenScopeRead},
+	"GET /api/restart":                        {TokenScopeRead},
+	"GET /api/update":                         {TokenScopeRead},
 
-	"POST /api/host":       TokenScopeHosts,
-	"PUT /api/host/:id":    TokenScopeHosts,
-	"DELETE /api/host/:id": TokenScopeHosts,
+	"POST /api/host":       {TokenScopeHosts},
+	"PUT /api/host/:id":    {TokenScopeHosts},
+	"DELETE /api/host/:id": {TokenScopeHosts},
 
-	"POST /api/service-port":                     TokenScopeTunnels,
-	"PUT /api/service-port/:id":                  TokenScopeTunnels,
-	"DELETE /api/service-port/:id":               TokenScopeTunnels,
-	"PUT /api/host/:id/service-port":             TokenScopeTunnels,
-	"POST /api/host/:id/reconnect":               TokenScopeTunnels,
-	"POST /api/host/:id/local-forward":           TokenScopeTunnels,
-	"PUT /api/host/:id/local-forward/:number":    TokenScopeTunnels,
-	"DELETE /api/host/:id/local-forward/:number": TokenScopeTunnels,
+	"POST /api/service-port":                     {TokenScopeTunnels},
+	"PUT /api/service-port/:id":                  {TokenScopeTunnels},
+	"DELETE /api/service-port/:id":               {TokenScopeTunnels},
+	"PUT /api/host/:id/service-port":             {TokenScopeTunnels},
+	"POST /api/host/:id/reconnect":               {TokenScopeTunnels},
+	"POST /api/host/:id/local-forward":           {TokenScopeTunnels},
+	"PUT /api/host/:id/local-forward/:number":    {TokenScopeTunnels},
+	"DELETE /api/host/:id/local-forward/:number": {TokenScopeTunnels},
 
-	"POST /api/host/:id/host-key": TokenScopeHostKeys,
-	"POST /api/host-key":          TokenScopeHostKeys,
+	"POST /api/host/:id/host-key": {TokenScopeHostKeys},
+	"POST /api/host-key":          {TokenScopeHostKeys},
 
-	"PUT /api/settings":                     TokenScopeSettings,
-	"POST /api/settings/alert/test-webhook": TokenScopeSettings,
-	"POST /api/settings/alert/test-smtp":    TokenScopeSettings,
-	"POST /api/certificate/renew":           TokenScopeSettings,
-	"PUT /api/certificate":                  TokenScopeSettings,
+	"PUT /api/settings":                     {TokenScopeSettings},
+	"POST /api/settings/alert/test-webhook": {TokenScopeSettings},
+	"POST /api/settings/alert/test-smtp":    {TokenScopeSettings},
+	"POST /api/certificate/renew":           {TokenScopeSettings},
+	"PUT /api/certificate":                  {TokenScopeSettings},
 
-	"POST /api/export/tunnels":  TokenScopeTransfer,
-	"POST /api/import/tunnels":  TokenScopeTransfer,
-	"POST /api/export/settings": TokenScopeTransfer,
-	"POST /api/import/settings": TokenScopeTransfer,
+	"POST /api/export/tunnels":  {TokenScopeTransfer},
+	"POST /api/import/tunnels":  {TokenScopeTransfer},
+	"POST /api/export/settings": {TokenScopeTransfer},
+	"POST /api/import/settings": {TokenScopeTransfer, TokenScopeSettings},
 
-	"POST /api/restart":        TokenScopeOperations,
-	"POST /api/update/check":   TokenScopeOperations,
-	"POST /api/update/install": TokenScopeOperations,
-	"POST /api/uninstall":      TokenScopeOperations,
-	"POST /api/logs/clear":     TokenScopeOperations,
+	"POST /api/restart":        {TokenScopeOperations},
+	"POST /api/update/check":   {TokenScopeOperations},
+	"POST /api/update/install": {TokenScopeOperations},
+	"POST /api/uninstall":      {TokenScopeOperations},
+	"POST /api/logs/clear":     {TokenScopeOperations},
 }
 
 // tokenNeverRoutes are the routes no scope opens. What they read or change is
@@ -186,18 +192,19 @@ var tokenPublicRoutes = map[string]bool{
 }
 
 // TokenRouteRule says what a token needs to reach method on route, where route
-// is the path as echo registers it (/api/host/:id). It answers a scope,
-// TokenRouteNever, TokenRoutePublic, or "" for a route none of the tables
+// is the path as echo registers it (/api/host/:id). It answers the scopes the
+// route needs, every one of which a token has to carry; TokenRouteNever or
+// TokenRoutePublic as the only entry; or nil for a route none of the tables
 // names, which is refused to a token like a TokenRouteNever one is.
-func TokenRouteRule(method, route string) string {
+func TokenRouteRule(method, route string) []string {
 	key := method + " " + route
 
 	if tokenPublicRoutes[key] {
-		return TokenRoutePublic
+		return []string{TokenRoutePublic}
 	}
 
 	if tokenNeverRoutes[key] {
-		return TokenRouteNever
+		return []string{TokenRouteNever}
 	}
 
 	return tokenRouteScopes[key]
@@ -334,16 +341,17 @@ func (h *AuthHandler) serveToken(c *echo.Context, next echo.HandlerFunc, token s
 	method := c.Request().Method
 	route := c.Path()
 
-	rule := TokenRouteRule(method, route)
-	switch rule {
-	case "", TokenRouteNever, TokenRoutePublic:
+	needed := TokenRouteRule(method, route)
+	if len(needed) == 0 || needed[0] == TokenRouteNever || needed[0] == TokenRoutePublic {
 		return failure(c, http.StatusForbidden, errAuthTokenRouteRefused,
 			errorArgs{"method": method, "path": route})
 	}
 
-	if !tokenHasScope(found.Scopes, rule) {
-		return failure(c, http.StatusForbidden, errAuthTokenScopeMissing,
-			errorArgs{"scope": rule, "method": method, "path": route})
+	for _, scope := range needed {
+		if !tokenHasScope(found.Scopes, scope) {
+			return failure(c, http.StatusForbidden, errAuthTokenScopeMissing,
+				errorArgs{"scope": scope, "method": method, "path": route})
+		}
 	}
 
 	// The account is read for the reason the session path reads it: the calls

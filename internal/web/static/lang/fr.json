@@ -1321,7 +1321,7 @@
   "tokens.scope-operations.label": "Redémarrer, mettre à jour, désinstaller et vider le journal",
   "tokens.scope-read.label": "Lire l'état et toutes les listes",
   "tokens.scope-settings.label": "Modifier les paramètres et le certificat",
-  "tokens.scope-transfer.label": "Exporter et importer",
+  "tokens.scope-transfer.label": "Exporter et importer (l'import des paramètres demande aussi la portée des paramètres)",
   "tokens.scope-tunnels.label": "Modifier les ports de service, les affectations et les transferts locaux",
   "tokens.scopes.error": "Cochez au moins une portée.",
   "tokens.scopes.hint": "Ne cochez que ce dont le script a besoin. La lecture est cochée d'emblée ; toutes les autres portées ouvrent des modifications.",

@@ -43,6 +43,8 @@ const (
 	tokenReadPath  = "/api/status"
 	tokenHostsPath = "/api/host"
 	tokenListPath  = "/api/token"
+	// tokenImportSettingsPath is the one route that needs two scopes.
+	tokenImportSettingsPath = "/api/import/settings"
 	// tokenSlowPath is a read route whose handler does not return until the
 	// test lets it, so that requests can be held open inside the middleware.
 	tokenSlowPath = "/api/settings"
@@ -113,6 +115,7 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 	g.DELETE("/token/:id", authHandler.DeleteToken)
 	g.GET("/status", probe.handle)
 	g.POST("/host", probe.handle)
+	g.POST("/import/settings", probe.handle)
 
 	entered := make(chan struct{}, 64)
 	release := make(chan struct{})
@@ -440,6 +443,67 @@ func TestATokenIsRefusedAChangeItHasNoScopeFor(t *testing.T) {
 	rec = f.withBearer(http.MethodGet, tokenReadPath, "", writer.Token, "")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("a read with a hosts token answered %d, want 403", rec.Code)
+	}
+}
+
+// TestImportingSettingsNeedsTheSettingsScopeAsWell holds the import of the
+// settings to both scopes it touches. The file is sealed with a password the
+// sender picks and the account password is not asked for, so a transfer token
+// alone would otherwise change every setting the settings scope guards.
+func TestImportingSettingsNeedsTheSettingsScopeAsWell(t *testing.T) {
+	f := newTokenFixture(t)
+	cookies := f.signIn(t)
+
+	for _, tc := range []struct {
+		name    string
+		scopes  string
+		missing string
+	}{
+		{"transfer alone", `"transfer"`, TokenScopeSettings},
+		{"settings alone", `"settings"`, TokenScopeTransfer},
+		{"read and transfer", `"read","transfer"`, TokenScopeSettings},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			created := f.create(t, cookies, `{"name":"`+tc.name+`","scopes":[`+tc.scopes+`]}`)
+			before := f.probe.calls
+
+			rec := f.withBearer(http.MethodPost, tokenImportSettingsPath, "{}", created.Token, "")
+
+			var answer errorBody
+
+			err := json.Unmarshal(rec.Body.Bytes(), &answer)
+			if err != nil {
+				t.Fatalf("failed to decode the body %q: %v", rec.Body.String(), err)
+			}
+
+			if rec.Code != http.StatusForbidden || answer.Code != errAuthTokenScopeMissing {
+				t.Fatalf("the import answered %d %s, want 403 %s",
+					rec.Code, rec.Body.String(), errAuthTokenScopeMissing)
+			}
+
+			if answer.Args["scope"] != tc.missing {
+				t.Errorf("the refusal names the scope %q, want %q", answer.Args["scope"], tc.missing)
+			}
+
+			if f.probe.calls != before {
+				t.Errorf("the route was reached by a token without both of its scopes")
+			}
+		})
+	}
+
+	both := f.create(t, cookies, `{"name":"both","scopes":["settings","transfer"]}`)
+	before := f.probe.calls
+
+	rec := f.withBearer(http.MethodPost, tokenImportSettingsPath, "{}", both.Token, "")
+	if rec.Code != http.StatusOK || f.probe.calls != before+1 {
+		t.Fatalf("the import with both scopes answered %d and reached the route %d times, want 200 once: %s",
+			rec.Code, f.probe.calls-before, rec.Body.String())
+	}
+
+	rec = do(f.e, http.MethodPost, tokenImportSettingsPath, "{}", cookies...)
+	if rec.Code != http.StatusOK || f.probe.calls != before+2 {
+		t.Fatalf("the import with a session answered %d and reached the route %d times, want 200 once: %s",
+			rec.Code, f.probe.calls-before-1, rec.Body.String())
 	}
 }
 
@@ -906,9 +970,23 @@ func TestARefusedChangeLeavesTheTokens(t *testing.T) {
 // TestTheTokenTableNamesOnlyScopesThatExist keeps a typo in the table from
 // being a scope no token can ever be made with.
 func TestTheTokenTableNamesOnlyScopesThatExist(t *testing.T) {
-	for route, scope := range tokenRouteScopes {
-		if !isTokenScope(scope) {
-			t.Errorf("%s needs %q, which is not a scope", route, scope)
+	for route, scopes := range tokenRouteScopes {
+		if len(scopes) == 0 {
+			t.Errorf("%s is in the table with no scope", route)
+		}
+
+		named := map[string]bool{}
+
+		for _, scope := range scopes {
+			if !isTokenScope(scope) {
+				t.Errorf("%s needs %q, which is not a scope", route, scope)
+			}
+
+			if named[scope] {
+				t.Errorf("%s names %q twice", route, scope)
+			}
+
+			named[scope] = true
 		}
 
 		if tokenNeverRoutes[route] || tokenPublicRoutes[route] {
@@ -916,8 +994,12 @@ func TestTheTokenTableNamesOnlyScopesThatExist(t *testing.T) {
 		}
 
 		method, _, _ := strings.Cut(route, " ")
-		if (method == http.MethodGet) != (scope == TokenScopeRead) {
-			t.Errorf("%s needs %q: every read is the read scope and nothing else is", route, scope)
+		if method == http.MethodGet && (len(scopes) != 1 || scopes[0] != TokenScopeRead) {
+			t.Errorf("%s needs %q: every read is the read scope alone", route, scopes)
+		}
+
+		if method != http.MethodGet && named[TokenScopeRead] {
+			t.Errorf("%s needs %q: the read scope opens nothing but a read", route, scopes)
 		}
 	}
 }

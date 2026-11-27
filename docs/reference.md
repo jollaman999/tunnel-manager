@@ -2498,8 +2498,14 @@ A token reaches only the routes of the scopes it was made with:
 | `tunnels` | The `POST`, `PUT` and `DELETE` of `/api/service-port`, `PUT /api/host/:id/service-port`, `POST /api/host/:id/reconnect`, and the `POST`, `PUT` and `DELETE` of `/api/host/:id/local-forward` |
 | `host-keys` | `POST /api/host/:id/host-key`, `POST /api/host-key` |
 | `settings` | `PUT /api/settings`, `POST /api/settings/alert/test-webhook`, `POST /api/settings/alert/test-smtp`, `POST /api/certificate/renew`, `PUT /api/certificate` |
-| `transfer` | `/api/export/*`, `/api/import/*` |
+| `transfer` | `/api/export/*`, `/api/import/*`. `POST /api/import/settings` needs `settings` as well |
 | `operations` | `POST /api/restart`, `/api/update/check`, `/api/update/install`, `/api/uninstall`, `/api/logs/clear` |
+
+**`POST /api/import/settings` needs both `transfer` and `settings`.** The file is
+sealed with a password the sender picks and the account password is not asked
+for, so with `transfer` alone a token could change every setting `settings`
+guards by importing a file it made itself. A token that lacks either is answered
+`403` with the scope it lacks.
 
 No scope opens `GET` and `PUT /api/account`, `/api/token`, `POST /api/setup` or
 `POST /api/logout`: a token cannot read or change the credentials, make another

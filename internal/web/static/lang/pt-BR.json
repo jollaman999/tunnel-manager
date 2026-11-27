@@ -1321,7 +1321,7 @@
   "tokens.scope-operations.label": "Reiniciar, atualizar, desinstalar e esvaziar o log",
   "tokens.scope-read.label": "Ler o status e todas as listas",
   "tokens.scope-settings.label": "Alterar as configurações e o certificado",
-  "tokens.scope-transfer.label": "Exportar e importar",
+  "tokens.scope-transfer.label": "Exportar e importar (importar as configurações também exige o escopo de configurações)",
   "tokens.scope-tunnels.label": "Alterar portas de serviço, atribuições e encaminhamentos locais",
   "tokens.scopes.error": "Marque pelo menos um escopo.",
   "tokens.scopes.hint": "Marque só o que o script precisa. A leitura já vem marcada; todos os outros escopos abrem alterações.",

@@ -1321,7 +1321,7 @@
   "tokens.scope-operations.label": "Khởi động lại, cập nhật, gỡ cài đặt và làm trống nhật ký",
   "tokens.scope-read.label": "Đọc trạng thái và mọi danh sách",
   "tokens.scope-settings.label": "Thay đổi cài đặt và chứng chỉ",
-  "tokens.scope-transfer.label": "Xuất và nhập",
+  "tokens.scope-transfer.label": "Xuất và nhập (nhập cài đặt cũng cần phạm vi cài đặt)",
   "tokens.scope-tunnels.label": "Thay đổi cổng dịch vụ, việc gán và chuyển tiếp cục bộ",
   "tokens.scopes.error": "Hãy chọn ít nhất một phạm vi.",
   "tokens.scopes.hint": "Chỉ chọn những gì script cần. Quyền đọc được chọn sẵn; mọi phạm vi khác đều mở quyền thay đổi.",

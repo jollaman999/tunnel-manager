@@ -2213,8 +2213,13 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 | `tunnels` | `/api/service-port` の `POST`、`PUT`、`DELETE`、`PUT /api/host/:id/service-port`、`POST /api/host/:id/reconnect`、`/api/host/:id/local-forward` の `POST`、`PUT`、`DELETE` |
 | `host-keys` | `POST /api/host/:id/host-key`、`POST /api/host-key` |
 | `settings` | `PUT /api/settings`、`POST /api/settings/alert/test-webhook`、`POST /api/settings/alert/test-smtp`、`POST /api/certificate/renew`、`PUT /api/certificate` |
-| `transfer` | `/api/export/*`、`/api/import/*` |
+| `transfer` | `/api/export/*`、`/api/import/*`。`POST /api/import/settings` には `settings` も必要です |
 | `operations` | `POST /api/restart`、`/api/update/check`、`/api/update/install`、`/api/uninstall`、`/api/logs/clear` |
+
+**`POST /api/import/settings` には `transfer` と `settings` の両方が必要です。** ファイルは送る側が
+選んだパスワードで封じられ、アカウントのパスワードは求められないので、`transfer` だけで開くとトークンが
+自分で作ったファイルを取り込んで `settings` が守る設定をすべて変えられてしまいます。どちらかが欠けた
+トークンには、欠けているスコープを示す `403` が返ります。
 
 `GET` と `PUT /api/account`、`/api/token`、`POST /api/setup`、`POST /api/logout` はどのスコープでも
 開きません。トークンでアカウント情報を読むことも変えることも、トークンを増やすことも、セッションを得る

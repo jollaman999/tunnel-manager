@@ -1321,7 +1321,7 @@
   "tokens.scope-operations.label": "Restart, update, uninstall and empty the log",
   "tokens.scope-read.label": "Read the status and every list",
   "tokens.scope-settings.label": "Change the settings and the certificate",
-  "tokens.scope-transfer.label": "Export and import",
+  "tokens.scope-transfer.label": "Export and import (importing the settings also needs the settings scope)",
   "tokens.scope-tunnels.label": "Change service ports, assignments and local forwards",
   "tokens.scopes.error": "Tick at least one scope.",
   "tokens.scopes.hint": "Tick only what the script needs. Reading is ticked to begin with; every other scope opens changes.",

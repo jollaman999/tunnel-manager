@@ -2140,8 +2140,13 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 | `tunnels` | `/api/service-port` 의 `POST`, `PUT`, `DELETE`, `PUT /api/host/:id/service-port`, `POST /api/host/:id/reconnect`, `/api/host/:id/local-forward` 의 `POST`, `PUT`, `DELETE` |
 | `host-keys` | `POST /api/host/:id/host-key`, `POST /api/host-key` |
 | `settings` | `PUT /api/settings`, `POST /api/settings/alert/test-webhook`, `POST /api/settings/alert/test-smtp`, `POST /api/certificate/renew`, `PUT /api/certificate` |
-| `transfer` | `/api/export/*`, `/api/import/*` |
+| `transfer` | `/api/export/*`, `/api/import/*`. `POST /api/import/settings` 는 `settings` 도 함께 있어야 합니다 |
 | `operations` | `POST /api/restart`, `/api/update/check`, `/api/update/install`, `/api/uninstall`, `/api/logs/clear` |
+
+**`POST /api/import/settings` 는 `transfer` 와 `settings` 를 둘 다 요구합니다.** 파일은 보내는 쪽이
+고른 비밀번호로 잠기고 계정 비밀번호는 묻지 않으므로, `transfer` 만으로 열리면 토큰이 직접 만든 파일을
+가져와 `settings` 가 지키는 설정을 모두 바꿀 수 있습니다. 둘 중 하나가 없는 토큰은 빠진 권한을 담은
+`403` 을 받습니다.
 
 `GET` 과 `PUT /api/account`, `/api/token`, `POST /api/setup`, `POST /api/logout` 은 어떤 권한으로도
 열리지 않습니다. 토큰으로 계정 정보를 읽거나 바꾸거나, 토큰을 더 만들거나, 세션을 얻을 수 없습니다.

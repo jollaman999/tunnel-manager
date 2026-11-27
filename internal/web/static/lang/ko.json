@@ -1321,7 +1321,7 @@
   "tokens.scope-operations.label": "재시작, 업데이트, 제거, 로그 비우기",
   "tokens.scope-read.label": "상태와 모든 목록 읽기",
   "tokens.scope-settings.label": "설정과 인증서 변경",
-  "tokens.scope-transfer.label": "내보내기와 가져오기",
+  "tokens.scope-transfer.label": "내보내기와 가져오기 (설정 가져오기에는 설정 권한도 필요)",
   "tokens.scope-tunnels.label": "서비스 포트, 배정, 로컬 포워딩 변경",
   "tokens.scopes.error": "권한을 하나 이상 고르십시오.",
   "tokens.scopes.hint": "스크립트에 필요한 것만 고르십시오. 읽기만 처음부터 골라져 있고, 나머지 권한은 전부 변경을 엽니다.",

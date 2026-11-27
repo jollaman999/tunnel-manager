@@ -1916,8 +1916,12 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 | `tunnels` | `/api/service-port` 的 `POST`、`PUT`、`DELETE`，`PUT /api/host/:id/service-port`，`POST /api/host/:id/reconnect`，`/api/host/:id/local-forward` 的 `POST`、`PUT`、`DELETE` |
 | `host-keys` | `POST /api/host/:id/host-key`，`POST /api/host-key` |
 | `settings` | `PUT /api/settings`，`POST /api/settings/alert/test-webhook`，`POST /api/settings/alert/test-smtp`，`POST /api/certificate/renew`，`PUT /api/certificate` |
-| `transfer` | `/api/export/*`，`/api/import/*` |
+| `transfer` | `/api/export/*`，`/api/import/*`。`POST /api/import/settings` 还需要 `settings` |
 | `operations` | `POST /api/restart`、`/api/update/check`、`/api/update/install`、`/api/uninstall`、`/api/logs/clear` |
+
+**`POST /api/import/settings` 同时需要 `transfer` 和 `settings`。** 文件用发送方自选的密码加密，
+且不要求输入账号密码，若只凭 `transfer` 就能调用，令牌就能导入自己制作的文件，改掉 `settings` 所保护的全部设置。
+缺少其中任何一个的令牌会收到 `403`，其中写明缺少的权限范围。
 
 `GET` 和 `PUT /api/account`、`/api/token`、`POST /api/setup` 和 `POST /api/logout` 不对任何权限范围开放：
 令牌不能读取或修改账号信息，不能再创建令牌，也不能换成会话。像卸载这样需要再次输入账号密码的调用，

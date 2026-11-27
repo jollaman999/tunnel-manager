@@ -1321,7 +1321,7 @@
   "tokens.scope-operations.label": "再起動、更新、アンインストール、ログを空にする",
   "tokens.scope-read.label": "状態とすべての一覧の読み取り",
   "tokens.scope-settings.label": "設定と証明書の変更",
-  "tokens.scope-transfer.label": "エクスポートとインポート",
+  "tokens.scope-transfer.label": "エクスポートとインポート (設定のインポートには設定のスコープも必要)",
   "tokens.scope-tunnels.label": "サービスポート、割り当て、ローカルフォワードの変更",
   "tokens.scopes.error": "スコープを一つ以上選んでください。",
   "tokens.scopes.hint": "スクリプトに必要なものだけを選んでください。最初は読み取りだけが選ばれています。ほかのスコープはすべて変更を開きます。",

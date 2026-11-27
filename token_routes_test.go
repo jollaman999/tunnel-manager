@@ -20,7 +20,7 @@ func TestEveryRouteIsInTheTokenTable(t *testing.T) {
 	for _, route := range routerRoutes(t) {
 		method, path, _ := strings.Cut(route, " ")
 
-		if api.TokenRouteRule(method, path) == "" {
+		if len(api.TokenRouteRule(method, path)) == 0 {
 			t.Errorf("%s is registered in main.go and is not in the token table in "+
 				"internal/api/token.go. Give it a scope, or name it as a route no token reaches", route)
 		}

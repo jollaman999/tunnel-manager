@@ -1321,7 +1321,7 @@
   "tokens.scope-operations.label": "Neu starten, aktualisieren, deinstallieren und Log leeren",
   "tokens.scope-read.label": "Status und alle Listen lesen",
   "tokens.scope-settings.label": "Einstellungen und Zertifikat ändern",
-  "tokens.scope-transfer.label": "Exportieren und importieren",
+  "tokens.scope-transfer.label": "Exportieren und importieren (der Import der Einstellungen braucht auch den Bereich Einstellungen)",
   "tokens.scope-tunnels.label": "Service-Ports, Zuweisungen und lokale Weiterleitungen ändern",
   "tokens.scopes.error": "Wählen Sie mindestens einen Bereich.",
   "tokens.scopes.hint": "Wählen Sie nur, was das Skript braucht. Lesen ist vorausgewählt; jeder andere Bereich öffnet Änderungen.",
