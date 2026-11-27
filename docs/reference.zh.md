@@ -801,6 +801,14 @@ sudo ./tunnel-manager-linux-amd64 -install -bin /opt/tunnel-manager/tunnel-manag
   -db /opt/tunnel-manager/tunnel-manager.db
 ```
 
+**这两个路径里不能有服务管理器不按字面读取的字符。** 在 Linux 上，含有空格、引号、反斜杠、
+换行或制表符之类的控制字符、`%`、`$` 的路径都不接受：unit 会把命令行拆成单词，换行会在 unit 里
+另起一行，systemd 会把 `%h` 之类当作说明符、把 `${PATH}` 之类当作环境变量，换成它们的值。
+在 Windows 上，含有 `%` 的路径不接受，因为服务控制管理器会把它当作 `%ProgramData%` 这类环境变量
+的开头。在 macOS 上，含有控制字符的路径不接受，因为其中大部分 LaunchDaemon 的 plist 根本存不下；
+空格、引号、`%`、`$` 在那里没有问题，因为 plist 把每个路径作为一个转义过的字符串保存。这样的路径在
+复制或注册任何东西之前就会被拒绝。
+
 **装上去的是最新的发布版本，不一定是刚才运行的那个文件。** `-install` 从 GitHub 读取最新的
 发布版本，下载对应这个平台和架构的文件。它先用程序里带的发布公钥核对 `SHA256SUMS.sig`，也就是
 这个发布版本的 `SHA256SUMS` 的签名，再读出 `SHA256SUMS` 第一行写的版本（见[安装与运行](#安装与运行)），

@@ -1033,6 +1033,19 @@ sudo ./tunnel-manager-linux-amd64 -install -bin /opt/tunnel-manager/tunnel-manag
   -db /opt/tunnel-manager/tunnel-manager.db
 ```
 
+**Some characters cannot be in these two paths, because the service manager
+would not read them as themselves.** On Linux a path may not hold a space, a
+quote, a backslash, a control character such as a line break or a tab, a `%`
+or a `$`: the unit splits its command line into words, a line break would start
+a line of the unit of its own, and systemd reads `%h` and the like as a
+specifier and `${PATH}` and the like as a variable and puts their values in
+their place. On Windows a path may not hold a `%`, which the service control
+manager reads as the start of an environment variable such as `%ProgramData%`.
+On macOS a path may not hold a control character, most of which a
+LaunchDaemon plist cannot carry at all; a space, a quote, a `%` and a `$` are
+fine there, since the plist carries each path as one escaped string. Such a
+path is refused before anything is copied or registered.
+
 **The binary that is installed is the latest release, and not necessarily the
 file that was run.** `-install` reads the newest release from GitHub and
 downloads the asset for this platform and architecture. First it checks

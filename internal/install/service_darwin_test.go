@@ -145,6 +145,114 @@ func TestLaunchdPlistEscapesPaths(t *testing.T) {
 	}
 }
 
+// TestCheckPlistPaths covers what CheckPlan and Register refuse before the plist
+// is written: a control character in either path. A % and a $ pass, since the
+// plist writes them as themselves and nothing on this platform reads them as
+// anything else, and so does a space, which the default data directory has.
+func TestCheckPlistPaths(t *testing.T) {
+	const executable = "/usr/local/bin/tunnel-manager"
+
+	cases := []struct {
+		name   string
+		plan   Plan
+		refuse bool
+	}{
+		{name: "the default paths", plan: plannedFor("darwin")},
+		{
+			name: "a percent sign and a dollar sign",
+			plan: Plan{ExecutablePath: "/opt/100%/tunnel-manager", DatabaseFile: "/opt/%h/${PATH}/a$b/tm.db"},
+		},
+		{
+			name: "an ampersand and an angle bracket",
+			plan: Plan{ExecutablePath: "/usr/local/bin/tunnel & manager", DatabaseFile: "/opt/<data>/tm.db"},
+		},
+		{
+			name:   "a line break in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm\n/tm.db"},
+			refuse: true,
+		},
+		{
+			name:   "a carriage return in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm\r/tm.db"},
+			refuse: true,
+		},
+		{
+			name:   "a tab in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm\tdata/tm.db"},
+			refuse: true,
+		},
+		{
+			name:   "a NUL in the executable path",
+			plan:   Plan{ExecutablePath: "/opt/tm\x00/tunnel-manager", DatabaseFile: "/opt/tm.db"},
+			refuse: true,
+		},
+		{
+			name:   "a 0x01 in the executable path",
+			plan:   Plan{ExecutablePath: "/opt/tm\x01/tunnel-manager", DatabaseFile: "/opt/tm.db"},
+			refuse: true,
+		},
+		{
+			name:   "a 0x1f in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm\x1f/tm.db"},
+			refuse: true,
+		},
+		{
+			name:   "a DEL in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm\x7f/tm.db"},
+			refuse: true,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := checkPlistPaths(c.plan)
+
+			switch {
+			case c.refuse && err == nil:
+				t.Errorf("checkPlistPaths(%+v) allowed it, want a refusal", c.plan)
+			case !c.refuse && err != nil:
+				t.Errorf("checkPlistPaths(%+v) refused it: %v", c.plan, err)
+			case c.refuse && !strings.Contains(err.Error(), "control character"):
+				t.Errorf("checkPlistPaths(%+v) refused it with %q, want a refusal that names a control character",
+					c.plan, err)
+			case c.refuse:
+				t.Logf("refused as it should: %v", err)
+			}
+
+			allowed := (launchdService{}).CheckPlan(c.plan) == nil
+			if allowed == c.refuse {
+				t.Errorf("CheckPlan(%+v) does not answer as checkPlistPaths does", c.plan)
+			}
+		})
+	}
+}
+
+// TestLaunchdPlistLosesAControlCharacter holds the reason checkPlistPaths
+// refuses one: a path holding a character XML cannot carry is written as a
+// plist that names another path, so the job would start something else and an
+// uninstall would look for something else.
+func TestLaunchdPlistLosesAControlCharacter(t *testing.T) {
+	plan := Plan{
+		ExecutablePath: "/usr/local/bin/tunnel-manager",
+		DatabaseFile:   "/opt/tm\x01/tunnel-manager.db",
+	}
+
+	arguments, err := programArguments(launchdPlist(plan))
+	if err != nil {
+		t.Fatalf("the plist could not be parsed back: %v", err)
+	}
+
+	if len(arguments) != 3 {
+		t.Fatalf("the arguments read back are %q, want three", arguments)
+	}
+
+	if arguments[2] == plan.DatabaseFile {
+		t.Errorf("the database path %q read back as itself, so there is no reason left to refuse it", plan.DatabaseFile)
+	}
+
+	t.Logf("written %q, read back %q", plan.DatabaseFile, arguments[2])
+}
+
 // TestProgramArgumentsOfAHandWrittenPlist covers a file this package did not
 // write: other keys around the one that matters, a dictionary in a different
 // order, and whitespace of somebody else's editor. The plist is a text file on

@@ -164,14 +164,45 @@ func currentFrom(path string) (Installed, error) {
 	}, nil
 }
 
-// CheckPlan has nothing to refuse on this platform, so it answers nil.
+// CheckPlan answers whether these paths can be written into the plist and
+// started as themselves, which is what checkPlistPaths decides. Register asks
+// the same question again; this is the one that is asked before the executable
+// is copied, so a refusal leaves the machine as it was.
+func (launchdService) CheckPlan(plan Plan) error {
+	return checkPlistPaths(plan)
+}
+
+// checkPlistPaths refuses a path with a control character in it.
 //
 // The plist carries the executable and its arguments as separate <string>
 // elements of ProgramArguments, so a path with a space or a quote in it goes in
 // and comes back out as the one path it is - the default data directory here is
 // /Library/Application Support/tunnel-manager, which has a space in it. There
-// is no splitting on words to survive, the way a systemd command line has.
-func (launchdService) CheckPlan(Plan) error {
+// is no splitting on words to survive, the way a systemd command line has, and
+// a % or a $ is written as itself.
+//
+// A control character is another matter. XML has no way to hold most of them,
+// and xml.EscapeText writes those as U+FFFD instead, so the plist would name a
+// path that is not the one installed - one the job cannot start from and an
+// uninstall cannot find. The few XML does hold - a line break, a tab, DEL - are
+// refused along with the rest, which is the range the systemd backend refuses
+// as well; a path holding one is not a path anybody names on purpose.
+func checkPlistPaths(plan Plan) error {
+	for _, path := range []struct {
+		what  string
+		value string
+	}{
+		{what: "executable", value: plan.ExecutablePath},
+		{what: "database file", value: plan.DatabaseFile},
+	} {
+		if strings.IndexFunc(path.value, isControlCharacter) >= 0 {
+			return fmt.Errorf("the %s path %q holds a control character such as a line break or a tab, "+
+				"which a LaunchDaemon plist cannot carry as itself, so the service would start with another path. "+
+				"Choose a path without one",
+				path.what, path.value)
+		}
+	}
+
 	return nil
 }
 
@@ -186,7 +217,12 @@ func (launchdService) CheckPlan(Plan) error {
 // writes afresh. Enabling a job that was never disabled asks for the state it
 // was already in. (Read from the manual of launchctl and not run on a Mac.)
 func (launchdService) Register(plan Plan, existing *Installed) error {
-	err := writePlist(plistPathFor(existing), launchdPlist(plan))
+	err := checkPlistPaths(plan)
+	if err != nil {
+		return err
+	}
+
+	err = writePlist(plistPathFor(existing), launchdPlist(plan))
 	if err != nil {
 		return err
 	}

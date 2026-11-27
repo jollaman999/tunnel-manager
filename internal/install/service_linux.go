@@ -520,6 +520,14 @@ func execStartExecutable(value string) (string, error) {
 // reads it would remove a path that is not the one installed. Refusing before
 // anything is written is the honest answer; the alternative is an installation
 // that cannot be removed.
+//
+// Some characters are not carried as themselves at all. A line break ends the
+// ExecStart line, so whatever follows it in the path is read as a directive of
+// its own - an ExecStartPre= that runs as root before the service - and the
+// other control characters have no business in a line of a unit file either.
+// systemd replaces a % and what follows it with a specifier such as %h, and a
+// $ with an environment variable such as ${PATH}, so the service would be
+// started with a path that is not the one named here.
 func checkUnitPaths(plan Plan) error {
 	if !filepath.IsAbs(plan.ExecutablePath) {
 		return fmt.Errorf("the executable has to be named by an absolute path for a systemd unit, not %q",
@@ -533,7 +541,21 @@ func checkUnitPaths(plan Plan) error {
 		{what: "executable", value: plan.ExecutablePath},
 		{what: "database file", value: plan.DatabaseFile},
 	} {
-		if strings.ContainsAny(path.value, " \t\"'\\") {
+		if strings.IndexFunc(path.value, isControlCharacter) >= 0 {
+			return fmt.Errorf("the %s path %q holds a control character such as a line break or a tab, "+
+				"which would end or break the line of the systemd unit it is written into. "+
+				"Choose a path without one",
+				path.what, path.value)
+		}
+
+		if strings.ContainsAny(path.value, "%$") {
+			return fmt.Errorf("the %s path %q holds a %% or a $, which systemd reads as a specifier or a variable "+
+				"and replaces with something else, so the service would start with another path. "+
+				"Choose a path without one",
+				path.what, path.value)
+		}
+
+		if strings.ContainsAny(path.value, " \"'\\") {
 			return fmt.Errorf("the %s path %q holds a space or a quote, which a systemd unit cannot carry "+
 				"in a way an uninstall could read back. Choose a path without one",
 				path.what, path.value)

@@ -391,26 +391,107 @@ func TestStateDirectoryName(t *testing.T) {
 
 // TestCheckUnitPaths covers what Register refuses before it writes anything.
 func TestCheckUnitPaths(t *testing.T) {
+	const executable = "/usr/local/bin/tunnel-manager"
+
 	cases := []struct {
 		name   string
 		plan   Plan
 		refuse bool
+		// reason is a part of the refusal that says why, so that a path refused
+		// for the wrong reason - or by a check that happens to come first - does
+		// not pass for the one the case is about.
+		reason string
 	}{
 		{name: "the default paths", plan: plannedFor("linux")},
+		{
+			name: "plain paths somewhere else",
+			plan: Plan{ExecutablePath: "/opt/tunnel-manager/tunnel-manager", DatabaseFile: "/srv/tm_5.1-data/tm.db"},
+		},
 		{
 			name:   "a relative executable",
 			plan:   Plan{ExecutablePath: "tunnel-manager", DatabaseFile: "/var/lib/tm.db"},
 			refuse: true,
+			reason: "absolute path",
 		},
 		{
 			name:   "a space in the executable path",
 			plan:   Plan{ExecutablePath: "/opt/tunnel manager/tunnel-manager", DatabaseFile: "/opt/tm.db"},
 			refuse: true,
+			reason: "a space or a quote",
 		},
 		{
 			name:   "a space in the database path",
-			plan:   Plan{ExecutablePath: "/usr/local/bin/tunnel-manager", DatabaseFile: "/opt/tm data/tm.db"},
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm data/tm.db"},
 			refuse: true,
+			reason: "a space or a quote",
+		},
+		{
+			// The line that would follow is a directive of the unit, which
+			// systemd runs as root before the service.
+			name:   "a line break in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/x\nExecStartPre=/bin/true"},
+			refuse: true,
+			reason: "control character",
+		},
+		{
+			name:   "a carriage return in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/x\rExecStartPre=/bin/true"},
+			refuse: true,
+			reason: "control character",
+		},
+		{
+			name:   "a tab in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm\tdata/tm.db"},
+			refuse: true,
+			reason: "control character",
+		},
+		{
+			name:   "a NUL in the executable path",
+			plan:   Plan{ExecutablePath: "/opt/tm\x00/tunnel-manager", DatabaseFile: "/opt/tm.db"},
+			refuse: true,
+			reason: "control character",
+		},
+		{
+			name:   "a 0x01 in the executable path",
+			plan:   Plan{ExecutablePath: "/opt/tm\x01/tunnel-manager", DatabaseFile: "/opt/tm.db"},
+			refuse: true,
+			reason: "control character",
+		},
+		{
+			name:   "a 0x1f in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm\x1f/tm.db"},
+			refuse: true,
+			reason: "control character",
+		},
+		{
+			name:   "a DEL in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm\x7f/tm.db"},
+			refuse: true,
+			reason: "control character",
+		},
+		{
+			name:   "a specifier in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/%h/tm.db"},
+			refuse: true,
+			reason: "specifier",
+		},
+		{
+			name:   "a percent sign in the executable path",
+			plan:   Plan{ExecutablePath: "/opt/100%/tunnel-manager", DatabaseFile: "/opt/tm.db"},
+			refuse: true,
+			reason: "specifier",
+		},
+		{
+			name:   "a variable in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/${PATH}/tm.db"},
+			refuse: true,
+			reason: "variable",
+		},
+		{
+			name:   "a dollar sign in the executable path",
+			plan:   Plan{ExecutablePath: "/opt/a$b/tunnel-manager", DatabaseFile: "/opt/tm.db"},
+			refuse: true,
+			reason: "variable",
 		},
 	}
 
@@ -423,6 +504,8 @@ func TestCheckUnitPaths(t *testing.T) {
 				t.Errorf("checkUnitPaths(%+v) allowed it, want a refusal", c.plan)
 			case !c.refuse && err != nil:
 				t.Errorf("checkUnitPaths(%+v) refused it: %v", c.plan, err)
+			case c.refuse && !strings.Contains(err.Error(), c.reason):
+				t.Errorf("checkUnitPaths(%+v) refused it with %q, want a refusal that says %q", c.plan, err, c.reason)
 			case c.refuse:
 				t.Logf("refused as it should: %v", err)
 			}

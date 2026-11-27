@@ -171,13 +171,42 @@ func (scmService) OpenFiles() ([]string, error) {
 		ErrOpenFilesUnknown)
 }
 
-// CheckPlan has nothing to refuse on this platform, so it answers nil.
+// CheckPlan answers whether these paths can be written into the registration
+// and started as themselves, which is what checkServicePaths decides. Register
+// asks the same question again; this is the one that is asked before the
+// executable is copied, so a refusal leaves the machine as it was.
+func (scmService) CheckPlan(plan Plan) error {
+	return checkServicePaths(plan)
+}
+
+// checkServicePaths refuses a path with a % in it.
 //
 // The command line the SCM keeps is quoted with syscall.EscapeArg and read back
 // by parseServiceCommand, which handles that quoting: the default install lives
 // under Program Files, so a path with a space in it is the ordinary case here
 // rather than one that has to be kept out.
-func (scmService) CheckPlan(Plan) error {
+//
+// The % is another matter. The SCM keeps the command line as the ImagePath of
+// the service, a REG_EXPAND_SZ value, and replaces a %NAME% in it with the
+// environment variable of that name when it starts the service. No quoting
+// keeps that from happening, so a path holding a % would start an executable
+// or open a database that is not the one named here.
+func checkServicePaths(plan Plan) error {
+	for _, path := range []struct {
+		what  string
+		value string
+	}{
+		{what: "executable", value: plan.ExecutablePath},
+		{what: "database file", value: plan.DatabaseFile},
+	} {
+		if strings.Contains(path.value, "%") {
+			return fmt.Errorf("the %s path %q holds a %%, which the service control manager reads as the start "+
+				"of an environment variable such as %%ProgramData%% and replaces with its value, so the service "+
+				"would start with another path. Choose a path without one",
+				path.what, path.value)
+		}
+	}
+
 	return nil
 }
 
@@ -190,6 +219,11 @@ func (scmService) CheckPlan(Plan) error {
 // services.msc among them - happens to have the old one open. Changing the
 // configuration has no such moment.
 func (scmService) Register(plan Plan, existing *Installed) error {
+	err := checkServicePaths(plan)
+	if err != nil {
+		return err
+	}
+
 	manager, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("failed to connect to the service control manager: %w", err)

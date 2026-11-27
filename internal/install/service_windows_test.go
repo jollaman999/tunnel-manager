@@ -188,6 +188,67 @@ func TestCommandLineRoundTrip(t *testing.T) {
 	}
 }
 
+// TestCheckServicePaths covers what CheckPlan and Register refuse before
+// anything is registered: a % in either path, which the SCM would read as the
+// start of an environment variable. The paths that pass are the ones the round
+// trip above writes, a space and a trailing backslash among them, since
+// refusing those would refuse the default install.
+func TestCheckServicePaths(t *testing.T) {
+	cases := []struct {
+		name   string
+		plan   Plan
+		refuse bool
+	}{
+		{name: "the default paths", plan: plannedFor("windows")},
+		{
+			name: "a space in both paths",
+			plan: Plan{
+				ExecutablePath: `D:\Tunnel Manager\bin\tunnel-manager.exe`,
+				DatabaseFile:   `D:\Tunnel Manager\data\tunnel-manager.db`,
+			},
+		},
+		{
+			name: "a trailing backslash in the database path",
+			plan: Plan{ExecutablePath: `C:\tm\tunnel-manager.exe`, DatabaseFile: `D:\Tunnel Data\`},
+		},
+		{
+			name:   "a variable in the executable path",
+			plan:   Plan{ExecutablePath: `C:\%TEMP%\tunnel-manager.exe`, DatabaseFile: `C:\tm\tm.db`},
+			refuse: true,
+		},
+		{
+			name:   "a variable in the database path",
+			plan:   Plan{ExecutablePath: `C:\tm\tunnel-manager.exe`, DatabaseFile: `%USERPROFILE%\tm.db`},
+			refuse: true,
+		},
+		{
+			name:   "a lone percent sign in the database path",
+			plan:   Plan{ExecutablePath: `C:\tm\tunnel-manager.exe`, DatabaseFile: `C:\100%\tm.db`},
+			refuse: true,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := checkServicePaths(c.plan)
+
+			switch {
+			case c.refuse && err == nil:
+				t.Errorf("checkServicePaths(%+v) allowed it, want a refusal", c.plan)
+			case !c.refuse && err != nil:
+				t.Errorf("checkServicePaths(%+v) refused it: %v", c.plan, err)
+			case c.refuse:
+				t.Logf("refused as it should: %v", err)
+			}
+
+			allowed := (scmService{}).CheckPlan(c.plan) == nil
+			if allowed == c.refuse {
+				t.Errorf("CheckPlan(%+v) does not answer as checkServicePaths does", c.plan)
+			}
+		})
+	}
+}
+
 // TestServiceConfig holds every value the service is registered with.
 //
 // These are the SCM half of the design's table for Windows - automatic start,
