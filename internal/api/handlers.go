@@ -222,6 +222,19 @@ func (h *Handler) sealPassword(password string) (string, error) {
 	return h.cipher.Encrypt(password)
 }
 
+// keyParseSlots bounds how many passphrase-protected keys are opened at once
+// across the API. Opening one runs the key's KDF, which is slow on purpose and
+// whose rounds the key itself carries, so a caller with a Host-writing token
+// that sends many at once would otherwise set that many cores working for as
+// long as each takes. One at a time keeps the cost to a single core, the way
+// crypto.passwordOpenSlots keeps the opening of an imported file to one. It
+// gates only the keys the API is handed: the keys stored Hosts are opened with
+// are read on the tunnel path, which is cached per Host and not reached here.
+//
+// A key with no passphrase does not run the KDF, so it takes no slot and its
+// check stays unserialized.
+var keyParseSlots = make(chan struct{}, 1)
+
 // sealPrivateKey checks the private key and the passphrase that were handed in
 // and returns the two as they are stored. An empty key gives two empty values,
 // which is a Host registered without one.
@@ -234,6 +247,14 @@ func (h *Handler) sealPrivateKey(keyPEM string, passphrase string) (string, stri
 	keyPEM = strings.TrimSpace(keyPEM)
 	if keyPEM == "" {
 		return "", "", nil
+	}
+
+	// Only a key sent with a passphrase runs the KDF, so only it takes the
+	// slot: a key without one is parsed straight and a wrong-but-cheap check
+	// is not made to wait behind a run of the KDF.
+	if passphrase != "" {
+		keyParseSlots <- struct{}{}
+		defer func() { <-keyParseSlots }()
 	}
 
 	_, err := tunnel.ParsePrivateKey(keyPEM, passphrase)
