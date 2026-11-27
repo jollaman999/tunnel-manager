@@ -9398,12 +9398,18 @@ async function readRestart() {
 // against rather than describing it: which directory that is depends on how the
 // service was started, and an operator looking at a browser cannot see it.
 //
-// The rule is the platform's own idea of an absolute path, so the sentence
-// about it has to be the platform's too. On Windows a path is absolute only
-// when it names a drive, and one that begins with a separator alone is not:
-// it is joined to the directory below like any other, which is the surprise
-// worth naming.
-function pathNote(set, whatItIs) {
+// The server takes a path under that directory and nothing else, and what it
+// refuses as absolute is the platform's own idea of an absolute path, so the
+// sentence about it has to be the platform's too. On Windows a path is absolute
+// only when it names a drive or a share, and one that begins with a separator
+// alone is not: it is joined to the directory like any other, which is the
+// surprise worth naming. Windows also opens a name with a colon in it, or one
+// that ends with a dot or a space, as a file of another name, and the server
+// refuses those there and nowhere else.
+//
+// The example is the default of the field, which is a path the server takes,
+// written with the separator of the platform.
+function pathNote(set, whatItIs, example) {
   const dir = set === null || set === undefined || typeof set.install_dir !== "string"
     ? "" : set.install_dir;
 
@@ -9411,25 +9417,24 @@ function pathNote(set, whatItIs) {
     return t("settings.path-base.hint", { what: whatItIs });
   }
 
-  // A drive letter and a colon is what Windows calls the start of an absolute
-  // path, and it is also how this screen can tell which platform it is looking
-  // at without being told.
-  const windows = /^[A-Za-z]:[\\/]/.test(dir);
+  // A drive letter and a colon, or two backslashes before the name of a
+  // server, is how a directory on Windows begins, and it is also how this
+  // screen can tell which platform it is looking at without being told.
+  const windows = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(dir);
 
+  // The example path is handed over whole rather than written into the
+  // catalog. A value is laid out as one run and what is written round it is
+  // not, so on a page that reads right to left a path written into the
+  // sentence is drawn in pieces, with its end before its beginning.
   if (windows) {
-    // The example path is handed over whole rather than built in the sentence
-    // out of the directory and a tail written into the catalog. A value is laid
-    // out as one run and what is written round it is not, so on a page that
-    // reads right to left the tail was carried off and the path was drawn in
-    // pieces, with its end before its beginning.
     return t("settings.path-windows.hint", {
       what: whatItIs,
       dir: dir,
-      example: dir.replace(/[\\/]+$/, "") + "\\logs\\tunnel-manager.log"
+      example: example.replace(/\//g, "\\")
     });
   }
 
-  return t("settings.path-unix.hint", { what: whatItIs, dir: dir });
+  return t("settings.path-unix.hint", { what: whatItIs, dir: dir, example: example });
 }
 
 function settingsForm(set) {
@@ -9451,7 +9456,7 @@ function settingsForm(set) {
         label: t("settings.key-file.label"),
         value: set.security_key_file,
         check: checkPath,
-        note: pathNote(set, t("settings.key-file.hint"))
+        note: pathNote(set, t("settings.key-file.hint"), "keys/tunnel-manager.key")
       },
       {
         name: "ui_default_language",
@@ -9492,7 +9497,7 @@ function loggingForm(set) {
       settingsField(
         { name: "logging_file_path", label: t("settings.log-file.label"),
           value: set.logging_file_path, check: checkPath },
-        pathNote(set, t("settings.log-file.hint"))
+        pathNote(set, t("settings.log-file.hint"), "logs/tunnel-manager.log")
       ),
       settingsField(boundCountField("logging_file_max_size", t("settings.log-size.label"),
         set.logging_file_max_size, 1048576, t("settings.log-size.error")), t("settings.log-size.hint")),

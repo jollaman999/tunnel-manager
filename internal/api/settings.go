@@ -54,8 +54,8 @@ type SettingsHandler struct {
 	// place as it is stored is left out of the comparison by name, so the copy
 	// standing still is not what decides whether a setting is reported.
 	startup settings.Settings
-	// installDir is the directory the database file is in, which is what a
-	// stored path that is not absolute is read against.
+	// installDir is the directory the database file is in, which is what the
+	// stored paths, every one of them relative, are read against.
 	installDir string
 	// databaseFile is the database file the process was started with. A save
 	// is held against its name, so that neither path setting names it or a
@@ -135,10 +135,11 @@ type settingsView struct {
 
 	PendingRestart []pendingSetting `json:"pending_restart"`
 
-	// InstallDir is the directory a stored path that is not absolute is read
-	// against. It is here so that the screen can say which directory that is
-	// rather than describe it, since what it is depends on how the service was
-	// started and the operator cannot see it from a browser.
+	// InstallDir is the directory the stored paths are read against, which
+	// every one of them is relative to. It is here so that the screen can say
+	// which directory that is rather than describe it, since what it is
+	// depends on how the service was started and the operator cannot see it
+	// from a browser.
 	InstallDir string `json:"install_dir"`
 
 	// SMTPPasswordSet says whether a password for the mail server is stored.
