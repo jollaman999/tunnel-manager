@@ -1167,8 +1167,9 @@ type storedPathRepair struct {
 }
 
 // repairStoredPaths puts a stored log file or encryption key file that names a
-// place outside the installation directory, or a file the installation keeps
-// something else in, back to its default, and hands back what it replaced. It
+// place outside the installation directory, a file the installation keeps
+// something else in, or on Windows a name Windows opens as another file, back
+// to its default, and hands back what it replaced. It
 // runs before the settings are read, because the read is what would otherwise
 // refuse such a row, and before the logger is opened, which is what would
 // write into the key or the database.
@@ -1204,8 +1205,8 @@ func (r storedPathRepair) log(logger *zap.Logger) {
 
 	for _, change := range r.changes {
 		logger.Warn("a stored path setting names a place outside the directory the database file "+
-			"is in or a file this installation keeps something else in, which is no longer allowed, "+
-			"and was put back to its default",
+			"is in, a file this installation keeps something else in, or a name Windows opens as "+
+			"another file, which is no longer allowed, and was put back to its default",
 			logid.SettingsSettingPutBackToDefault.Field(),
 			zap.String("setting", change.Name),
 			zap.String("from", change.From),

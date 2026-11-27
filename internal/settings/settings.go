@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/mail"
 	"net/url"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -373,6 +375,16 @@ func validateDataPath(setting string, path string) error {
 			"file is in, so it has to be a relative path and an absolute one is refused", setting, path)
 	}
 
+	// The names Windows reads as another file are names of their own
+	// everywhere else, and refusing them there would refuse a file that is
+	// nothing but itself.
+	if runtime.GOOS == "windows" {
+		err := validateWindowsName(setting, path)
+		if err != nil {
+			return err
+		}
+	}
+
 	cleaned := filepath.Clean(path)
 	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("invalid %s path: %s. It has to stay under the directory the database "+
@@ -385,6 +397,72 @@ func validateDataPath(setting string, path string) error {
 	}
 
 	return nil
+}
+
+// validateWindowsName refuses a path that Windows opens as a file other than
+// the one it spells.
+//
+// Windows takes a name apart before it opens it. A dot or a space at the end of
+// a name is dropped, so tunnel-manager.db. and "tunnel-manager.db " open the
+// database file, and a colon starts the name of a stream of the file before it,
+// so tunnel-manager.db::$DATA is the database file as well. Each of them is a
+// file of the installation spelt in a way the comparison of names in
+// ValidateFiles does not take for that file. A colon has no other use in a
+// relative path on Windows, and a name that ends with a dot or a space cannot
+// be created there under that name at all, so neither is a file somebody could
+// have meant.
+//
+// It is written without asking which platform it runs on, so that the rule can
+// be held to its cases on any of them; validateDataPath is what applies it on
+// Windows alone. Both separators are split on, because Windows takes either.
+// The . and .. that stand for a directory are not names, and they are left to
+// the rules that read the path as a whole.
+func validateWindowsName(setting string, path string) error {
+	if strings.ContainsRune(path, ':') {
+		return &windowsNameError{sentence: fmt.Sprintf("invalid %s path: %s. Windows reads a colon "+
+			"in a name as the start of a stream of the file before it, so a path with a colon in it "+
+			"is refused", setting, path)}
+	}
+
+	names := strings.FieldsFunc(path, func(r rune) bool {
+		return r == '/' || r == '\\'
+	})
+
+	for _, name := range names {
+		if name == "." || name == ".." {
+			continue
+		}
+
+		if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+			return &windowsNameError{sentence: fmt.Sprintf("invalid %s path: %s. Windows drops a dot "+
+				"or a space at the end of a name and opens the file without it, so a name that ends "+
+				"with one is refused", setting, path)}
+		}
+	}
+
+	return nil
+}
+
+// ErrWindowsName is what a path validateWindowsName refuses is told apart by.
+// An import puts such a path back to its default, as it does one outside the
+// installation, and it has to say which of the two it was: a path that is
+// inside the installation and is refused for how Windows reads it is not
+// helped by a reason that sends the operator looking for where it leaves.
+var ErrWindowsName = errors.New("a path Windows opens as another file")
+
+// windowsNameError is a refusal of validateWindowsName. It reads as the
+// sentence it was written with, which names the setting and the path, and is
+// ErrWindowsName to errors.Is.
+type windowsNameError struct {
+	sentence string
+}
+
+func (e *windowsNameError) Error() string {
+	return e.sentence
+}
+
+func (e *windowsNameError) Unwrap() error {
+	return ErrWindowsName
 }
 
 // initialPasswordFileName is the name the first startup writes the initial
@@ -461,6 +539,40 @@ func installFileNamed(path string, databaseFile string) *installFile {
 	return nil
 }
 
+// sameFile says whether two paths read against dir are one file on the disk
+// under two names: a hard link, a symbolic link, or a spelling the file system
+// takes for the name of a file that samePath does not, such as the short name
+// Windows gives a long one. It can only say so of files that are there, and a
+// path that names nothing, or that cannot be looked at, is not one of them; a
+// file created under it later is a new file of its own.
+func sameFile(dir string, a, b string) bool {
+	first, err := os.Stat(filepath.Join(dir, a))
+	if err != nil {
+		return false
+	}
+
+	second, err := os.Stat(filepath.Join(dir, b))
+	if err != nil {
+		return false
+	}
+
+	return os.SameFile(first, second)
+}
+
+// installFileReached returns the file of the installation that the path opens
+// under another name, or nil when it opens none of them.
+func installFileReached(path string, databaseFile string) *installFile {
+	dir := filepath.Dir(databaseFile)
+
+	for _, file := range installFiles(databaseFile) {
+		if sameFile(dir, path, file.name) {
+			return &file
+		}
+	}
+
+	return nil
+}
+
 // ValidateFiles holds the two path settings apart from each other and from the
 // files the installation keeps beside the database file.
 //
@@ -478,6 +590,13 @@ func installFileNamed(path string, databaseFile string) *installFile {
 // knows it can ask. The paths are read against the directory the database file
 // is in, which is what makes its base name the path a setting would name it by.
 //
+// A name is not the only way to reach a file. A link in the data directory, or
+// a spelling the file system resolves to a name of its own, opens the same file
+// under a path no comparison of names catches, so the files that are there are
+// also asked whether they are one file. The names are compared first because
+// they hold for a file that is not there yet: a log file that names the key
+// file before the first key is written still writes into it once it is.
+//
 // It expects both paths to have passed Validate.
 func (s *Settings) ValidateFiles(databaseFile string) error {
 	file := installFileNamed(s.SecurityKeyFile, databaseFile)
@@ -486,15 +605,32 @@ func (s *Settings) ValidateFiles(databaseFile string) error {
 			"and written into", keyFileSetting, s.SecurityKeyFile, file.what)
 	}
 
+	file = installFileReached(s.SecurityKeyFile, databaseFile)
+	if file != nil {
+		return fmt.Errorf("invalid %s path: %s. It is another name of %s, which the key would be "+
+			"read from and written into", keyFileSetting, s.SecurityKeyFile, file.what)
+	}
+
 	file = installFileNamed(s.LoggingFilePath, databaseFile)
 	if file != nil {
 		return fmt.Errorf("invalid %s path: %s. It names %s, which the log would be written into",
 			logFileSetting, s.LoggingFilePath, file.what)
 	}
 
+	file = installFileReached(s.LoggingFilePath, databaseFile)
+	if file != nil {
+		return fmt.Errorf("invalid %s path: %s. It is another name of %s, which the log would be "+
+			"written into", logFileSetting, s.LoggingFilePath, file.what)
+	}
+
 	if samePath(s.LoggingFilePath, s.SecurityKeyFile) {
 		return fmt.Errorf("invalid %s path: %s. It names the %s, which the log would be written into",
 			logFileSetting, s.LoggingFilePath, keyFileSetting)
+	}
+
+	if sameFile(filepath.Dir(databaseFile), s.LoggingFilePath, s.SecurityKeyFile) {
+		return fmt.Errorf("invalid %s path: %s. It is another name of the %s, which the log would "+
+			"be written into", logFileSetting, s.LoggingFilePath, keyFileSetting)
 	}
 
 	return nil
@@ -1194,8 +1330,8 @@ func SealLegacyAlertColumns(db *gorm.DB, cipher *crypto.Cipher) (bool, error) {
 }
 
 // RepairPaths puts a stored path that names a place outside the installation
-// directory, or one that ValidateFiles refuses against databaseFile, back to
-// its default, and reports what it changed so the caller can log it. It is run
+// directory, or one whose name ValidateFiles refuses against databaseFile, back
+// to its default, and reports what it changed so the caller can log it. It is run
 // by the startup, before the settings are read and before the logger the
 // settings describe is opened, which is what would write into the file.
 //

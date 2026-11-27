@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "ファイルにある {carried} 秒は、この設定の上限である 1 時間より長いため、代わりに {stored} を保存しました",
   "answer.import.reason.log_limit_over_ceiling.text": "ファイルにある {carried} は、この設定の上限である {stored} より大きいため、代わりに {stored} を保存しました",
   "answer.import.reason.path_outside.text": "ファイルにある {carried} は、データベースファイルがあるディレクトリの下のファイルを指していないため、代わりに {stored} を保存しました",
+  "answer.import.reason.path_windows_name.text": "ファイルにある {carried} は、Windows ではほかのファイルとして開かれます。Windows はコロンをストリームの始まりとして読み、名前の末尾の点や空白を落とすため、代わりに {stored} を保存しました",
   "answer.uninstall.file.database.text": "データベース",
   "answer.uninstall.file.database_shm.text": "データベースの共有メモリファイル",
   "answer.uninstall.file.database_wal.text": "データベースの先行書き込みログ",

@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -1521,6 +1523,19 @@ func TestAPathOutsideTheInstallationIsStoredAsTheDefault(t *testing.T) {
 		string(logid.SettingsSettingPutBackToDefault)))
 	if dropped.Len() != 2 {
 		t.Errorf("the log holds %d lines about a dropped path, want 2", dropped.Len())
+	}
+
+	// The rule that refused each path is on its line, since the message is the
+	// same for every rule.
+	for _, line := range dropped.All() {
+		fields := line.ContextMap()
+
+		reason, _ := fields["reason"].(string)
+		from, _ := fields["from"].(string)
+		if from == "" || !strings.Contains(reason, from) {
+			t.Errorf("the line about %v gives the reason %q, which does not name the path %q",
+				fields["setting"], reason, from)
+		}
 	}
 }
 
@@ -3512,6 +3527,51 @@ func TestADroppedPathNamesItsReason(t *testing.T) {
 				"the database file is in, so " + defaults.LoggingFilePath + " was stored instead",
 			reasonCode:   textImportReasonEmptyPathOutside,
 			reasonValues: textArgs{"stored": defaults.LoggingFilePath},
+		},
+	})
+}
+
+// TestADroppedPathNamesTheRuleItWasRefusedBy is the reason read from the
+// refusal rather than from the path. A path the Windows rule refuses is inside
+// the installation, and saying that it is not would send the operator looking
+// for where it leaves. The rule only refuses on Windows, so the refusal is
+// handed in here; TestAWindowsNameIsDroppedUnderItsOwnReason imports one there.
+func TestADroppedPathNamesTheRuleItWasRefusedBy(t *testing.T) {
+	defaults := settings.Defaults()
+
+	items := droppedPathItems([]droppedPath{
+		{
+			Change: settings.Change{Name: "logging.file.path", From: "tunnel-manager.db.",
+				To: defaults.LoggingFilePath},
+			refusal: fmt.Errorf("invalid log file path: %w", settings.ErrWindowsName),
+		},
+		{
+			Change: settings.Change{Name: "security.key_file", From: "../x.key",
+				To: defaults.SecurityKeyFile},
+			refusal: errors.New("invalid encryption key file path: ../x.key"),
+		},
+	})
+
+	raw, err := json.Marshal(map[string]interface{}{"items": items})
+	if err != nil {
+		t.Fatalf("failed to write the items: %v", err)
+	}
+
+	checkNamedItems(t, raw, []namedItem{
+		{
+			kind: "setting", name: "logging.file.path", action: transferSkipped,
+			reason: "the file carries tunnel-manager.db., which Windows opens as another file, since it " +
+				"reads a colon as the start of a stream and drops a dot or a space at the end of a name, " +
+				"so " + defaults.LoggingFilePath + " was stored instead",
+			reasonCode:   textImportReasonPathWindowsName,
+			reasonValues: textArgs{"carried": "tunnel-manager.db.", "stored": defaults.LoggingFilePath},
+		},
+		{
+			kind: "setting", name: "security.key_file", action: transferSkipped,
+			reason: "the file carries ../x.key, which does not name a file under the directory the " +
+				"database file is in, so " + defaults.SecurityKeyFile + " was stored instead",
+			reasonCode:   textImportReasonPathOutside,
+			reasonValues: textArgs{"carried": "../x.key", "stored": defaults.SecurityKeyFile},
 		},
 	})
 }

@@ -903,15 +903,28 @@ same file, and the database file is named by the file `-db` names, not by the
 default. The logger is opened before the key is read, so a log file on the key
 file writes into the key and the next start stops on a key it cannot read.
 
+**Another name for one of those files is refused as well.** When the path and
+the file are both there, they are compared as files and not only as names, so
+a hard link or a symbolic link to the database file, or a `logs` directory
+linked back onto the data directory, is refused when the setting is saved or
+imported. That comparison is made on the save and the import, not at the
+start. On Windows a path with a `:` in it and a name that ends with a dot or a
+space are refused too: Windows drops a dot or a space at the end of a name and
+reads a colon as the start of a stream of the file, so `tunnel-manager.db.`,
+`tunnel-manager.db ` and `tunnel-manager.db::$DATA` all open the database file.
+On Linux and macOS those are names of their own and are taken. An imported
+file that carries one on Windows has the default stored in its place, and
+`items` says so under `import.reason.path_windows_name`.
+
 A Tunnel Manager server that stored such a path while it was still accepted
 comes up on
 the default instead and says what it replaced. When the log file names the key
 file it is the log file that is put back:
 
 ```text
-warn  a stored path setting names a place outside the directory the database file is in
-      or a file this installation keeps something else in, which is no longer allowed,
-      and was put back to its default
+warn  a stored path setting names a place outside the directory the database file is in,
+      a file this installation keeps something else in, or a name Windows opens as another file,
+      which is no longer allowed, and was put back to its default
       {"setting": "logging.file.path", "from": "/var/log/tunnel-manager/x.log",
        "to": "logs/tunnel-manager.log"}
 ```
@@ -1752,7 +1765,7 @@ A save is refused before it is stored when a value would not hold:
 | `api_port` | 1 to 65535. A new port a local forward or a SOCKS5 proxy opens is refused with `409`, see [Local forwards](#local-forwards) |
 | `monitoring_interval_sec`, `reconcile_interval_sec` | 1 to 3600. An earlier version held them to no ceiling, and one it stored above 3600 is lowered to 3600 at the next start, with a warning in the log that names the setting and both values. A settings import lowers one the same way and lists it in `items` |
 | `reconnect_max_interval_sec` | 1 to 3600 |
-| `security_key_file`, `logging_file_path` | Not empty, and a path under the directory the database file is in: an absolute path and one that climbs out with `..` are refused. Neither may name the database file, its `-wal`, `-shm` or `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, or the other one, with the case ignored. See [Where the files go](#where-the-files-go) |
+| `security_key_file`, `logging_file_path` | Not empty, and a path under the directory the database file is in: an absolute path and one that climbs out with `..` are refused. Neither may name the database file, its `-wal`, `-shm` or `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, or the other one, with the case ignored, nor be a link to one of them that is already there. On Windows a `:` and a name that ends with a dot or a space are refused as well. See [Where the files go](#where-the-files-go) |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic` or `fatal` |
 | `logging_format` | `json` or `console` |
 | `logging_file_max_size` | 0 to 1048576 (MB). An earlier version held it to no ceiling, and one it stored above 1048576 is lowered to 1048576 at the next start, with a warning in the log that names the setting and both values. A settings import lowers one the same way and lists it in `items` |

@@ -593,6 +593,7 @@ const (
 
 	textImportReasonPathOutside         textCode = "import.reason.path_outside"
 	textImportReasonEmptyPathOutside    textCode = "import.reason.empty_path_outside"
+	textImportReasonPathWindowsName     textCode = "import.reason.path_windows_name"
 	textImportReasonIntervalOverCeiling textCode = "import.reason.interval_over_ceiling"
 	textImportReasonLogLimitOverCeiling textCode = "import.reason.log_limit_over_ceiling"
 )
@@ -612,6 +613,9 @@ var transferTexts = map[textCode]string{
 		"directory the database file is in, so {stored} was stored instead",
 	textImportReasonEmptyPathOutside: "the file carries an empty path, which does not name a file under the " +
 		"directory the database file is in, so {stored} was stored instead",
+	textImportReasonPathWindowsName: "the file carries {carried}, which Windows opens as another file, " +
+		"since it reads a colon as the start of a stream and drops a dot or a space at the end of a name, " +
+		"so {stored} was stored instead",
 	textImportReasonIntervalOverCeiling: "the file carries {carried} seconds, which is longer than the hour " +
 		"this setting is held to, so {stored} was stored instead",
 	textImportReasonLogLimitOverCeiling: "the file carries {carried}, which is above the {stored} " +
@@ -665,7 +669,8 @@ type importedTunnels struct {
 // store as the file has them, because what they may hold depends on the
 // installation reading the file rather than on the one that wrote it: both are
 // read against the directory the database file is in, and the settings package
-// refuses one that names a place outside it.
+// refuses one that names a place outside it or, on Windows, a spelling Windows
+// opens as another file.
 //
 // The pair is read and written through functions rather than through a pointer
 // into a settings.Settings, because the check below needs the same field of a
@@ -688,8 +693,9 @@ var importedDataPaths = []struct {
 	},
 }
 
-// acceptsDataPath asks the settings package whether it would store a path in
-// the field the setter writes.
+// dataPathRefusal asks the settings package whether it would store a path in
+// the field the setter writes, and hands back what it refuses the path for, or
+// nil when it would store it.
 //
 // It asks by holding the rule against a set of the defaults with that one
 // field changed, because the rule itself is not reachable from here: the
@@ -699,11 +705,19 @@ var importedDataPaths = []struct {
 // leaving the import storing what the startup then repairs behind the
 // operator's back. The defaults pass every other rule, so a set that is
 // refused here is refused for the path and for nothing else.
-func acceptsDataPath(write func(*settings.Settings, string), path string) bool {
+func dataPathRefusal(write func(*settings.Settings, string), path string) error {
 	probe := settings.Defaults()
 	write(&probe, path)
 
-	return probe.Validate() == nil
+	return probe.Validate()
+}
+
+// droppedPath is a path an import put back to its default, with what the
+// settings package refused it for, so that the reason the answer gives is the
+// one the rule gave rather than one guessed again from the path.
+type droppedPath struct {
+	settings.Change
+	refusal error
 }
 
 // dropPathsOutsideTheInstallation puts a path the settings package refuses back
@@ -728,26 +742,31 @@ func acceptsDataPath(write func(*settings.Settings, string), path string) bool {
 // the encryption key of the other installation is under.
 //
 // What it hands back is what RepairPaths hands back, a settings.Change per
-// path, so that the answer and the log line are written from one reading of
-// what happened rather than from two.
-func dropPathsOutsideTheInstallation(s *settings.Settings) []settings.Change {
+// path, together with the refusal, so that the answer and the log line are
+// written from one reading of what happened rather than from two.
+func dropPathsOutsideTheInstallation(s *settings.Settings) []droppedPath {
 	defaults := settings.Defaults()
 
-	dropped := make([]settings.Change, 0, len(importedDataPaths))
+	dropped := make([]droppedPath, 0, len(importedDataPaths))
 
 	for _, path := range importedDataPaths {
 		carried := path.read(s)
-		if acceptsDataPath(path.write, carried) {
+
+		refusal := dataPathRefusal(path.write, carried)
+		if refusal == nil {
 			continue
 		}
 
 		fallback := path.read(&defaults)
 		path.write(s, fallback)
 
-		dropped = append(dropped, settings.Change{
-			Name: path.name,
-			From: carried,
-			To:   fallback,
+		dropped = append(dropped, droppedPath{
+			Change: settings.Change{
+				Name: path.name,
+				From: carried,
+				To:   fallback,
+			},
+			refusal: refusal,
 		})
 	}
 
@@ -763,12 +782,21 @@ func dropPathsOutsideTheInstallation(s *settings.Settings) []settings.Change {
 // the same rule, since neither the log nor the key file can be turned off by
 // leaving it out, and a sentence with nothing where the path should be reads
 // as though the reason had been written wrong.
-func droppedPathItems(dropped []settings.Change) []transferItem {
+//
+// A path Windows opens as another file is inside the installation, and a
+// reason that says it is not would send the operator looking for where it
+// leaves. Which of the two it was is what the settings package refused it
+// for, and that is only ever the Windows rule on Windows.
+func droppedPathItems(dropped []droppedPath) []transferItem {
 	items := make([]transferItem, 0, len(dropped))
 
 	for _, change := range dropped {
 		reason := transferText{textImportReasonPathOutside,
 			textArgs{"carried": change.From, "stored": change.To}}
+		if errors.Is(change.refusal, settings.ErrWindowsName) {
+			reason = transferText{textImportReasonPathWindowsName,
+				textArgs{"carried": change.From, "stored": change.To}}
+		}
 		if change.From == "" {
 			reason = transferText{textImportReasonEmptyPathOutside, textArgs{"stored": change.To}}
 		}
@@ -2578,14 +2606,19 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 	// the same two halves: what the file asked for is gone once this has been
 	// stored, and it is the only place it is written down. The line is the
 	// warning it is there too, because the installation is now reading its
-	// encryption key somewhere other than the one the file named.
+	// encryption key somewhere other than the one the file named. Which rule
+	// refused the path is the sentence the settings package refused it with,
+	// carried beside the message rather than written into it, since a path
+	// outside the installation and one Windows opens as another file are
+	// refused for different reasons and the line is the same for both.
 	for _, change := range dropped {
-		h.hosts.logger.Warn("a path setting of an imported file names a place outside the directory "+
-			"the database file is in, which is not allowed, and was stored as its default",
+		h.hosts.logger.Warn("a path setting of an imported file is not allowed on this installation, "+
+			"and was stored as its default",
 			logid.SettingsSettingPutBackToDefault.Field(),
 			zap.String("setting", change.Name),
 			zap.String("from", change.From),
-			zap.String("to", change.To))
+			zap.String("to", change.To),
+			zap.String("reason", change.refusal.Error()))
 	}
 
 	for _, change := range lowered {

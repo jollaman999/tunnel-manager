@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "文件里的 {carried} 秒超过了这项设置的上限 1 小时，因此改为保存了 {stored}",
   "answer.import.reason.log_limit_over_ceiling.text": "文件里的 {carried} 超过了这项设置的上限 {stored}，因此改为保存了 {stored}",
   "answer.import.reason.path_outside.text": "文件里的 {carried} 不是数据库文件所在目录下的文件，因此改为保存了 {stored}",
+  "answer.import.reason.path_windows_name.text": "文件里的 {carried} 在 Windows 上会打开另一个文件，因为 Windows 把冒号当作流的开头，并去掉名字末尾的点或空格，因此改为保存了 {stored}",
   "answer.uninstall.file.database.text": "数据库",
   "answer.uninstall.file.database_shm.text": "数据库的共享内存文件",
   "answer.uninstall.file.database_wal.text": "数据库的预写日志",

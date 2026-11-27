@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "파일에 든 {carried} 초는 이 설정의 상한인 한 시간보다 길어, 대신 {stored} 를 저장했습니다",
   "answer.import.reason.log_limit_over_ceiling.text": "파일에 든 {carried} 는 이 설정의 상한인 {stored} 보다 커서, 대신 {stored} 를 저장했습니다",
   "answer.import.reason.path_outside.text": "파일에 든 {carried} 는 데이터베이스 파일이 있는 디렉터리 아래의 파일을 가리키지 않아, 대신 {stored} 를 저장했습니다",
+  "answer.import.reason.path_windows_name.text": "파일에 든 {carried} 는 Windows 가 다른 파일로 엽니다. Windows 는 콜론을 스트림이 시작되는 자리로 읽고 이름 끝의 점이나 공백을 떼어 내므로, 대신 {stored} 를 저장했습니다",
   "answer.uninstall.file.database.text": "데이터베이스",
   "answer.uninstall.file.database_shm.text": "데이터베이스의 공유 메모리 파일",
   "answer.uninstall.file.database_wal.text": "데이터베이스의 쓰기 전 로그",

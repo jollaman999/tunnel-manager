@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "the file carries {carried} seconds, which is longer than the hour this setting is held to, so {stored} was stored instead",
   "answer.import.reason.log_limit_over_ceiling.text": "the file carries {carried}, which is above the {stored} this setting is held to, so {stored} was stored instead",
   "answer.import.reason.path_outside.text": "the file carries {carried}, which does not name a file under the directory the database file is in, so {stored} was stored instead",
+  "answer.import.reason.path_windows_name.text": "the file carries {carried}, which Windows opens as another file, since it reads a colon as the start of a stream and drops a dot or a space at the end of a name, so {stored} was stored instead",
   "answer.uninstall.file.database.text": "the database",
   "answer.uninstall.file.database_shm.text": "the shared memory file of the database",
   "answer.uninstall.file.database_wal.text": "the write ahead log of the database",

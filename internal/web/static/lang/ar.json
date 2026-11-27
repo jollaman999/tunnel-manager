@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "يحمل الملف {carried} ثانية، وهي أطول من الساعة التي يُقيَّد بها هذا الإعداد، لذا حُفظ {stored} بدلًا منها",
   "answer.import.reason.log_limit_over_ceiling.text": "يحمل الملف {carried}، وهو أكبر من {stored} التي يُقيَّد بها هذا الإعداد، لذا حُفظ {stored} بدلًا منه",
   "answer.import.reason.path_outside.text": "يحمل الملف {carried}، وهو لا يشير إلى ملف داخل الدليل الذي فيه ملف قاعدة البيانات، لذا حُفظ {stored} بدلًا منه",
+  "answer.import.reason.path_windows_name.text": "يحمل الملف {carried}، وهو ما يفتحه Windows على أنه ملف آخر، لأنه يقرأ النقطتين على أنهما بداية تدفق ويحذف النقطة أو المسافة في آخر الاسم، لذا حُفظ {stored} بدلًا منه",
   "answer.uninstall.file.database.text": "قاعدة البيانات",
   "answer.uninstall.file.database_shm.text": "ملف الذاكرة المشتركة لقاعدة البيانات",
   "answer.uninstall.file.database_wal.text": "سجل الكتابة المسبقة لقاعدة البيانات",

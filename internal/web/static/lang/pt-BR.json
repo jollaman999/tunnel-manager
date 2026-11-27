@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "o arquivo traz {carried} segundos, mais do que a hora a que esta configuração é limitada, então {stored} foi salvo no lugar",
   "answer.import.reason.log_limit_over_ceiling.text": "o arquivo traz {carried}, mais do que o {stored} a que esta configuração é limitada, então {stored} foi salvo no lugar",
   "answer.import.reason.path_outside.text": "o arquivo traz {carried}, que não indica um arquivo dentro do diretório em que está o arquivo do banco de dados, então {stored} foi salvo no lugar",
+  "answer.import.reason.path_windows_name.text": "o arquivo traz {carried}, que o Windows abre como outro arquivo, porque lê dois-pontos como o início de um fluxo e remove um ponto ou um espaço no fim de um nome, então {stored} foi salvo no lugar",
   "answer.uninstall.file.database.text": "o banco de dados",
   "answer.uninstall.file.database_shm.text": "o arquivo de memória compartilhada do banco de dados",
   "answer.uninstall.file.database_wal.text": "o write-ahead log do banco de dados",

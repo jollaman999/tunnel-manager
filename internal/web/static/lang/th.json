@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "ไฟล์ระบุ {carried} วินาที ซึ่งนานกว่าหนึ่งชั่วโมงที่การตั้งค่านี้จำกัดไว้ จึงเก็บ {stored} ไว้แทน",
   "answer.import.reason.log_limit_over_ceiling.text": "ไฟล์ระบุ {carried} ซึ่งมากกว่า {stored} ที่การตั้งค่านี้จำกัดไว้ จึงเก็บ {stored} ไว้แทน",
   "answer.import.reason.path_outside.text": "ไฟล์ระบุ {carried} ซึ่งไม่ใช่ไฟล์ที่อยู่ใต้ไดเรกทอรีที่ไฟล์ฐานข้อมูลอยู่ จึงเก็บ {stored} ไว้แทน",
+  "answer.import.reason.path_windows_name.text": "ไฟล์ระบุ {carried} ซึ่ง Windows จะเปิดเป็นไฟล์อื่น เพราะ Windows อ่านเครื่องหมายทวิภาคเป็นจุดเริ่มของสตรีม และตัดจุดหรือช่องว่างท้ายชื่อทิ้ง จึงเก็บ {stored} ไว้แทน",
   "answer.uninstall.file.database.text": "ฐานข้อมูล",
   "answer.uninstall.file.database_shm.text": "ไฟล์หน่วยความจำร่วมของฐานข้อมูล",
   "answer.uninstall.file.database_wal.text": "ล็อกเขียนล่วงหน้าของฐานข้อมูล",

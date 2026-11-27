@@ -3,6 +3,7 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -1083,6 +1084,158 @@ func TestTheDefaultPathsPassTheFileRule(t *testing.T) {
 	err := d.ValidateFiles(testDatabaseFile)
 	if err != nil {
 		t.Fatalf("the defaults do not pass the file rule: %v", err)
+	}
+}
+
+// TestTheWindowsNameRuleRefusesASpellingOfAnotherFile holds the rule Windows
+// reads a name by to its cases. It is run on every platform, because the rule
+// is written without asking which one it is on; whether it applies is the
+// business of validateDataPath and is held by the tests of each platform.
+func TestTheWindowsNameRuleRefusesASpellingOfAnotherFile(t *testing.T) {
+	refused := []string{
+		"tunnel-manager.db.",
+		"tunnel-manager.db ",
+		"keys/tunnel-manager.key ",
+		"tunnel-manager.db::$DATA",
+		"a:b.log",
+		`keys\tunnel-manager.key.`,
+		"logs./x.log",
+		"logs /x.log",
+		"x.log...",
+		".../x.log",
+	}
+
+	for _, path := range refused {
+		t.Run("refused "+path, func(t *testing.T) {
+			err := validateWindowsName(logFileSetting, path)
+			if err == nil || !strings.Contains(err.Error(), logFileSetting) {
+				t.Errorf("validateWindowsName let %q through: %v", path, err)
+			}
+			if !errors.Is(err, ErrWindowsName) {
+				t.Errorf("the refusal of %q is not ErrWindowsName: %v", path, err)
+			}
+		})
+	}
+
+	accepted := []string{
+		"logs/tunnel-manager.log",
+		"keys/tunnel-manager.key",
+		"a.b/c.log",
+		"./x.log",
+		`.\x.log`,
+		"logs/../x.log",
+		"logs/./x.log",
+		"..hidden.log",
+		" x.log",
+		"logs//x.log",
+	}
+
+	for _, path := range accepted {
+		t.Run("accepted "+path, func(t *testing.T) {
+			err := validateWindowsName(logFileSetting, path)
+			if err != nil {
+				t.Errorf("validateWindowsName refused %q: %v", path, err)
+			}
+		})
+	}
+}
+
+// linkedDataDirectory returns the database file of a data directory that holds
+// it, its write-ahead log and a key file, for a path setting to be linked onto.
+func linkedDataDirectory(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	databaseFile := filepath.Join(dir, "tunnel-manager.db")
+
+	for _, name := range []string{"tunnel-manager.db", "tunnel-manager.db-wal", "keys/tunnel-manager.key"} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+
+		err := os.MkdirAll(filepath.Dir(path), 0o700)
+		if err != nil {
+			t.Fatalf("failed to create the directory of %s: %v", name, err)
+		}
+
+		err = os.WriteFile(path, []byte(name), 0o600)
+		if err != nil {
+			t.Fatalf("failed to create %s: %v", name, err)
+		}
+	}
+
+	return databaseFile
+}
+
+// TestValidateFilesRefusesAHardLinkToAFileOfTheInstallation is a path whose
+// name is a file of its own and which opens a file of the installation all the
+// same. A comparison of names lets it through, and the log is then appended to
+// the database or the key.
+func TestValidateFilesRefusesAHardLinkToAFileOfTheInstallation(t *testing.T) {
+	cases := []struct {
+		name   string
+		target string
+		key    bool
+		want   string
+	}{
+		{"the log on the database file", "tunnel-manager.db", false, "the database file"},
+		{"the log on the write-ahead log", "tunnel-manager.db-wal", false, "the write-ahead log"},
+		{"the key on the database file", "tunnel-manager.db", true, "the database file"},
+		{"the log on the key", "keys/tunnel-manager.key", false, "the " + keyFileSetting},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			databaseFile := linkedDataDirectory(t)
+			dir := filepath.Dir(databaseFile)
+
+			err := os.Link(filepath.Join(dir, filepath.FromSlash(c.target)), filepath.Join(dir, "logs-link"))
+			if err != nil {
+				t.Fatalf("failed to link logs-link to %s: %v", c.target, err)
+			}
+
+			s := Defaults()
+			setting := logFileSetting
+			if c.key {
+				s.SecurityKeyFile = "logs-link"
+				setting = keyFileSetting
+			} else {
+				s.LoggingFilePath = "logs-link"
+			}
+
+			if err := s.Validate(); err != nil {
+				t.Fatalf("Validate refused the set, so the case is not about the files: %v", err)
+			}
+
+			err = s.ValidateFiles(databaseFile)
+			if err == nil || !strings.Contains(err.Error(), setting) || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("ValidateFiles let %s through onto %s: %v", setting, c.target, err)
+			}
+		})
+	}
+}
+
+// TestValidateFilesHoldsAPathThatIsNotThereToItsName is the other half. A
+// path that names nothing yet cannot be another name of a file, so the names
+// are all there is to hold it to, and a name of its own is let through.
+func TestValidateFilesHoldsAPathThatIsNotThereToItsName(t *testing.T) {
+	databaseFile := linkedDataDirectory(t)
+
+	s := Defaults()
+	s.LoggingFilePath = "logs-link"
+	s.SecurityKeyFile = "keys/other.key"
+
+	err := s.ValidateFiles(databaseFile)
+	if err != nil {
+		t.Errorf("ValidateFiles refused a log and a key that are not there: %v", err)
+	}
+
+	err = os.WriteFile(filepath.Join(filepath.Dir(databaseFile), "logs-link"), []byte("log"), 0o600)
+	if err != nil {
+		t.Fatalf("failed to create logs-link: %v", err)
+	}
+
+	err = s.ValidateFiles(databaseFile)
+	if err != nil {
+		t.Errorf("ValidateFiles refused a log that is a file of its own: %v", err)
 	}
 }
 

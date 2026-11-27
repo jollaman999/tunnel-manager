@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "в файле указано {carried} с, а это больше часа, которым ограничена эта настройка, поэтому вместо этого сохранено {stored}",
   "answer.import.reason.log_limit_over_ceiling.text": "в файле указано {carried}, а это больше {stored}, которым ограничена эта настройка, поэтому вместо этого сохранено {stored}",
   "answer.import.reason.path_outside.text": "в файле указан {carried}, а это не файл внутри каталога, в котором лежит файл базы данных, поэтому вместо него сохранён {stored}",
+  "answer.import.reason.path_windows_name.text": "в файле указан {carried}, а Windows открывает по нему другой файл: двоеточие он читает как начало потока, а точку или пробел в конце имени отбрасывает, поэтому вместо него сохранён {stored}",
   "answer.uninstall.file.database.text": "база данных",
   "answer.uninstall.file.database_shm.text": "файл разделяемой памяти базы данных",
   "answer.uninstall.file.database_wal.text": "журнал упреждающей записи базы данных",

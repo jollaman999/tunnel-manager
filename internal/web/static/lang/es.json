@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "el archivo trae {carried} segundos, más que la hora a la que está limitado este ajuste, así que se guardó {stored} en su lugar",
   "answer.import.reason.log_limit_over_ceiling.text": "el archivo trae {carried}, más que el {stored} al que está limitado este ajuste, así que se guardó {stored} en su lugar",
   "answer.import.reason.path_outside.text": "el archivo trae {carried}, que no nombra un archivo dentro del directorio en el que está el archivo de la base de datos, así que se guardó {stored} en su lugar",
+  "answer.import.reason.path_windows_name.text": "el archivo trae {carried}, que Windows abre como otro archivo, porque lee los dos puntos como el inicio de un flujo y quita el punto o el espacio al final de un nombre, así que se guardó {stored} en su lugar",
   "answer.uninstall.file.database.text": "la base de datos",
   "answer.uninstall.file.database_shm.text": "el archivo de memoria compartida de la base de datos",
   "answer.uninstall.file.database_wal.text": "el registro de escritura anticipada de la base de datos",

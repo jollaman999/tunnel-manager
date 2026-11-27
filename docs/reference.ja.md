@@ -795,14 +795,24 @@ MCowBQYDK2VwAyEA57QsNFJidOS2ncMcnBU4nAiWvuw+M1+M9UKsIjdsvLw=
 ではなく `-db` が指すファイルです。ロガーはキーを読むより前に開かれるので、キーファイルを指す
 ログファイルはキーに書き込み、次の起動は読めないキーで止まります。
 
+**それらのファイルを別の名前で指すパスも拒否します。** パスとそのファイルがどちらも存在するときは
+名前だけでなくファイルそのものでも比べるので、データベースファイルへのハードリンクやシンボリック
+リンク、データディレクトリへリンクし直した `logs` ディレクトリは、設定の保存やインポートの時点で
+拒否されます。この比較は保存とインポートのときに行い、起動のときには行いません。Windows では、
+`:` を含むパスと、名前の末尾が点か空白のパスも拒否します。Windows は名前の末尾の点と空白を落とし、
+コロンをファイルのストリームの始まりとして読むので、`tunnel-manager.db.`、`tunnel-manager.db `、
+`tunnel-manager.db::$DATA` はどれもデータベースファイルを開きます。Linux と macOS ではそれらは
+別の名前なので、そのまま受け付けます。Windows でインポートしたファイルにそうしたパスがあれば、
+代わりに既定値を保存し、`items` に `import.reason.path_windows_name` として示します。
+
 まだ受け付けていた頃にそうしたパスを保存した Tunnel Manager サーバーは、代わりに既定値で起動し、何を何に
 戻したかを知らせます。ログファイルがキーファイルを指しているときは、戻されるのはログファイルの
 ほうです。
 
 ```text
-warn  a stored path setting names a place outside the directory the database file is in
-      or a file this installation keeps something else in, which is no longer allowed,
-      and was put back to its default
+warn  a stored path setting names a place outside the directory the database file is in,
+      a file this installation keeps something else in, or a name Windows opens as another file,
+      which is no longer allowed, and was put back to its default
       {"setting": "logging.file.path", "from": "/var/log/tunnel-manager/x.log",
        "to": "logs/tunnel-manager.log"}
 ```
@@ -1549,7 +1559,7 @@ Tunnel Manager サーバーが表示する言語であり、言語を選んだ�
 | `api_port` | 1 から 65535。ローカルフォワードか SOCKS5 プロキシが開くポートに変えると `409` で拒否されます。[ローカルフォワード](#ローカルフォワード)を参照してください |
 | `monitoring_interval_sec`, `reconcile_interval_sec` | 1 から 3600。以前のバージョンには上限がなく、そのとき 3600 より大きく保存された値は次の起動で 3600 に下げられ、設定の名前と前後の値が警告としてログに残る。設定のインポートも同じ値を同じように下げ、`items` に載せる |
 | `reconnect_max_interval_sec` | 1 から 3600 |
-| `security_key_file`, `logging_file_path` | 空でなく、データベースファイルがあるディレクトリの下のパスであること。絶対パスと `..` で外へ出るパスは拒否されます。大文字と小文字を区別せず、データベースファイル、その `-wal`、`-shm`、`-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、またはもう一方を指すこともできません。[ファイルが置かれる場所](#ファイルが置かれる場所)を参照してください |
+| `security_key_file`, `logging_file_path` | 空でなく、データベースファイルがあるディレクトリの下のパスであること。絶対パスと `..` で外へ出るパスは拒否されます。大文字と小文字を区別せず、データベースファイル、その `-wal`、`-shm`、`-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、またはもう一方を指すことも、すでにあるそれらのファイルへのリンクであることもできません。Windows では `:` と、末尾が点か空白の名前も拒否されます。[ファイルが置かれる場所](#ファイルが置かれる場所)を参照してください |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic`, `fatal` のいずれか |
 | `logging_format` | `json` か `console` |
 | `logging_file_max_size` | 0 から 1048576 (MB)。以前のバージョンには上限がなく、そのとき 1048576 より大きく保存された値は次の起動で 1048576 に下げられ、設定の名前と前後の値が警告としてログに残る。設定のインポートも同じ値を同じように下げ、`items` に載せる |

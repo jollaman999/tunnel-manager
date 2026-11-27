@@ -768,13 +768,23 @@ tunnel-manager 가 쓰는 나머지 전부가 그 파일이 있는 디렉터리�
 가리키는 파일입니다. 로거는 키를 읽기 전에 열리므로, 로그 파일이 키 파일을 가리키면 로그가
 키에 써지고 다음 기동은 읽을 수 없는 키에서 멈춥니다.
 
+**그 파일들을 다른 이름으로 가리키는 경로도 거부합니다.** 경로와 그 파일이 둘 다 있으면 이름만이
+아니라 파일 자체로도 비교하므로, 데이터베이스 파일로 가는 하드 링크나 심볼릭 링크, 데이터
+디렉터리를 다시 가리키도록 링크한 `logs` 디렉터리는 설정을 저장하거나 가져올 때 거부됩니다.
+이 비교는 저장과 가져오기 때 하고 기동 때는 하지 않습니다. Windows 에서는 `:` 가 든 경로와
+이름 끝이 점이나 공백인 경로도 거부합니다. Windows 는 이름 끝의 점과 공백을 떼어 내고 콜론을
+파일의 스트림이 시작되는 자리로 읽으므로, `tunnel-manager.db.`, `tunnel-manager.db `,
+`tunnel-manager.db::$DATA` 는 모두 데이터베이스 파일을 엽니다. Linux 와 macOS 에서는 그것들이
+별개의 이름이라 그대로 받습니다. Windows 에서 가져온 파일에 그런 경로가 들어 있으면 그 자리에
+기본값을 저장하고, `items` 에 `import.reason.path_windows_name` 으로 알립니다.
+
 아직 허용되던 때 그런 경로를 저장해 둔 Tunnel Manager 서버는 그 대신 기본값으로 올라오고, 무엇을 무엇으로
 되돌렸는지 알립니다. 로그 파일이 키 파일을 가리키면 되돌리는 쪽은 로그 파일입니다.
 
 ```text
-warn  a stored path setting names a place outside the directory the database file is in
-      or a file this installation keeps something else in, which is no longer allowed,
-      and was put back to its default
+warn  a stored path setting names a place outside the directory the database file is in,
+      a file this installation keeps something else in, or a name Windows opens as another file,
+      which is no longer allowed, and was put back to its default
       {"setting": "logging.file.path", "from": "/var/log/tunnel-manager/x.log",
        "to": "logs/tunnel-manager.log"}
 ```
@@ -1500,7 +1510,7 @@ Tunnel Manager 서버가 보여주는 언어이고, 언어를 고른 사람은 �
 | `api_port` | 1 에서 65535. 로컬 포워딩이나 SOCKS5 프록시가 여는 포트로 바꾸면 `409` 로 거부됨. [로컬 포워딩](#로컬-포워딩) 참조 |
 | `monitoring_interval_sec`, `reconcile_interval_sec` | 1 에서 3600. 이전 버전은 상한이 없었고, 그때 3600 보다 크게 저장된 값은 다음 기동 때 3600 으로 낮춰지며 설정 이름과 이전 값, 새 값이 경고로 로그에 남음. 설정 가져오기도 같은 값을 같은 식으로 낮추고 `items` 에 적음 |
 | `reconnect_max_interval_sec` | 1 에서 3600 |
-| `security_key_file`, `logging_file_path` | 비어 있으면 안 되고, 데이터베이스 파일이 있는 디렉터리 아래의 경로여야 함. 절대 경로와 `..` 로 밖으로 나가는 경로는 거부됨. 대소문자를 무시하고, 데이터베이스 파일, 그 `-wal`, `-shm`, `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, 또는 다른 쪽을 가리킬 수 없음. [파일이 어디에 생기나](#파일이-어디에-생기나) 참조 |
+| `security_key_file`, `logging_file_path` | 비어 있으면 안 되고, 데이터베이스 파일이 있는 디렉터리 아래의 경로여야 함. 절대 경로와 `..` 로 밖으로 나가는 경로는 거부됨. 대소문자를 무시하고, 데이터베이스 파일, 그 `-wal`, `-shm`, `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, 또는 다른 쪽을 가리킬 수 없고, 이미 있는 그 파일들로 가는 링크여서도 안 됨. Windows 에서는 `:` 와 끝이 점이나 공백인 이름도 거부됨. [파일이 어디에 생기나](#파일이-어디에-생기나) 참조 |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic`, `fatal` 중 하나 |
 | `logging_format` | `json` 또는 `console` |
 | `logging_file_max_size` | 0 에서 1048576 (MB). 이전 버전은 상한이 없었고, 그때 1048576 보다 크게 저장된 값은 다음 기동 때 1048576 으로 낮춰지며 설정 이름과 이전 값, 새 값이 경고로 로그에 남음. 설정 가져오기도 같은 값을 같은 식으로 낮추고 `items` 에 적음 |

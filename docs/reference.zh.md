@@ -689,13 +689,21 @@ Logs 页面又把它的末尾读回来，所以一个能离开那个目录的路
 文件；数据库文件指的是 `-db` 给的那个文件，不是默认值。日志器在读取密钥之前就打开了，所以指向密钥
 文件的日志文件会写进密钥里，下次启动就会停在一个读不了的密钥上。
 
+**用别的名字指向这些文件的路径也会被拒绝。** 路径和那个文件都存在时，不只比较名字，也比较是不是
+同一个文件，所以指向数据库文件的硬链接或符号链接，以及链接回数据目录的 `logs` 目录，在保存或导入
+设置时就会被拒绝。这个比较在保存和导入时做，启动时不做。在 Windows 上，含有 `:` 的路径和名字以点
+或空格结尾的路径也会被拒绝：Windows 会去掉名字末尾的点和空格，并把冒号当作文件的流的开头，所以
+`tunnel-manager.db.`、`tunnel-manager.db ` 和 `tunnel-manager.db::$DATA` 打开的都是数据库文件。
+在 Linux 和 macOS 上，它们是各自独立的名字，照常接受。在 Windows 上导入的文件里如果带着这样的
+路径，会改存默认值，并在 `items` 里以 `import.reason.path_windows_name` 说明。
+
 在还接受这种路径的时候存过一个的 Tunnel Manager 服务器，改用默认值启动，并说明它把什么换成了什么。日志文件指向
 密钥文件时，被换回去的是日志文件：
 
 ```text
-warn  a stored path setting names a place outside the directory the database file is in
-      or a file this installation keeps something else in, which is no longer allowed,
-      and was put back to its default
+warn  a stored path setting names a place outside the directory the database file is in,
+      a file this installation keeps something else in, or a name Windows opens as another file,
+      which is no longer allowed, and was put back to its default
       {"setting": "logging.file.path", "from": "/var/log/tunnel-manager/x.log",
        "to": "logs/tunnel-manager.log"}
 ```
@@ -1337,7 +1345,7 @@ Settings 页面。同样的值通过 `GET /api/settings` 和 `PUT /api/settings`
 | `api_port` | 1 到 65535。改成某个本地转发或 SOCKS5 代理打开的端口会被 `409` 拒绝，见[本地转发](#本地转发) |
 | `monitoring_interval_sec`、`reconcile_interval_sec` | 1 到 3600。以前的版本没有上限，那时存下的大于 3600 的值会在下次启动时降到 3600，并在日志里留下一条警告，写明设置名和前后两个值。设置导入也会这样降低这类值，并列在 `items` 里 |
 | `reconnect_max_interval_sec` | 1 到 3600 |
-| `security_key_file`、`logging_file_path` | 不能为空，而且要是数据库文件所在的目录底下的路径：绝对路径和用 `..` 爬出去的路径都会被拒绝。两者都不能指向数据库文件、它的 `-wal`、`-shm` 或 `-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`，或者另一个，比较时忽略大小写。见[文件放在哪里](#文件放在哪里) |
+| `security_key_file`、`logging_file_path` | 不能为空，而且要是数据库文件所在的目录底下的路径：绝对路径和用 `..` 爬出去的路径都会被拒绝。两者都不能指向数据库文件、它的 `-wal`、`-shm` 或 `-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`，或者另一个，比较时忽略大小写，也不能是指向这些已存在文件的链接。在 Windows 上，`:` 和以点或空格结尾的名字也会被拒绝。见[文件放在哪里](#文件放在哪里) |
 | `logging_level` | `debug`、`info`、`warn`、`error`、`dpanic`、`panic` 或 `fatal` |
 | `logging_format` | `json` 或 `console` |
 | `logging_file_max_size` | 0 到 1048576（MB）。以前的版本没有上限，那时存下的大于 1048576 的值会在下次启动时降到 1048576，并在日志里留下一条警告，写明设置名和前后两个值。设置导入也会这样降低这类值，并列在 `items` 里 |

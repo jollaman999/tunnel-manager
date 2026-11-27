@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "le fichier indique {carried} secondes, ce qui dépasse l'heure à laquelle ce paramètre est limité, donc {stored} a été enregistré à la place",
   "answer.import.reason.log_limit_over_ceiling.text": "le fichier indique {carried}, ce qui dépasse les {stored} auxquels ce paramètre est limité, donc {stored} a été enregistré à la place",
   "answer.import.reason.path_outside.text": "le fichier indique {carried}, qui ne désigne pas un fichier sous le répertoire où se trouve le fichier de base de données, donc {stored} a été enregistré à la place",
+  "answer.import.reason.path_windows_name.text": "le fichier indique {carried}, que Windows ouvre comme un autre fichier, car il lit un deux-points comme le début d'un flux et retire un point ou une espace à la fin d'un nom, donc {stored} a été enregistré à la place",
   "answer.uninstall.file.database.text": "la base de données",
   "answer.uninstall.file.database_shm.text": "le fichier de mémoire partagée de la base de données",
   "answer.uninstall.file.database_wal.text": "le journal d'écriture anticipée de la base de données",

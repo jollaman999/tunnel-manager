@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "die Datei enthält {carried} Sekunden, was länger ist als die Stunde, auf die diese Einstellung begrenzt ist, daher wurde stattdessen {stored} gespeichert",
   "answer.import.reason.log_limit_over_ceiling.text": "die Datei enthält {carried}, was über den {stored} liegt, auf die diese Einstellung begrenzt ist, daher wurde stattdessen {stored} gespeichert",
   "answer.import.reason.path_outside.text": "die Datei enthält {carried}, was keine Datei unter dem Verzeichnis bezeichnet, in dem die Datenbankdatei liegt, daher wurde stattdessen {stored} gespeichert",
+  "answer.import.reason.path_windows_name.text": "die Datei enthält {carried}, was Windows als eine andere Datei öffnet, da es einen Doppelpunkt als Beginn eines Datenstroms liest und einen Punkt oder ein Leerzeichen am Ende eines Namens weglässt, daher wurde stattdessen {stored} gespeichert",
   "answer.uninstall.file.database.text": "die Datenbank",
   "answer.uninstall.file.database_shm.text": "die Shared-Memory-Datei der Datenbank",
   "answer.uninstall.file.database_wal.text": "das Write-Ahead-Log der Datenbank",

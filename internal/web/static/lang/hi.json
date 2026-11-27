@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "फ़ाइल में {carried} सेकंड है, जो इस सेटिंग की एक घंटे की सीमा से ज़्यादा है, इसलिए उसकी जगह {stored} सेव किया गया",
   "answer.import.reason.log_limit_over_ceiling.text": "फ़ाइल में {carried} है, जो इस सेटिंग की {stored} की सीमा से ज़्यादा है, इसलिए उसकी जगह {stored} सेव किया गया",
   "answer.import.reason.path_outside.text": "फ़ाइल में {carried} है, जो उस डायरेक्टरी के अंदर की किसी फ़ाइल को नहीं बताता जिसमें डेटाबेस फ़ाइल है, इसलिए उसकी जगह {stored} सेव किया गया",
+  "answer.import.reason.path_windows_name.text": "फ़ाइल में {carried} है, जिसे Windows किसी दूसरी फ़ाइल के रूप में खोलता है, क्योंकि वह कोलन को स्ट्रीम की शुरुआत मानता है और नाम के आखिर का डॉट या स्पेस हटा देता है, इसलिए उसकी जगह {stored} सेव किया गया",
   "answer.uninstall.file.database.text": "डेटाबेस",
   "answer.uninstall.file.database_shm.text": "डेटाबेस की शेयर्ड मेमोरी फ़ाइल",
   "answer.uninstall.file.database_wal.text": "डेटाबेस का राइट-अहेड लॉग",

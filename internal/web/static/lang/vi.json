@@ -68,6 +68,7 @@
   "answer.import.reason.interval_over_ceiling.text": "tệp mang {carried} giây, dài hơn một giờ mà cài đặt này bị giới hạn, nên {stored} đã được lưu thay vào đó",
   "answer.import.reason.log_limit_over_ceiling.text": "tệp mang {carried}, lớn hơn mức {stored} mà cài đặt này bị giới hạn, nên {stored} đã được lưu thay vào đó",
   "answer.import.reason.path_outside.text": "tệp mang {carried}, không phải một tệp nằm trong thư mục chứa tệp cơ sở dữ liệu, nên {stored} đã được lưu thay vào đó",
+  "answer.import.reason.path_windows_name.text": "tệp mang {carried}, mà Windows mở thành một tệp khác, vì Windows đọc dấu hai chấm là chỗ bắt đầu một luồng dữ liệu và bỏ dấu chấm hoặc dấu cách ở cuối tên, nên {stored} đã được lưu thay vào đó",
   "answer.uninstall.file.database.text": "cơ sở dữ liệu",
   "answer.uninstall.file.database_shm.text": "tệp bộ nhớ dùng chung của cơ sở dữ liệu",
   "answer.uninstall.file.database_wal.text": "nhật ký ghi trước của cơ sở dữ liệu",
