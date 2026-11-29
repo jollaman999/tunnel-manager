@@ -2,11 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -1289,5 +1292,128 @@ func TestSaveTakesPathsOfTheirOwn(t *testing.T) {
 	}
 	if after.SecurityKeyFile != "secrets/tunnel-manager.db" || after.LoggingFilePath != "logs/tunnel-manager.key" {
 		t.Errorf("stored key %q and log %q, want the paths the body named", after.SecurityKeyFile, after.LoggingFilePath)
+	}
+}
+
+// TestEveryRuleOfTheSettingsIsNamed breaks every rule of the settings package
+// and holds what settingRefused makes of it: the rule is named by a sentence,
+// the sentence the English catalog holds for it, written with the words the
+// refusal names, is the sentence the settings package wrote, and no rule is
+// named that nothing can break. The rules a save answers under codes of their
+// own are here as well, because an import answers them under
+// import.settings.refused and has only reason_code to say them by.
+func TestEveryRuleOfTheSettingsIsNamed(t *testing.T) {
+	catalog := englishCatalog(t)
+
+	dir := t.TempDir()
+	databaseFile := filepath.Join(dir, "tunnel-manager.db")
+
+	for _, name := range []string{"tunnel-manager.db", "keys/tunnel-manager.key"} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+
+		err := os.MkdirAll(filepath.Dir(path), 0o700)
+		if err != nil {
+			t.Fatalf("failed to create the directory of %s: %v", name, err)
+		}
+
+		err = os.WriteFile(path, []byte(name), 0o600)
+		if err != nil {
+			t.Fatalf("failed to create %s: %v", name, err)
+		}
+	}
+
+	for link, target := range map[string]string{"db-link": "tunnel-manager.db", "key-link": "keys/tunnel-manager.key"} {
+		err := os.Link(filepath.Join(dir, filepath.FromSlash(target)), filepath.Join(dir, link))
+		if err != nil {
+			t.Fatalf("failed to link %s to %s: %v", link, target, err)
+		}
+	}
+
+	mailOn := func(s *settings.Settings) {
+		s.SMTPHost = "mail.example.com"
+		s.SMTPFrom = "tm@example.com"
+		s.SMTPTo = "ops@example.com"
+		s.SMTPUsername = "tm"
+	}
+
+	edits := []func(s *settings.Settings){
+		func(s *settings.Settings) { s.APIPort = 70000 },
+		func(s *settings.Settings) { s.ReconnectMaxIntervalSec = 0 },
+		func(s *settings.Settings) { s.SecurityKeyFile = "" },
+		func(s *settings.Settings) { s.SecurityKeyFile = platformAbsolutePath("/etc/tunnel-manager.key") },
+		func(s *settings.Settings) { s.LoggingFilePath = "../tunnel-manager.log" },
+		func(s *settings.Settings) { s.LoggingFilePath = "." },
+		func(s *settings.Settings) { s.SecurityKeyFile = "tunnel-manager.db" },
+		func(s *settings.Settings) { s.SecurityKeyFile = "db-link" },
+		func(s *settings.Settings) { s.LoggingFilePath = "update-check.last" },
+		func(s *settings.Settings) { s.LoggingFilePath = "key-link" },
+		func(s *settings.Settings) { s.LoggingLevel = "loud" },
+		func(s *settings.Settings) { s.LoggingFormat = "xml" },
+		func(s *settings.Settings) { s.LoggingFileMaxSize = 1048577 },
+		func(s *settings.Settings) { s.LoggingFileMaxBackups = -1 },
+		func(s *settings.Settings) { s.LoggingFileMaxAge = -1 },
+		func(s *settings.Settings) { s.UIDefaultLanguage = "ko-KR" },
+		func(s *settings.Settings) { s.UpdateCheckIntervalHours = 8761 },
+		func(s *settings.Settings) { s.AlertAfterSec = 1 },
+		func(s *settings.Settings) { s.AlertWebhookURL = "ftp://hooks.example.com" },
+		func(s *settings.Settings) { s.SMTPHost = "mail example.com" },
+		func(s *settings.Settings) { s.SMTPPort = 0 },
+		func(s *settings.Settings) { s.SMTPSecurity = "ssl" },
+		func(s *settings.Settings) { s.SMTPAuth = "cram-md5" },
+		func(s *settings.Settings) { mailOn(s); s.SMTPFrom = "" },
+		func(s *settings.Settings) { s.SMTPFrom = "not an address" },
+		func(s *settings.Settings) { mailOn(s); s.SMTPTo = " , " },
+		func(s *settings.Settings) { s.SMTPTo = "nobody" },
+		func(s *settings.Settings) { mailOn(s); s.SMTPUsername = "" },
+	}
+
+	// The two rules of Windows names are applied on Windows alone, so they
+	// are broken there and counted as reached everywhere else.
+	reached := map[error]bool{}
+	if runtime.GOOS == "windows" {
+		edits = append(edits,
+			func(s *settings.Settings) { s.LoggingFilePath = "app.log:x" },
+			func(s *settings.Settings) { s.LoggingFilePath = "app.log " })
+	} else {
+		reached[settings.ErrPathWindowsColon] = true
+		reached[settings.ErrPathWindowsEnding] = true
+	}
+
+	for i, edit := range edits {
+		s := settings.Defaults()
+		edit(&s)
+
+		err := s.Validate()
+		if err == nil {
+			err = s.ValidateFiles(databaseFile)
+		}
+		if err == nil {
+			t.Errorf("edit %d broke no rule", i)
+			continue
+		}
+
+		var refused *settings.SettingError
+		if errors.As(err, &refused) {
+			reached[refused.Rule] = true
+		}
+
+		answer := settingRefused(err, errImportSettingsRefused)
+		args := map[string]string(answer.args)
+
+		if args["reason"] != err.Error() || args["reason_code"] == "" {
+			t.Errorf("%q is named by %v", err.Error(), args)
+			continue
+		}
+
+		said := saidFromTheCodes(t, catalog, args)
+		if said != err.Error() {
+			t.Errorf("the codes say %q in English, and the reason is %q", said, err.Error())
+		}
+	}
+
+	for rule := range settingsReasonTexts {
+		if !reached[rule] {
+			t.Errorf("the rule %q is named, and no edit here breaks it", rule)
+		}
 	}
 }

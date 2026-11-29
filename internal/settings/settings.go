@@ -341,6 +341,68 @@ const (
 	logFileSetting = "log file"
 )
 
+// settingNames is the name each setting refused under words of its own has in
+// the JSON of the settings, keyed by those words. A refusal carries the name
+// beside the words, so that a caller that says the setting in another language
+// finds it by a name that does not change when the English does.
+var settingNames = map[string]string{
+	keyFileSetting:            "security_key_file",
+	logFileSetting:            "logging_file_path",
+	monitoringIntervalSetting: "monitoring_interval_sec",
+	reconnectIntervalSetting:  "reconnect_max_interval_sec",
+	reconcileIntervalSetting:  "reconcile_interval_sec",
+}
+
+// The words the three periods are refused under, which are held to one rule.
+const (
+	monitoringIntervalSetting = "monitoring interval"
+	reconnectIntervalSetting  = "reconnect max interval"
+	reconcileIntervalSetting  = "reconcile interval"
+)
+
+// The rules Validate and ValidateFiles refuse a setting under, the alert
+// settings and the language apart. Each is a value for the reason the alert
+// rules are: the API tells them apart and names each with a sentence a screen
+// can put in its own language. A refusal under a rule more than one setting is
+// held to carries the setting it was broken on, and one under a rule about a
+// file of the installation carries the file.
+//
+// The sentence a refusal under one of them reads as is not the rule: it is
+// the sentence the refusal is written with, which names the setting, the value
+// and what the value was held to.
+var (
+	ErrAPIPortInvalid             = errors.New("invalid API port")
+	ErrIntervalInvalid            = errors.New("invalid interval")
+	ErrLogLevelInvalid            = errors.New("invalid log level")
+	ErrLogFormatInvalid           = errors.New("invalid log format")
+	ErrLogMaxSizeInvalid          = errors.New("invalid log max size")
+	ErrLogMaxBackupsInvalid       = errors.New("invalid log max backups")
+	ErrLogMaxAgeInvalid           = errors.New("invalid log max age")
+	ErrUpdateCheckIntervalInvalid = errors.New("invalid update check interval")
+
+	ErrPathRequired      = errors.New("a path is required")
+	ErrPathAbsolute      = errors.New("an absolute path")
+	ErrPathClimbsOut     = errors.New("a path that climbs out of the data directory")
+	ErrPathDataDirectory = errors.New("a path that names the data directory")
+
+	ErrKeyFileNamesFile   = errors.New("a key file path that names a file of the installation")
+	ErrKeyFileReachesFile = errors.New("a key file path that is another name of a file of the installation")
+	ErrLogFileNamesFile   = errors.New("a log file path that names a file of the installation")
+	ErrLogFileReachesFile = errors.New("a log file path that is another name of a file of the installation")
+)
+
+// pathRefused is a refusal of one of the two path settings, written with the
+// sentence that names the setting and the path.
+func pathRefused(rule error, setting string, path string, sentence string) error {
+	return &SettingError{
+		Rule:     rule,
+		Value:    path,
+		Values:   map[string]string{"setting": setting},
+		Named:    map[string]string{"setting": settingNames[setting]},
+		sentence: sentence,
+	}
+}
+
 // validateDataPath holds a stored path inside the installation.
 //
 // Both paths this is used on, the log file and the encryption key file, are
@@ -367,12 +429,13 @@ const (
 // which is what the volume test covers.
 func validateDataPath(setting string, path string) error {
 	if path == "" {
-		return fmt.Errorf("the %s is required", setting)
+		return pathRefused(ErrPathRequired, setting, path, fmt.Sprintf("the %s is required", setting))
 	}
 
 	if filepath.IsAbs(path) || filepath.VolumeName(path) != "" {
-		return fmt.Errorf("invalid %s path: %s. It is read against the directory the database "+
-			"file is in, so it has to be a relative path and an absolute one is refused", setting, path)
+		return pathRefused(ErrPathAbsolute, setting, path, fmt.Sprintf("invalid %s path: %s. It is read "+
+			"against the directory the database file is in, so it has to be a relative path and an "+
+			"absolute one is refused", setting, path))
 	}
 
 	// The names Windows reads as another file are names of their own
@@ -387,13 +450,14 @@ func validateDataPath(setting string, path string) error {
 
 	cleaned := filepath.Clean(path)
 	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("invalid %s path: %s. It has to stay under the directory the database "+
-			"file is in, so a path that climbs out of it with .. is refused", setting, path)
+		return pathRefused(ErrPathClimbsOut, setting, path, fmt.Sprintf("invalid %s path: %s. It has to "+
+			"stay under the directory the database file is in, so a path that climbs out of it with .. "+
+			"is refused", setting, path))
 	}
 
 	if cleaned == "." {
-		return fmt.Errorf("invalid %s path: %s. It names the data directory itself "+
-			"rather than a file in it", setting, path)
+		return pathRefused(ErrPathDataDirectory, setting, path, fmt.Sprintf("invalid %s path: %s. It names "+
+			"the data directory itself rather than a file in it", setting, path))
 	}
 
 	return nil
@@ -419,9 +483,9 @@ func validateDataPath(setting string, path string) error {
 // the rules that read the path as a whole.
 func validateWindowsName(setting string, path string) error {
 	if strings.ContainsRune(path, ':') {
-		return &windowsNameError{sentence: fmt.Sprintf("invalid %s path: %s. Windows reads a colon "+
-			"in a name as the start of a stream of the file before it, so a path with a colon in it "+
-			"is refused", setting, path)}
+		return pathRefused(ErrPathWindowsColon, setting, path, fmt.Sprintf("invalid %s path: %s. Windows "+
+			"reads a colon in a name as the start of a stream of the file before it, so a path with a "+
+			"colon in it is refused", setting, path))
 	}
 
 	names := strings.FieldsFunc(path, func(r rune) bool {
@@ -434,9 +498,9 @@ func validateWindowsName(setting string, path string) error {
 		}
 
 		if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
-			return &windowsNameError{sentence: fmt.Sprintf("invalid %s path: %s. Windows drops a dot "+
-				"or a space at the end of a name and opens the file without it, so a name that ends "+
-				"with one is refused", setting, path)}
+			return pathRefused(ErrPathWindowsEnding, setting, path, fmt.Sprintf("invalid %s path: %s. "+
+				"Windows drops a dot or a space at the end of a name and opens the file without it, so a "+
+				"name that ends with one is refused", setting, path))
 		}
 	}
 
@@ -450,20 +514,14 @@ func validateWindowsName(setting string, path string) error {
 // helped by a reason that sends the operator looking for where it leaves.
 var ErrWindowsName = errors.New("a path Windows opens as another file")
 
-// windowsNameError is a refusal of validateWindowsName. It reads as the
-// sentence it was written with, which names the setting and the path, and is
-// ErrWindowsName to errors.Is.
-type windowsNameError struct {
-	sentence string
-}
-
-func (e *windowsNameError) Error() string {
-	return e.sentence
-}
-
-func (e *windowsNameError) Unwrap() error {
-	return ErrWindowsName
-}
+// The two rules of validateWindowsName. Each is ErrWindowsName to errors.Is,
+// so that what tells the two apart from a path outside the installation is the
+// one value, and is a rule of its own beside it, so that a refusal says which
+// of the two ways Windows reads the name it was.
+var (
+	ErrPathWindowsColon  = fmt.Errorf("%w: a colon in a name", ErrWindowsName)
+	ErrPathWindowsEnding = fmt.Errorf("%w: a name that ends with a dot or a space", ErrWindowsName)
+)
 
 // initialPasswordFileName is the name the first startup writes the initial
 // password under, beside the database file. It is the name internal/auth
@@ -494,10 +552,12 @@ const updateCheckFileName = "update-check.last"
 
 // installFile is a file this installation keeps beside the database file under
 // a name no setting chooses, together with the words it is named by in a
-// refusal.
+// refusal and the name a refusal carries beside those words, which does not
+// change when the English does.
 type installFile struct {
 	name string
 	what string
+	id   string
 }
 
 // installFiles lists the files beside the database file that a path setting
@@ -508,14 +568,15 @@ func installFiles(databaseFile string) []installFile {
 	base := filepath.Base(databaseFile)
 
 	return []installFile{
-		{name: base, what: "the database file"},
-		{name: base + "-wal", what: "the write-ahead log of the database file"},
-		{name: base + "-shm", what: "the shared memory file of the database file"},
-		{name: base + "-journal", what: "the rollback journal of the database file"},
-		{name: initialPasswordFileName, what: "the initial password file"},
-		{name: installLockFileName, what: "the lock an install holds while it runs"},
-		{name: installProblemFileName, what: "the reason a failed update leaves for the Update screen"},
-		{name: updateCheckFileName, what: "the time of the last look for a newer release"},
+		{name: base, what: "the database file", id: "database"},
+		{name: base + "-wal", what: "the write-ahead log of the database file", id: "database_wal"},
+		{name: base + "-shm", what: "the shared memory file of the database file", id: "database_shm"},
+		{name: base + "-journal", what: "the rollback journal of the database file", id: "database_journal"},
+		{name: initialPasswordFileName, what: "the initial password file", id: "initial_password"},
+		{name: installLockFileName, what: "the lock an install holds while it runs", id: "install_lock"},
+		{name: installProblemFileName, what: "the reason a failed update leaves for the Update screen",
+			id: "install_problem"},
+		{name: updateCheckFileName, what: "the time of the last look for a newer release", id: "update_check"},
 	}
 }
 
@@ -601,39 +662,62 @@ func installFileReached(path string, databaseFile string) *installFile {
 func (s *Settings) ValidateFiles(databaseFile string) error {
 	file := installFileNamed(s.SecurityKeyFile, databaseFile)
 	if file != nil {
-		return fmt.Errorf("invalid %s path: %s. It names %s, which the key would be read from "+
-			"and written into", keyFileSetting, s.SecurityKeyFile, file.what)
+		return fileRefused(ErrKeyFileNamesFile, keyFileSetting, s.SecurityKeyFile, *file,
+			fmt.Sprintf("invalid %s path: %s. It names %s, which the key would be read from "+
+				"and written into", keyFileSetting, s.SecurityKeyFile, file.what))
 	}
 
 	file = installFileReached(s.SecurityKeyFile, databaseFile)
 	if file != nil {
-		return fmt.Errorf("invalid %s path: %s. It is another name of %s, which the key would be "+
-			"read from and written into", keyFileSetting, s.SecurityKeyFile, file.what)
+		return fileRefused(ErrKeyFileReachesFile, keyFileSetting, s.SecurityKeyFile, *file,
+			fmt.Sprintf("invalid %s path: %s. It is another name of %s, which the key would be "+
+				"read from and written into", keyFileSetting, s.SecurityKeyFile, file.what))
 	}
 
 	file = installFileNamed(s.LoggingFilePath, databaseFile)
 	if file != nil {
-		return fmt.Errorf("invalid %s path: %s. It names %s, which the log would be written into",
-			logFileSetting, s.LoggingFilePath, file.what)
+		return fileRefused(ErrLogFileNamesFile, logFileSetting, s.LoggingFilePath, *file,
+			fmt.Sprintf("invalid %s path: %s. It names %s, which the log would be written into",
+				logFileSetting, s.LoggingFilePath, file.what))
 	}
 
 	file = installFileReached(s.LoggingFilePath, databaseFile)
 	if file != nil {
-		return fmt.Errorf("invalid %s path: %s. It is another name of %s, which the log would be "+
-			"written into", logFileSetting, s.LoggingFilePath, file.what)
+		return fileRefused(ErrLogFileReachesFile, logFileSetting, s.LoggingFilePath, *file,
+			fmt.Sprintf("invalid %s path: %s. It is another name of %s, which the log would be "+
+				"written into", logFileSetting, s.LoggingFilePath, file.what))
 	}
 
 	if samePath(s.LoggingFilePath, s.SecurityKeyFile) {
-		return fmt.Errorf("invalid %s path: %s. It names the %s, which the log would be written into",
-			logFileSetting, s.LoggingFilePath, keyFileSetting)
+		return fileRefused(ErrLogFileNamesFile, logFileSetting, s.LoggingFilePath, keyFile,
+			fmt.Sprintf("invalid %s path: %s. It names the %s, which the log would be written into",
+				logFileSetting, s.LoggingFilePath, keyFileSetting))
 	}
 
 	if sameFile(filepath.Dir(databaseFile), s.LoggingFilePath, s.SecurityKeyFile) {
-		return fmt.Errorf("invalid %s path: %s. It is another name of the %s, which the log would "+
-			"be written into", logFileSetting, s.LoggingFilePath, keyFileSetting)
+		return fileRefused(ErrLogFileReachesFile, logFileSetting, s.LoggingFilePath, keyFile,
+			fmt.Sprintf("invalid %s path: %s. It is another name of the %s, which the log would "+
+				"be written into", logFileSetting, s.LoggingFilePath, keyFileSetting))
 	}
 
 	return nil
+}
+
+// keyFile is the encryption key file as a file the log file may not name. It
+// is not among installFiles, because its name is a setting rather than one
+// this installation chooses.
+var keyFile = installFile{what: "the " + keyFileSetting, id: settingNames[keyFileSetting]}
+
+// fileRefused is a refusal of a path setting that names a file the setting
+// may not be, or opens it under another name.
+func fileRefused(rule error, setting string, path string, file installFile, sentence string) error {
+	return &SettingError{
+		Rule:     rule,
+		Value:    path,
+		Values:   map[string]string{"setting": setting, "what": file.what},
+		Named:    map[string]string{"setting": settingNames[setting], "what": file.id},
+		sentence: sentence,
+	}
 }
 
 // ErrLanguageUnsupported is what a ui.default_language that names no catalog is
@@ -690,12 +774,34 @@ var (
 // SettingError is a refusal of one setting that carries the value that was
 // refused next to the rule it broke, so that the answer can name the value
 // without parsing it back out of a sentence.
+//
+// Values are the other values the sentence of the refusal is written with, in
+// English and under the names a sentence of the caller would ask for them by:
+// "setting" for the setting a rule more than one setting is held to was broken
+// on, "what" for the file a path names, "max" for the bound a number was held
+// to. Named says which of them are words of this package rather than a value
+// somebody typed, and what each stands for: the name of the setting in the
+// JSON of the settings, or the name of the file of the installation. A caller
+// that says them in another language finds them by that.
+//
+// sentence is what the refusal reads as where it says more than the rule and
+// the value. The log, the command line and the reason the API answers with all
+// carry it, so it is written out in full rather than put together from the
+// rule.
 type SettingError struct {
-	Rule  error
-	Value string
+	Rule   error
+	Value  string
+	Values map[string]string
+	Named  map[string]string
+
+	sentence string
 }
 
 func (e *SettingError) Error() string {
+	if e.sentence != "" {
+		return e.sentence
+	}
+
 	if e.Value == "" {
 		return e.Rule.Error()
 	}
@@ -878,7 +984,7 @@ const MaxLogFileAgeDays = 3650
 // that refuses to start leaves nothing to edit but the database itself.
 func (s *Settings) Validate() error {
 	if s.APIPort < 1 || s.APIPort > 65535 {
-		return fmt.Errorf("invalid API port: %d", s.APIPort)
+		return refused(ErrAPIPortInvalid, strconv.Itoa(s.APIPort))
 	}
 
 	// api.https_enabled carries no rule of its own. It is a bool, and both of
@@ -887,19 +993,24 @@ func (s *Settings) Validate() error {
 	// cannot be read back, is not a property of this set and is reported where
 	// the certificate is read.
 
-	if s.MonitoringIntervalSec < 1 || s.MonitoringIntervalSec > MaxIntervalSec {
-		return fmt.Errorf("invalid monitoring interval: %d. It is in seconds, from 1 to %d",
-			s.MonitoringIntervalSec, MaxIntervalSec)
-	}
-
-	if s.ReconnectMaxIntervalSec < 1 || s.ReconnectMaxIntervalSec > MaxIntervalSec {
-		return fmt.Errorf("invalid reconnect max interval: %d. It is in seconds, from 1 to %d",
-			s.ReconnectMaxIntervalSec, MaxIntervalSec)
-	}
-
-	if s.ReconcileIntervalSec < 1 || s.ReconcileIntervalSec > MaxIntervalSec {
-		return fmt.Errorf("invalid reconcile interval: %d. It is in seconds, from 1 to %d",
-			s.ReconcileIntervalSec, MaxIntervalSec)
+	for _, interval := range []struct {
+		setting string
+		value   int
+	}{
+		{monitoringIntervalSetting, s.MonitoringIntervalSec},
+		{reconnectIntervalSetting, s.ReconnectMaxIntervalSec},
+		{reconcileIntervalSetting, s.ReconcileIntervalSec},
+	} {
+		if interval.value < 1 || interval.value > MaxIntervalSec {
+			return &SettingError{
+				Rule:   ErrIntervalInvalid,
+				Value:  strconv.Itoa(interval.value),
+				Values: map[string]string{"setting": interval.setting, "max": strconv.Itoa(MaxIntervalSec)},
+				Named:  map[string]string{"setting": settingNames[interval.setting]},
+				sentence: fmt.Sprintf("invalid %s: %d. It is in seconds, from 1 to %d",
+					interval.setting, interval.value, MaxIntervalSec),
+			}
+		}
 	}
 
 	// The key file is the one rule that was not in the configuration file. An
@@ -911,11 +1022,13 @@ func (s *Settings) Validate() error {
 	}
 
 	if !validLevels[s.LoggingLevel] {
-		return fmt.Errorf("invalid log level: %s", s.LoggingLevel)
+		return &SettingError{Rule: ErrLogLevelInvalid, Value: s.LoggingLevel,
+			sentence: fmt.Sprintf("invalid log level: %s", s.LoggingLevel)}
 	}
 
 	if !validFormats[s.LoggingFormat] {
-		return fmt.Errorf("invalid log format: %s", s.LoggingFormat)
+		return &SettingError{Rule: ErrLogFormatInvalid, Value: s.LoggingFormat,
+			sentence: fmt.Sprintf("invalid log format: %s", s.LoggingFormat)}
 	}
 
 	// The log file is held to the same rule as the key file, and an empty one
@@ -929,15 +1042,25 @@ func (s *Settings) Validate() error {
 	}
 
 	if s.LoggingFileMaxSize < 0 || s.LoggingFileMaxSize > MaxLogFileSizeMB {
-		return fmt.Errorf("invalid log max size: %d. It is in megabytes, from 0 to %d",
-			s.LoggingFileMaxSize, MaxLogFileSizeMB)
+		return &SettingError{
+			Rule:   ErrLogMaxSizeInvalid,
+			Value:  strconv.Itoa(s.LoggingFileMaxSize),
+			Values: map[string]string{"max": strconv.Itoa(MaxLogFileSizeMB)},
+			sentence: fmt.Sprintf("invalid log max size: %d. It is in megabytes, from 0 to %d",
+				s.LoggingFileMaxSize, MaxLogFileSizeMB),
+		}
 	}
 	if s.LoggingFileMaxBackups < 0 {
-		return fmt.Errorf("invalid log max backups: %d", s.LoggingFileMaxBackups)
+		return refused(ErrLogMaxBackupsInvalid, strconv.Itoa(s.LoggingFileMaxBackups))
 	}
 	if s.LoggingFileMaxAge < 0 || s.LoggingFileMaxAge > MaxLogFileAgeDays {
-		return fmt.Errorf("invalid log max age: %d. It is in days, from 0 to %d",
-			s.LoggingFileMaxAge, MaxLogFileAgeDays)
+		return &SettingError{
+			Rule:   ErrLogMaxAgeInvalid,
+			Value:  strconv.Itoa(s.LoggingFileMaxAge),
+			Values: map[string]string{"max": strconv.Itoa(MaxLogFileAgeDays)},
+			sentence: fmt.Sprintf("invalid log max age: %d. It is in days, from 0 to %d",
+				s.LoggingFileMaxAge, MaxLogFileAgeDays),
+		}
 	}
 
 	// The empty language passes, because it is not a language that was got
@@ -949,7 +1072,7 @@ func (s *Settings) Validate() error {
 	// a setting repaired on the way in is one the screen goes on showing as the
 	// operator typed it while the server holds something else.
 	if s.UIDefaultLanguage != "" && !validLanguages[s.UIDefaultLanguage] {
-		return fmt.Errorf("%w: %s", ErrLanguageUnsupported, s.UIDefaultLanguage)
+		return refused(ErrLanguageUnsupported, s.UIDefaultLanguage)
 	}
 
 	// The interval is held away from zero rather than only away from negative.
@@ -963,8 +1086,13 @@ func (s *Settings) Validate() error {
 	// states this program runs in, and what is risky about the install one is
 	// what it does rather than what it is set to.
 	if s.UpdateCheckIntervalHours < 1 || s.UpdateCheckIntervalHours > 8760 {
-		return fmt.Errorf("invalid update check interval: %d. It is in hours, from 1 to 8760",
-			s.UpdateCheckIntervalHours)
+		return &SettingError{
+			Rule:   ErrUpdateCheckIntervalInvalid,
+			Value:  strconv.Itoa(s.UpdateCheckIntervalHours),
+			Values: map[string]string{"max": "8760"},
+			sentence: fmt.Sprintf("invalid update check interval: %d. It is in hours, from 1 to 8760",
+				s.UpdateCheckIntervalHours),
+		}
 	}
 
 	return s.validateAlerts()

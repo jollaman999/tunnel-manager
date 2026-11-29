@@ -1668,12 +1668,20 @@ const codeSuffix = "_code";
 // written with the same values, so a phrase that asks for one of them by name
 // finds it. Where no catalog knows the code the English stays, which is what a
 // refusal from a newer server reads as on this screen.
+//
+// A phrase may ask for another named value by its name: the reason a setting
+// was refused names the setting, and the setting is a phrase of its own. So
+// every phrase is said once with the English values and then again with what
+// that first pass said, and the reason comes out with the name of the setting
+// in the language of the page rather than in English.
 function namedValues(values) {
   const said = {};
 
   for (const name of Object.keys(values)) {
     said[name] = values[name];
   }
+
+  const named = [];
 
   for (const name of Object.keys(values)) {
     if (!name.endsWith(codeSuffix)) {
@@ -1683,8 +1691,18 @@ function namedValues(values) {
     const of = name.slice(0, -codeSuffix.length);
 
     if (Object.prototype.hasOwnProperty.call(values, of)) {
-      said[of] = serverText(values[of], values[name], values);
+      named.push([of, name]);
     }
+  }
+
+  for (const [of, name] of named) {
+    said[of] = serverText(values[of], values[name], values);
+  }
+
+  const words = Object.assign({}, said);
+
+  for (const [of, name] of named) {
+    said[of] = serverText(values[of], values[name], words);
   }
 
   return said;

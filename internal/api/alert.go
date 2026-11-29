@@ -46,7 +46,7 @@ func (h *SettingsHandler) alertTestSettings(c *echo.Context, mail bool) (*settin
 
 	err = asked.Validate()
 	if err != nil {
-		return nil, settingsRefusal(err, &asked, errSettingsRefused)
+		return nil, settingsRefusal(err, &asked)
 	}
 
 	if mail {

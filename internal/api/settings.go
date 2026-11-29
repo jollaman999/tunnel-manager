@@ -421,11 +421,11 @@ func guardStoredPassword(req *updateSettingsRequest, before *settings.Settings, 
 	return refuse(http.StatusBadRequest, errSettingsSMTPPasswordRequired)
 }
 
-// settingsRefusal answers a set Validate refused. The language and the alert
-// settings are answered under codes of their own; the rest arrive as a
-// sentence in {reason}, since there is nothing for a screen to do with a port
-// number but repeat it.
-func settingsRefusal(err error, updated *settings.Settings, fallback errorCode) *refusal {
+// settingsRefusal answers a set Validate or ValidateFiles refused on a save or
+// a test of the alerts. The language and the alert settings are answered under
+// codes of their own, since what a screen does with them is more than repeat
+// the value; the rest under settings.refused, by settingRefused.
+func settingsRefusal(err error, updated *settings.Settings) *refusal {
 	if errors.Is(err, settings.ErrLanguageUnsupported) {
 		return refuse(http.StatusBadRequest, errSettingsLanguageUnsupported, errorArgs{
 			"language":  updated.UIDefaultLanguage,
@@ -467,7 +467,170 @@ func settingsRefusal(err error, updated *settings.Settings, fallback errorCode) 
 		}
 	}
 
-	return refuse(http.StatusBadRequest, fallback, errorArgs{"reason": err.Error()})
+	return settingRefused(err, errSettingsRefused)
+}
+
+// settingRefused answers a refusal of the settings under code, with the
+// sentence the settings package wrote in {reason}.
+//
+// The code stays the one the call has always answered with, and so does the
+// sentence, so a script that matches either goes on matching. What a rule of
+// the settings package refused is named beside them, the way named hands a
+// value over: reason_code is the sentence of the rule, and the values it is
+// written with arrive under their own names, the setting and the file of the
+// installation it names among them with a code of their own. A screen that
+// knows the codes says the reason in its own language, and one that does not
+// shows the English.
+//
+// A settings import answers through here alone rather than through
+// settingsRefusal. Its refusal has always been import.settings.refused, the
+// language and the alert settings included, and a script that imports a file
+// tells a refused file by that code; the rule is in reason_code either way.
+func settingRefused(err error, code errorCode) *refusal {
+	answer := refuse(http.StatusBadRequest, code, errorArgs{"reason": err.Error()})
+
+	var refused *settings.SettingError
+	if !errors.As(err, &refused) {
+		return answer
+	}
+
+	reasonCode, known := settingsReasonTexts[refused.Rule]
+	if !known {
+		return answer
+	}
+
+	codes := map[string]textCode{"reason": reasonCode}
+	values := textArgs{"value": refused.Value}
+
+	for name, value := range refused.Values {
+		values[name] = value
+	}
+
+	for name, id := range refused.Named {
+		named, known := settingsWordTexts[name][id]
+		if known {
+			codes[name] = named
+		}
+	}
+
+	return answer.named(codes, values)
+}
+
+// The sentences a refusal of the settings gives its reason by, one per rule of
+// the settings package. Each is the sentence that package writes, with the
+// values in it named: {value} is the value that was refused, {setting} the
+// setting a rule more than one setting is held to was broken on, {what} the
+// file a path names, and {max} the bound a number was held to.
+const (
+	textSettingsReasonAPIPortInvalid       textCode = "settings.reason.api_port_invalid"
+	textSettingsReasonIntervalInvalid      textCode = "settings.reason.interval_invalid"
+	textSettingsReasonPathRequired         textCode = "settings.reason.path_required"
+	textSettingsReasonPathAbsolute         textCode = "settings.reason.path_absolute"
+	textSettingsReasonPathClimbsOut        textCode = "settings.reason.path_climbs_out"
+	textSettingsReasonPathDataDirectory    textCode = "settings.reason.path_data_directory"
+	textSettingsReasonPathWindowsColon     textCode = "settings.reason.path_windows_colon"
+	textSettingsReasonPathWindowsEnding    textCode = "settings.reason.path_windows_ending"
+	textSettingsReasonKeyFileNamesFile     textCode = "settings.reason.key_file_names_file"
+	textSettingsReasonKeyFileReachesFile   textCode = "settings.reason.key_file_reaches_file"
+	textSettingsReasonLogFileNamesFile     textCode = "settings.reason.log_file_names_file"
+	textSettingsReasonLogFileReachesFile   textCode = "settings.reason.log_file_reaches_file"
+	textSettingsReasonLogLevelInvalid      textCode = "settings.reason.log_level_invalid"
+	textSettingsReasonLogFormatInvalid     textCode = "settings.reason.log_format_invalid"
+	textSettingsReasonLogMaxSizeInvalid    textCode = "settings.reason.log_max_size_invalid"
+	textSettingsReasonLogMaxBackupsInvalid textCode = "settings.reason.log_max_backups_invalid"
+	textSettingsReasonLogMaxAgeInvalid     textCode = "settings.reason.log_max_age_invalid"
+	textSettingsReasonLanguageUnsupported  textCode = "settings.reason.ui_language_unsupported"
+	textSettingsReasonUpdateCheckInvalid   textCode = "settings.reason.update_check_interval_invalid"
+
+	textSettingsReasonAlertAfterInvalid    textCode = "settings.reason.alert_after_invalid"
+	textSettingsReasonWebhookURLInvalid    textCode = "settings.reason.alert_webhook_url_invalid"
+	textSettingsReasonSMTPHostInvalid      textCode = "settings.reason.smtp_host_invalid"
+	textSettingsReasonSMTPPortInvalid      textCode = "settings.reason.smtp_port_invalid"
+	textSettingsReasonSMTPSecurityInvalid  textCode = "settings.reason.smtp_security_invalid"
+	textSettingsReasonSMTPAuthInvalid      textCode = "settings.reason.smtp_auth_invalid"
+	textSettingsReasonSMTPFromRequired     textCode = "settings.reason.smtp_from_required"
+	textSettingsReasonSMTPFromInvalid      textCode = "settings.reason.smtp_from_invalid"
+	textSettingsReasonSMTPToRequired       textCode = "settings.reason.smtp_to_required"
+	textSettingsReasonSMTPToInvalid        textCode = "settings.reason.smtp_to_invalid"
+	textSettingsReasonSMTPUsernameRequired textCode = "settings.reason.smtp_username_required"
+)
+
+// The words a reason names a setting by, and the files of the installation a
+// path setting may not name.
+const (
+	textSettingsNameKeyFile         textCode = "settings.name.security_key_file"
+	textSettingsNameLogFile         textCode = "settings.name.logging_file_path"
+	textSettingsNameMonitoring      textCode = "settings.name.monitoring_interval_sec"
+	textSettingsNameReconnect       textCode = "settings.name.reconnect_max_interval_sec"
+	textSettingsNameReconcile       textCode = "settings.name.reconcile_interval_sec"
+	textSettingsFileDatabase        textCode = "settings.file.database"
+	textSettingsFileDatabaseWAL     textCode = "settings.file.database_wal"
+	textSettingsFileDatabaseSHM     textCode = "settings.file.database_shm"
+	textSettingsFileDatabaseJournal textCode = "settings.file.database_journal"
+	textSettingsFileInitialPassword textCode = "settings.file.initial_password"
+	textSettingsFileInstallLock     textCode = "settings.file.install_lock"
+	textSettingsFileInstallProblem  textCode = "settings.file.install_problem"
+	textSettingsFileUpdateCheck     textCode = "settings.file.update_check"
+	textSettingsFileKeyFile         textCode = "settings.file.security_key_file"
+)
+
+// settingsReasonTexts is the sentence of each rule of the settings package.
+var settingsReasonTexts = map[error]textCode{
+	settings.ErrAPIPortInvalid:             textSettingsReasonAPIPortInvalid,
+	settings.ErrIntervalInvalid:            textSettingsReasonIntervalInvalid,
+	settings.ErrPathRequired:               textSettingsReasonPathRequired,
+	settings.ErrPathAbsolute:               textSettingsReasonPathAbsolute,
+	settings.ErrPathClimbsOut:              textSettingsReasonPathClimbsOut,
+	settings.ErrPathDataDirectory:          textSettingsReasonPathDataDirectory,
+	settings.ErrPathWindowsColon:           textSettingsReasonPathWindowsColon,
+	settings.ErrPathWindowsEnding:          textSettingsReasonPathWindowsEnding,
+	settings.ErrKeyFileNamesFile:           textSettingsReasonKeyFileNamesFile,
+	settings.ErrKeyFileReachesFile:         textSettingsReasonKeyFileReachesFile,
+	settings.ErrLogFileNamesFile:           textSettingsReasonLogFileNamesFile,
+	settings.ErrLogFileReachesFile:         textSettingsReasonLogFileReachesFile,
+	settings.ErrLogLevelInvalid:            textSettingsReasonLogLevelInvalid,
+	settings.ErrLogFormatInvalid:           textSettingsReasonLogFormatInvalid,
+	settings.ErrLogMaxSizeInvalid:          textSettingsReasonLogMaxSizeInvalid,
+	settings.ErrLogMaxBackupsInvalid:       textSettingsReasonLogMaxBackupsInvalid,
+	settings.ErrLogMaxAgeInvalid:           textSettingsReasonLogMaxAgeInvalid,
+	settings.ErrLanguageUnsupported:        textSettingsReasonLanguageUnsupported,
+	settings.ErrUpdateCheckIntervalInvalid: textSettingsReasonUpdateCheckInvalid,
+
+	settings.ErrAlertAfterInvalid:    textSettingsReasonAlertAfterInvalid,
+	settings.ErrWebhookURLInvalid:    textSettingsReasonWebhookURLInvalid,
+	settings.ErrSMTPHostInvalid:      textSettingsReasonSMTPHostInvalid,
+	settings.ErrSMTPPortInvalid:      textSettingsReasonSMTPPortInvalid,
+	settings.ErrSMTPSecurityInvalid:  textSettingsReasonSMTPSecurityInvalid,
+	settings.ErrSMTPAuthInvalid:      textSettingsReasonSMTPAuthInvalid,
+	settings.ErrSMTPFromRequired:     textSettingsReasonSMTPFromRequired,
+	settings.ErrSMTPFromInvalid:      textSettingsReasonSMTPFromInvalid,
+	settings.ErrSMTPToRequired:       textSettingsReasonSMTPToRequired,
+	settings.ErrSMTPToInvalid:        textSettingsReasonSMTPToInvalid,
+	settings.ErrSMTPUsernameRequired: textSettingsReasonSMTPUsernameRequired,
+}
+
+// settingsWordTexts is the code of each word a refusal of the settings package
+// names, by the name of the value it is written under and then by what the
+// settings package says the word stands for.
+var settingsWordTexts = map[string]map[string]textCode{
+	"setting": {
+		"security_key_file":          textSettingsNameKeyFile,
+		"logging_file_path":          textSettingsNameLogFile,
+		"monitoring_interval_sec":    textSettingsNameMonitoring,
+		"reconnect_max_interval_sec": textSettingsNameReconnect,
+		"reconcile_interval_sec":     textSettingsNameReconcile,
+	},
+	"what": {
+		"database":          textSettingsFileDatabase,
+		"database_wal":      textSettingsFileDatabaseWAL,
+		"database_shm":      textSettingsFileDatabaseSHM,
+		"database_journal":  textSettingsFileDatabaseJournal,
+		"initial_password":  textSettingsFileInitialPassword,
+		"install_lock":      textSettingsFileInstallLock,
+		"install_problem":   textSettingsFileInstallProblem,
+		"update_check":      textSettingsFileUpdateCheck,
+		"security_key_file": textSettingsFileKeyFile,
+	},
 }
 
 // UpdateSettings stores what the request carries and puts into place whatever
@@ -536,12 +699,12 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 	// on only one of them.
 	err = updated.Validate()
 	if err != nil {
-		return settingsRefusal(err, &updated, errSettingsRefused).answer(c)
+		return settingsRefusal(err, &updated).answer(c)
 	}
 
 	err = updated.ValidateFiles(h.databaseFile)
 	if err != nil {
-		return settingsRefusal(err, &updated, errSettingsRefused).answer(c)
+		return settingsRefusal(err, &updated).answer(c)
 	}
 
 	refused := guardStoredPassword(&req, &before, &updated)

@@ -1620,6 +1620,33 @@ Tunnel Manager サーバーが表示する言語であり、言語を選んだ�
 | `smtp_auth` | `none`、`plain`、`login` のいずれか |
 | `smtp_from`, `smtp_to` | メールアドレス。`smtp_to` はカンマで区切って複数受け取ります。`smtp_host` があるときはどちらも必須で、`smtp_auth` が `none` でなければ `smtp_username` も必須です |
 
+**この規則のどれかに反する保存は `400` で拒否され、何も保存されません。** 言語と通知の設定は
+`settings.ui_language.unsupported` や `settings.smtp_port.invalid` のようにそれぞれのコードで
+拒否され、拒否された値が `error_args` に入ります。それ以外の規則はすべて `settings.refused` で
+拒否されます。英語の文は `error_args.reason` に入り、その横にどの規則かが入ります。
+`reason_code` はその文のコードで、文に書かれた値はそれぞれの名前で入ります。`value` は拒否された
+値、`max` は数の上限、`setting` と `what` は文が指す設定とインストールのファイルで、この 2 つには
+`setting_code` と `what_code` にそれぞれのコードがあります。画面はこれらから理由を自分の言語で
+書きます。`error` と `reason` はこれまでどおりの英語なので、それに合わせているスクリプトは
+そのまま動きます。
+
+```json
+{
+  "success": false,
+  "error": "The settings are refused: invalid log file path: keys/tunnel-manager.key. It names the encryption key file, which the log would be written into",
+  "error_code": "settings.refused",
+  "error_args": {
+    "reason": "invalid log file path: keys/tunnel-manager.key. It names the encryption key file, which the log would be written into",
+    "reason_code": "settings.reason.log_file_names_file",
+    "value": "keys/tunnel-manager.key",
+    "setting": "log file",
+    "setting_code": "settings.name.logging_file_path",
+    "what": "the encryption key file",
+    "what_code": "settings.file.security_key_file"
+  }
+}
+```
+
 ```bash
 curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
   -H 'Content-Type: application/json' \
@@ -3230,7 +3257,9 @@ Host のアドレスと同じく、大文字小文字と IP アドレスの書�
 `GET /api/settings` が差分を `pending_restart` で報告します。ですからインポートが、それを送った
 リクエストの途中でポートを変えてしまうことはありません。設定画面の規則を通らない設定を持つ
 ファイルは拒否し、何も保存しません。`api_port` がここでローカルフォワードの開くポートに変わる
-ファイルも、保存と同じく `409` で拒否し、何も保存しません。設定のインポートがファイルと違う値で
+ファイルも、保存と同じく `409` で拒否し、何も保存しません。規則に反したファイルは、言語と通知の
+設定も含めてどの規則であっても `import.settings.refused` で拒否し、`settings.refused` で拒否された
+保存と同じく `error_args` に `reason_code` と文に書かれた値が入ります。設定のインポートがファイルと違う値で
 保存したパス、間隔、ログの大きさと保存日数は `items` に載り、そこで英語の文である `reason` には `reason_code` と
 `reason_values` が付きます。画面はこのコードと値から、その文を自分の言語で書きます。
 

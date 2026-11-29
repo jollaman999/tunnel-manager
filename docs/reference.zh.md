@@ -1395,6 +1395,31 @@ Settings 页面。同样的值通过 `GET /api/settings` 和 `PUT /api/settings`
 | `smtp_auth` | `none`、`plain` 或 `login` |
 | `smtp_from`、`smtp_to` | 邮件地址，`smtp_to` 可用逗号隔开写多个。设了 `smtp_host` 时两者都必填；`smtp_auth` 不是 `none` 时 `smtp_username` 也必填 |
 
+**违反其中任何一条的保存会以 `400` 拒绝，不保存任何内容。** 语言和告警设置用各自的代码拒绝，
+例如 `settings.ui_language.unsupported` 和 `settings.smtp_port.invalid`，被拒绝的值放在
+`error_args` 里。其余的规则都用 `settings.refused` 拒绝：英文句子放在 `error_args.reason`，
+旁边写明是哪条规则。`reason_code` 是这句话的代码，句子里写入的值各自按名字给出：`value`
+是被拒绝的值，`max` 是数字的上限，`setting` 和 `what` 是句子提到的设置和安装里的文件，
+这两者在 `setting_code` 和 `what_code` 里各有自己的代码。界面据此用自己的语言写出原因。
+`error` 和 `reason` 仍是原来的英文，按它们匹配的脚本照样能用。
+
+```json
+{
+  "success": false,
+  "error": "The settings are refused: invalid log file path: keys/tunnel-manager.key. It names the encryption key file, which the log would be written into",
+  "error_code": "settings.refused",
+  "error_args": {
+    "reason": "invalid log file path: keys/tunnel-manager.key. It names the encryption key file, which the log would be written into",
+    "reason_code": "settings.reason.log_file_names_file",
+    "value": "keys/tunnel-manager.key",
+    "setting": "log file",
+    "setting_code": "settings.name.logging_file_path",
+    "what": "the encryption key file",
+    "what_code": "settings.file.security_key_file"
+  }
+}
+```
+
 ```bash
 curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
   -H 'Content-Type: application/json' \
@@ -2825,7 +2850,9 @@ Tunnel Manager 服务器的加密密钥，而这把密钥从不离开那台服�
 也不例外。保存的是下次启动使用的值，在那之前 `GET /api/settings` 会把差别报在
 `pending_restart` 里，所以一次导入不会把正在处理它的那个请求所用的端口改掉。设置不符合 Settings
 页面那些规则的文件会被拒绝，不保存任何内容；`api_port` 要改成这里某个本地转发打开的端口的文件也一样，
-和保存一样用 `409` 拒绝。设置导入没有照文件原样保存的路径、间隔、日志大小和保留天数会列在 `items` 里，那里英文句子形式的
+和保存一样用 `409` 拒绝。因违反规则而被拒绝的文件，不论违反的是哪条规则（语言和告警设置也一样），
+都用 `import.settings.refused` 拒绝，并像用 `settings.refused` 拒绝的保存那样在 `error_args` 里
+附带 `reason_code` 和句子里写入的值。设置导入没有照文件原样保存的路径、间隔、日志大小和保留天数会列在 `items` 里，那里英文句子形式的
 `reason` 会附带 `reason_code` 与 `reason_values`，界面据此用自己的语言写出这句话。
 
 打不开的文件会说明是四种情况里的哪一种：密码错误、这不是这个程序写出来的文件、文件损坏了，或者

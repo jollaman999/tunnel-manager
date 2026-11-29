@@ -1567,6 +1567,33 @@ Tunnel Manager 서버가 보여주는 언어이고, 언어를 고른 사람은 �
 | `smtp_auth` | `none`, `plain`, `login` 중 하나 |
 | `smtp_from`, `smtp_to` | 메일 주소. `smtp_to` 는 쉼표로 나눠 여럿을 받음. `smtp_host` 가 있으면 둘 다 필수이고, `smtp_auth` 가 `none` 이 아니면 `smtp_username` 도 필수 |
 
+**이 검사 중 하나에 걸린 저장은 `400` 으로 거부되고 아무것도 저장되지 않습니다.** 언어와 알림
+설정은 `settings.ui_language.unsupported`, `settings.smtp_port.invalid` 처럼 각자의 코드로
+거부되고, 거부된 값이 `error_args` 에 실립니다. 나머지 검사는 모두 `settings.refused` 로
+거부됩니다. 영어 문장은 `error_args.reason` 에 실리고, 그 옆에 어느 검사인지가 실립니다.
+`reason_code` 는 그 문장의 코드이고, 문장에 들어간 값은 각자의 이름으로 실립니다. `value` 는
+거부된 값, `max` 는 숫자의 상한, `setting` 과 `what` 은 문장이 가리키는 설정과 설치 파일이며,
+이 둘은 `setting_code` 와 `what_code` 에 각자의 코드가 있습니다. 화면은 이것들로 이유를 자기
+언어로 씁니다. `error` 와 `reason` 은 전과 같은 영어 그대로이므로, 이것을 맞춰 보는 스크립트는
+그대로 동작합니다.
+
+```json
+{
+  "success": false,
+  "error": "The settings are refused: invalid log file path: keys/tunnel-manager.key. It names the encryption key file, which the log would be written into",
+  "error_code": "settings.refused",
+  "error_args": {
+    "reason": "invalid log file path: keys/tunnel-manager.key. It names the encryption key file, which the log would be written into",
+    "reason_code": "settings.reason.log_file_names_file",
+    "value": "keys/tunnel-manager.key",
+    "setting": "log file",
+    "setting_code": "settings.name.logging_file_path",
+    "what": "the encryption key file",
+    "what_code": "settings.file.security_key_file"
+  }
+}
+```
+
 ```bash
 curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
   -H 'Content-Type: application/json' \
@@ -3131,7 +3158,9 @@ Host 의 모든 할당이 `loopback` 이 되고 그 밖의 답은 전부 와일�
 `GET /api/settings` 의 `pending_restart` 에 차이가 실립니다. 그래서 가져오기가 지금 응답
 중인 요청 밑에서 포트를 바꿔 버리는 일이 없습니다. 설정 화면의 검사를 통과하지 못하는 파일은
 거부되고 아무것도 저장되지 않습니다. `api_port` 가 여기서 로컬 포워딩이 여는 포트로 바뀌는
-파일도 저장과 같이 `409` 로 거부되고 아무것도 저장되지 않습니다. 설정 가져오기가 파일과 다르게
+파일도 저장과 같이 `409` 로 거부되고 아무것도 저장되지 않습니다. 검사에 걸린 파일은 언어와
+알림 설정을 포함해 어느 검사에 걸렸든 `import.settings.refused` 로 거부되고, `settings.refused` 로
+거부된 저장처럼 `error_args` 에 `reason_code` 와 문장에 들어간 값이 실립니다. 설정 가져오기가 파일과 다르게
 저장한 경로, 주기, 로그 크기와 보관 기간은 `items` 에 실리고, 거기서 영어 문장인 `reason` 에는 `reason_code` 와
 `reason_values` 가 함께 실립니다. 화면은 이 코드와 값으로 그 문장을 자기 언어로 씁니다.
 

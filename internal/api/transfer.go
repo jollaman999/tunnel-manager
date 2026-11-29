@@ -2513,7 +2513,7 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 	// written to stays a 500. It is the same split UpdateSettings makes.
 	err = updated.Validate()
 	if err != nil {
-		return failure(c, http.StatusBadRequest, errImportSettingsRefused, errorArgs{"reason": err.Error()})
+		return settingRefused(err, errImportSettingsRefused).answer(c)
 	}
 
 	// Refused rather than dropped to the default like a path outside the
@@ -2521,7 +2521,7 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 	// an installation that ran on it, so there is no older rule it followed.
 	err = updated.ValidateFiles(h.databaseFile)
 	if err != nil {
-		return failure(c, http.StatusBadRequest, errImportSettingsRefused, errorArgs{"reason": err.Error()})
+		return settingRefused(err, errImportSettingsRefused).answer(c)
 	}
 
 	// The password the file carries is sealed with the key of this

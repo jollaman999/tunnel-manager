@@ -1838,6 +1838,36 @@ A save is refused before it is stored when a value would not hold:
 | `smtp_auth` | `none`, `plain` or `login` |
 | `smtp_from`, `smtp_to` | Mail addresses; `smtp_to` takes several separated by commas. While `smtp_host` is set, both are required, and so is `smtp_username` unless `smtp_auth` is `none` |
 
+**A save that breaks one of them is answered `400` and stores nothing.** The
+language and the alert settings are refused under codes of their own, such as
+`settings.ui_language.unsupported` and `settings.smtp_port.invalid`, with the
+refused value in `error_args`. Every other rule is refused under
+`settings.refused`, with the English sentence in `error_args.reason` and the
+rule named beside it: `reason_code` is the code of that sentence, and the
+values it is written with come under their own names. `value` is the value
+that was refused, `max` the bound a number is held to, and `setting` and `what`
+the setting and the file of the installation the sentence names, each with a
+code of its own in `setting_code` and `what_code`. The screen says the reason
+from these in its own language, and `error` and `reason` stay the English they
+were, so a script that matches them goes on matching.
+
+```json
+{
+  "success": false,
+  "error": "The settings are refused: invalid log file path: keys/tunnel-manager.key. It names the encryption key file, which the log would be written into",
+  "error_code": "settings.refused",
+  "error_args": {
+    "reason": "invalid log file path: keys/tunnel-manager.key. It names the encryption key file, which the log would be written into",
+    "reason_code": "settings.reason.log_file_names_file",
+    "value": "keys/tunnel-manager.key",
+    "setting": "log file",
+    "setting_code": "settings.name.logging_file_path",
+    "what": "the encryption key file",
+    "what_code": "settings.file.security_key_file"
+  }
+}
+```
+
 ```bash
 curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
   -H 'Content-Type: application/json' \
@@ -3631,7 +3661,11 @@ what the next startup runs on, and `GET /api/settings` reports the difference in
 `pending_restart` until then, so an import cannot move the port out from under
 the request that carries it. A file whose settings do not pass the rules of the
 Settings screen is refused, and nothing is stored; so is a file whose `api_port`
-is a new port a local forward opens here, with `409` as a save is. A path, an
+is a new port a local forward opens here, with `409` as a save is. A file
+refused for a rule is answered under `import.settings.refused` whichever rule
+it broke, the language and the alert settings among them, and carries
+`reason_code` and the values of its sentence in `error_args` the way a save
+refused under `settings.refused` does. A path, an
 interval or a log size or age the settings import stored other than the file had
 it is listed in `items`, and a `reason` there that is an English sentence comes
 with `reason_code` and `reason_values`, the code and the values a screen says it

@@ -496,7 +496,11 @@ var errorMessages = map[errorCode]string{
 	// The settings, read and written from the Settings screen and from an import.
 	errSettingsReadFailed:  "Failed to read the settings",
 	errSettingsStoreFailed: "Failed to store the settings",
-	errSettingsRefused:     "The settings are refused: {reason}",
+	// The rules of the settings that have no code of their own. {reason} is
+	// the sentence the settings package wrote, and the rule is named beside it
+	// in reason_code with the values it is written with, which is what a
+	// screen says it from.
+	errSettingsRefused: "The settings are refused: {reason}",
 	// The one rule of the settings that is raised under a code of its own. A
 	// screen showing it has to list the languages that would be taken, and a
 	// list arriving inside {reason} as English prose is one it cannot use.
