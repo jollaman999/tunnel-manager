@@ -21,8 +21,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// canInstallUpdate reports whether an update may be installed from inside this
-// process.
+// updateExecutable answers the executable an update installed from inside this
+// process puts the release at, and an empty string where no update may be
+// installed from here.
 //
 // Three things have to hold. The platform has to be one the install registers a
 // service on and restarts, which is every one but Windows here: there the
@@ -34,31 +35,63 @@ import (
 // replaces is that path: run from a build directory, an install would put the
 // release over the installed copy while this process goes on running something
 // else, which is not what a press on an update screen asked for.
-func canInstallUpdate(databaseFile string) bool {
+//
+// The one the service is started from is what the registration of this system
+// starts, which is not the default place where -install was given -bin. Where
+// nothing is registered there is no such file, and no update is installed: the
+// install would register a service beside this process rather than update it.
+func updateExecutable() string {
 	if runtime.GOOS == "windows" {
-		return false
+		return ""
 	}
 
 	if install.CheckPrivilege() != nil {
-		return false
+		return ""
 	}
 
 	running, err := os.Executable()
 	if err != nil {
-		return false
+		return ""
 	}
 
-	running, err = filepath.EvalSymlinks(running)
+	planned, err := install.RegisteredExecutable()
 	if err != nil {
-		return false
+		return ""
 	}
 
-	planned, err := filepath.EvalSymlinks(install.Defaults().WithDatabase(databaseFile).ExecutablePath)
+	return runningAt(running, planned)
+}
+
+// runningAt answers planned where it is the file running is, and an empty
+// string where it is not.
+//
+// The two are compared with their links resolved, and planned is answered as it
+// is spelled. os.Executable reads /proc/self/exe on Linux, which the kernel
+// answers with every link resolved, so where a directory on the way is a link
+// the running file is spelled differently from the registration that starts
+// it. It is the spelling of the registration that the install is handed: the
+// install refuses an executable path that is not spelled the way the
+// registration spells it.
+func runningAt(running string, planned string) string {
+	if !filepath.IsAbs(planned) {
+		return ""
+	}
+
+	runningFile, err := filepath.EvalSymlinks(running)
 	if err != nil {
-		return false
+		return ""
 	}
 
-	return running == planned
+	plannedFile, err := filepath.EvalSymlinks(planned)
+	if err != nil {
+		return ""
+	}
+
+	if runningFile != plannedFile {
+		return ""
+	}
+
+	return planned
 }
 
 // startUpdateInstall runs this program again with -install, outside this
@@ -91,7 +124,11 @@ func canInstallUpdate(databaseFile string) bool {
 // installation already, one typed at a terminal, is refused here with
 // install.ErrInstallRunning rather than started to be refused by that lock out
 // of sight of the press that asked for it.
-func startUpdateInstall(logger *zap.Logger, databaseFile string, ended func(problem string)) error {
+//
+// executable is what updateExecutable answered. It is both the program that is
+// run and the place the install puts the release at.
+func startUpdateInstall(logger *zap.Logger, executable string, databaseFile string,
+	ended func(problem string)) error {
 	dataDir := install.Defaults().WithDatabase(databaseFile).DataDir
 	if install.InstallRunning(dataDir) {
 		return fmt.Errorf("%w: %s is held", install.ErrInstallRunning, install.InstallLockFile(dataDir))
@@ -105,19 +142,14 @@ func startUpdateInstall(logger *zap.Logger, databaseFile string, ended func(prob
 			installProblemPath(dataDir), err)
 	}
 
-	running, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("failed to find the file this process was started from: %w", err)
-	}
-
-	command, apart, release, err := installCommand(running, databaseFile)
+	command, apart, release, err := installCommand(executable, databaseFile)
 	if err != nil {
 		return err
 	}
 
 	err = startInstall(command, release)
 	if err != nil {
-		return fmt.Errorf("failed to run %s with -install: %w", running, err)
+		return fmt.Errorf("failed to run %s with -install: %w", executable, err)
 	}
 
 	logger.Info("the install is running as a process of its own. This service is restarted at the "+
@@ -261,19 +293,25 @@ func startInstall(command *exec.Cmd, release func()) error {
 // read them from a terminal is not there.
 //
 // Either way -install carries fromUpdateFlag, which keeps it from putting the
-// executable that is running back in place when the release cannot be used.
+// executable that is running back in place when the release cannot be used,
+// and -bin with running, which is where the registration starts the service.
+// Left to itself -install puts the executable at the default place, and an
+// installation put elsewhere with -bin would be refused as one registered at
+// another place.
 func installCommand(running string, databaseFile string) (*exec.Cmd, bool, func(), error) {
+	arguments := []string{"-install", "-" + fromUpdateFlag, "-bin", running, "-db", databaseFile}
+
 	if runtime.GOOS == "linux" {
 		runner, err := exec.LookPath("systemd-run")
 		if err == nil {
 			unit := fmt.Sprintf("tunnel-manager-install-%d", os.Getpid())
 
-			return exec.Command(runner, "--collect", "--quiet", "--unit", unit,
-				running, "-install", "-"+fromUpdateFlag, "-db", databaseFile), true, func() {}, nil
+			return exec.Command(runner, append([]string{"--collect", "--quiet", "--unit", unit, running},
+				arguments...)...), true, func() {}, nil
 		}
 	}
 
-	command := exec.Command(running, "-install", "-"+fromUpdateFlag, "-db", databaseFile)
+	command := exec.Command(running, arguments...)
 
 	// On Windows the report is made with the DACL of the owner, SYSTEM and
 	// Administrators first, as the log beside it is. On Unix this does nothing.

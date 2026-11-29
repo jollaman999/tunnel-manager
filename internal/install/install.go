@@ -301,6 +301,35 @@ func Defaults() Plan {
 	return plannedFor(runtime.GOOS)
 }
 
+// RegisteredExecutable answers the executable the service registration of this
+// system starts, as the registration spells it. It reports ErrNotInstalled,
+// wrapped or not, where nothing is registered, and ErrNoBackend on a platform
+// no backend was written for.
+//
+// It is how an update finds the file it replaces. That is the file the
+// registration starts and not the default place: an installation put elsewhere
+// with -bin is updated where it is, and an install anywhere else is refused by
+// refuseElsewhere. The spelling of the registration is answered rather than a
+// path with its links resolved, because refuseElsewhere compares the two
+// spellings and nothing else.
+func RegisteredExecutable() (string, error) {
+	if newService == nil {
+		return "", ErrNoBackend
+	}
+
+	svc, err := newService()
+	if err != nil {
+		return "", err
+	}
+
+	current, err := svc.Current()
+	if err != nil {
+		return "", err
+	}
+
+	return current.ExecutablePath, nil
+}
+
 // plannedFor is Defaults with the platform handed in.
 //
 // It is apart from Defaults because the paths of all three platforms have to be

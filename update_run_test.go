@@ -120,6 +120,134 @@ func TestInstallCommandWritesItsReportSomewhereReadable(t *testing.T) {
 	requireReportKeptToTheOwner(t, report)
 }
 
+// TestTheInstallAnUpdateStartsIsToldWhereTheExecutableIs is an installation
+// put somewhere other than the default with -bin, beside one at the default.
+// The install an update starts is -install, which puts the executable at the
+// default place where it is not told otherwise, and an install refuses to put
+// one anywhere but where the registration of this system starts it. So the
+// command carries the path, on systemd and on the plain child alike.
+func TestTheInstallAnUpdateStartsIsToldWhereTheExecutableIs(t *testing.T) {
+	cases := []struct {
+		name       string
+		executable string
+		systemd    bool
+	}{
+		{"elsewhere, handed to systemd", "/opt/tunnel-manager/tunnel-manager", true},
+		{"elsewhere, a plain child", "/opt/tunnel-manager/tunnel-manager", false},
+		{"the default, handed to systemd", "/usr/local/bin/tunnel-manager", true},
+		{"the default, a plain child", "/usr/local/bin/tunnel-manager", false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.systemd && runtime.GOOS != "linux" {
+				t.Skip("systemd-run is the linux path")
+			}
+
+			dir := t.TempDir()
+
+			err := os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
+			if err != nil {
+				t.Fatalf("failed to make the directory the report goes in: %v", err)
+			}
+
+			t.Setenv("PATH", filepath.Join(dir, "nothing-here"))
+
+			if c.systemd {
+				runner := filepath.Join(dir, "systemd-run")
+
+				err = os.WriteFile(runner, []byte("#!/bin/sh\nexit 0\n"), 0o755)
+				if err != nil {
+					t.Fatalf("failed to write the stand-in for systemd-run: %v", err)
+				}
+
+				t.Setenv("PATH", dir)
+			}
+
+			database := filepath.Join(dir, "tunnel-manager.db")
+
+			command, apart, release, err := installCommand(c.executable, database)
+			if err != nil {
+				t.Fatalf("building the command failed: %v", err)
+			}
+
+			t.Cleanup(release)
+
+			if apart != c.systemd {
+				t.Fatalf("the install is handed to systemd = %v, want %v", apart, c.systemd)
+			}
+
+			at := slices.Index(command.Args, "-bin")
+			if at < 0 || at+1 >= len(command.Args) || command.Args[at+1] != c.executable {
+				t.Errorf("the command is %q, want it to carry -bin %s", command.Args, c.executable)
+			}
+
+			// The database stays the last argument. The stand-ins for
+			// systemd-run in the tests below find the data directory from it.
+			if command.Args[len(command.Args)-1] != database {
+				t.Errorf("the command is %q, want %s last", command.Args, database)
+			}
+		})
+	}
+}
+
+// TestAnUpdateReplacesTheExecutableAsTheRegistrationSpellsIt is the file an
+// update is planned at against the file this process runs. os.Executable
+// answers the running file with its links resolved on Linux, while the
+// registration may reach the same file through a link; the install is handed
+// the spelling of the registration, which is the one it compares against.
+func TestAnUpdateReplacesTheExecutableAsTheRegistrationSpellsIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no update is installed from inside the process on Windows")
+	}
+
+	dir := t.TempDir()
+
+	running := filepath.Join(dir, "real", "tunnel-manager")
+	other := filepath.Join(dir, "real", "another-build")
+
+	for _, file := range []string{running, other} {
+		err := os.MkdirAll(filepath.Dir(file), 0o755)
+		if err != nil {
+			t.Fatalf("failed to make the directory of %s: %v", file, err)
+		}
+
+		err = os.WriteFile(file, []byte("a build"), 0o755)
+		if err != nil {
+			t.Fatalf("failed to write %s: %v", file, err)
+		}
+	}
+
+	link := filepath.Join(dir, "link")
+
+	err := os.Symlink(filepath.Join(dir, "real"), link)
+	if err != nil {
+		t.Fatalf("failed to make the link: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		planned string
+		want    string
+	}{
+		{"the same path", running, running},
+		{"the same file through a link", filepath.Join(link, "tunnel-manager"), filepath.Join(link, "tunnel-manager")},
+		{"another file", other, ""},
+		{"a file that is not there", filepath.Join(dir, "real", "gone"), ""},
+		{"a relative path", "tunnel-manager", ""},
+		{"nothing", "", ""},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := runningAt(running, c.planned)
+			if got != c.want {
+				t.Errorf("runningAt(%q, %q) = %q, want %q", running, c.planned, got, c.want)
+			}
+		})
+	}
+}
+
 // reportPlace makes the directory the report of an install goes in, keeps
 // systemd-run out of reach so that the install is a plain child, and returns
 // the database file the report sits beside.
@@ -843,7 +971,8 @@ func TestAnInstallRunningIsNotStartedAgain(t *testing.T) {
 
 	ended := false
 
-	err := startUpdateInstall(zap.NewNop(), filepath.Join(dir, "tunnel-manager.db"), func(string) { ended = true })
+	err := startUpdateInstall(zap.NewNop(), "/usr/local/bin/tunnel-manager", filepath.Join(dir, "tunnel-manager.db"),
+		func(string) { ended = true })
 	if !errors.Is(err, install.ErrInstallRunning) {
 		t.Fatalf("the start answered %v, want install.ErrInstallRunning", err)
 	}
@@ -905,7 +1034,7 @@ func TestWhyAnUpdateFailedReachesTheUpdateScreen(t *testing.T) {
 			return install.Latest{}, nil
 		},
 		func() error {
-			return startUpdateInstall(zap.NewNop(), database, func(problem string) {
+			return startUpdateInstall(zap.NewNop(), "/usr/local/bin/tunnel-manager", database, func(problem string) {
 				handler.InstallEnded(problem)
 				ended <- struct{}{}
 			})
@@ -1230,7 +1359,8 @@ func TestAnInstallWhoseLockIsNeverLetGoIsTakenAsOver(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
 	ended := make(chan struct{})
 
-	err = startUpdateInstall(zap.New(core), filepath.Join(t.TempDir(), "tunnel-manager.db"), func(string) { close(ended) })
+	err = startUpdateInstall(zap.New(core), "/usr/local/bin/tunnel-manager", filepath.Join(t.TempDir(), "tunnel-manager.db"),
+		func(string) { close(ended) })
 	if err != nil {
 		t.Fatalf("the start failed: %v", err)
 	}

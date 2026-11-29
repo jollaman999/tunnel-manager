@@ -1046,6 +1046,10 @@ sudo ./tunnel-manager-linux-amd64 -install -bin /opt/tunnel-manager/tunnel-manag
   -db /opt/tunnel-manager/tunnel-manager.db
 ```
 
+An update started from the Update tab puts the release at the executable the
+registration starts, so the executable stays at the `-bin` given here (see
+[Installing](#installing)).
+
 **Some characters cannot be in these two paths, because the service manager
 would not read them as themselves.** On Linux a path may not hold a space, a
 quote, a backslash, a control character such as a line break or a tab, a `%`
@@ -2131,6 +2135,9 @@ The press is offered where the release is newer and where this process is what a
 service registration starts. It takes the password of the account, the way the
 uninstall does: it replaces the executable and ends with a restart that drops
 every tunnel.
+
+The release goes where that registration starts the executable, so an
+installation put somewhere else with `-bin` is updated where it is.
 
 **It is the same work `-install` does**, because it is `-install`: the program is
 run again as a process of its own, with the flag. A process cannot replace its

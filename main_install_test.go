@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -345,6 +346,88 @@ func TestAnUpdateRefusedItsPrivilegeLeavesWhy(t *testing.T) {
 		if !fromUpdate && !errors.Is(readErr, fs.ErrNotExist) {
 			t.Errorf("a typed install left %q (read: %v), want nothing", said, readErr)
 		}
+	}
+}
+
+// TestAnUpdateRefusedItsExecutableDirLeavesWhy is the refusal that comes after
+// the privilege and before installRelease: the directory the executable goes in
+// is one somebody other than root can write to. An update refused there says
+// why on the Update screen, and an install typed at a terminal leaves nothing.
+//
+// The privilege is let through, and the directory is one the test made, which
+// is owned by the user the test runs as. Run as root it would be root's, the
+// install would take it and go on to download a release, so it is not run
+// there.
+func TestAnUpdateRefusedItsExecutableDirLeavesWhy(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("who may write to the directory of the executable is asked on Linux and macOS")
+	}
+
+	if os.Geteuid() == 0 {
+		t.Skip("this test runs as root, whose directories an install takes, and would install")
+	}
+
+	was := checkPrivilege
+	checkPrivilege = func() error { return nil }
+
+	t.Cleanup(func() {
+		checkPrivilege = was
+	})
+
+	for _, fromUpdate := range []bool{true, false} {
+		dir := t.TempDir()
+		asked := installation{install: true, bin: filepath.Join(dir, "bin", "tunnel-manager"), binNamed: true,
+			database: filepath.Join(dir, "tm.db"), databaseNamed: true, fromUpdate: fromUpdate}
+
+		// Asked first so that a directory the check lets through ends the
+		// test here, rather than in runInstall going on to the download.
+		if install.CheckExecutableDir(asked.plan()) == nil {
+			t.Fatalf("%s is let through as a directory only root can write to", dir)
+		}
+
+		err := asked.runInstall(io.Discard)
+		if err == nil {
+			t.Fatal("an install into a directory the test's user owns went through")
+		}
+
+		if !strings.Contains(err.Error(), dir) {
+			t.Errorf("the refusal %q does not name %s", err, dir)
+		}
+
+		said, readErr := os.ReadFile(installProblemPath(dir))
+
+		if fromUpdate && string(said) != err.Error() {
+			t.Errorf("the update left %q (read: %v), want %q", said, readErr, err.Error())
+		}
+
+		if !fromUpdate && !errors.Is(readErr, fs.ErrNotExist) {
+			t.Errorf("a typed install left %q (read: %v), want nothing", said, readErr)
+		}
+	}
+}
+
+// TestTheInstallAnUpdateStartsIsPlannedAtItsBin is the plan the command line
+// of an update gives -install, which carries -bin. An installation at the
+// default is planned as it was without -bin, and one elsewhere at its -bin.
+func TestTheInstallAnUpdateStartsIsPlannedAtItsBin(t *testing.T) {
+	database := filepath.Join(t.TempDir(), "tm.db")
+	without := installation{install: true, database: database, databaseNamed: true, fromUpdate: true}
+
+	atTheDefault := without
+	atTheDefault.bin, atTheDefault.binNamed = install.Defaults().ExecutablePath, true
+
+	if atTheDefault.plan() != without.plan() {
+		t.Errorf("an update of the default is planned as %+v, want %+v as it was without -bin",
+			atTheDefault.plan(), without.plan())
+	}
+
+	elsewhere := without
+	elsewhere.bin, elsewhere.binNamed = "/opt/tunnel-manager/tunnel-manager", true
+
+	got := elsewhere.plan()
+	if got.ExecutablePath != elsewhere.bin || got.DatabaseFile != database {
+		t.Errorf("an update of an installation elsewhere is planned as %+v, want executable %s and database %s",
+			got, elsewhere.bin, database)
 	}
 }
 

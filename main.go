@@ -1566,27 +1566,13 @@ func runInstallation(asked installation, in io.Reader, out io.Writer) int {
 // operator who cannot install anything is told so before a release is
 // downloaded for an install that is going to be refused.
 func (a installation) runInstall(out io.Writer) error {
-	plan := install.Defaults()
-
-	// Only what was actually named is taken. A named -db takes the data
-	// directory with it, which is WithDatabase's to work out: this process
-	// reads the key, the log and the initial password file against the
-	// directory the database is in, and an uninstall works that directory out
-	// of the registered -db the same way, so a data directory left at the
-	// default would be a directory the install made and nothing ever wrote to.
-	if a.binNamed {
-		plan.ExecutablePath = a.bin
-	}
-
-	if a.databaseNamed {
-		plan = plan.WithDatabase(a.database)
-	}
+	plan := a.plan()
 
 	// Who may replace the executable is asked here as well, for the same reason:
 	// it is answered before the lock, the download and the stop, so that an
 	// update refused over it leaves the service running and says why on the
-	// Update screen.
-	err := install.CheckPrivilege()
+	// Update screen. It is asked of plan, which is where the executable is put.
+	err := checkPrivilege()
 	if err == nil {
 		err = install.CheckExecutableDir(plan)
 	}
@@ -1600,6 +1586,34 @@ func (a installation) runInstall(out io.Writer) error {
 	}
 
 	return installRelease(plan, installSteps{fetch: install.Fetch, put: install.Install}, a.fromUpdate, out)
+}
+
+// checkPrivilege is install.CheckPrivilege, held in a variable so that a test
+// follows runInstall past it to the refusals after it. The test is not root and
+// cannot become root.
+var checkPrivilege = install.CheckPrivilege
+
+// plan is where -install puts things: the defaults, with what the command line
+// named in their place.
+//
+// Only what was actually named is taken. A named -db takes the data directory
+// with it, which is WithDatabase's to work out: this process reads the key, the
+// log and the initial password file against the directory the database is in,
+// and an uninstall works that directory out of the registered -db the same
+// way, so a data directory left at the default would be a directory the install
+// made and nothing ever wrote to.
+func (a installation) plan() install.Plan {
+	plan := install.Defaults()
+
+	if a.binNamed {
+		plan.ExecutablePath = a.bin
+	}
+
+	if a.databaseNamed {
+		plan = plan.WithDatabase(a.database)
+	}
+
+	return plan
 }
 
 // installSteps are the two steps of an install that reach off this machine or
@@ -2500,11 +2514,18 @@ func serve() bool {
 	// out at a time and is otherwise never told that one is over. Every look
 	// leaves its time in the data directory, which the loop below measures its
 	// interval from after a restart.
+	//
+	// Where an update puts the release is worked out once, here, and both the
+	// handler and the loop below take the answer. It is read out of the
+	// registration, and what changes the registration - an install or an
+	// uninstall - stops this service on the way.
 	var updateHandler *api.UpdateHandler
 
-	updateHandler = api.NewUpdateHandler(logger, db, version, canInstallUpdate(databaseFile),
+	updateTarget := updateExecutable()
+
+	updateHandler = api.NewUpdateHandler(logger, db, version, updateTarget != "",
 		keptUpdateChecks(logger, updateDataDir, install.Check), func() error {
-			return startUpdateInstall(logger, databaseFile, updateHandler.InstallEnded)
+			return startUpdateInstall(logger, updateTarget, databaseFile, updateHandler.InstallEnded)
 		})
 	// An install that failed after it stopped this service started it again,
 	// and this process may be what it started. The reason it left is answered
@@ -2646,7 +2667,7 @@ func serve() bool {
 	// The look for a newer release runs on the same context the reconcile loop
 	// does, so the shutdown that stops one stops the other. It is started after
 	// the handler exists because both of them keep the one answer.
-	go runUpdateChecks(reconcileCtx, logger, db, updateHandler, canInstallUpdate(databaseFile), updateDataDir)
+	go runUpdateChecks(reconcileCtx, logger, db, updateHandler, updateTarget != "", updateDataDir)
 
 	// The alert watcher runs on the same context, so the shutdown that stops
 	// the tunnels stops the scans of them as well. It reads the stored alert
