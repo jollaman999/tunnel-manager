@@ -30,8 +30,10 @@ const localTestTimeout = 10 * time.Second
 type directSSHServer struct {
 	addr string
 	key  ssh.PublicKey
+	ln   net.Listener
 
 	mu      sync.Mutex
+	config  *ssh.ServerConfig
 	dialed  []string
 	conns   []net.Conn
 	handled atomic.Int64
@@ -56,7 +58,37 @@ func (s *directSSHServer) drop() {
 	s.conns = nil
 }
 
-func startDirectSSHServer(t *testing.T) *directSSHServer {
+// rekey gives the server a host key other than the one it started with, the
+// way a server that was rebuilt is given one. A connection that stands keeps
+// the key it was made under, and the next one is offered the new key.
+func (s *directSSHServer) rekey(t *testing.T) {
+	t.Helper()
+
+	config, _ := newDirectSSHServerConfig(t)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.config = config
+}
+
+// shut stops the server listening and drops what it holds, the way a Host
+// that went down does: the next connection attempt is refused.
+func (s *directSSHServer) shut() {
+	_ = s.ln.Close()
+	s.drop()
+}
+
+func (s *directSSHServer) serverConfig() *ssh.ServerConfig {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.config
+}
+
+// newDirectSSHServerConfig is the configuration of a directSSHServer under a
+// host key of its own, and the public half of that key.
+func newDirectSSHServerConfig(t *testing.T) (*ssh.ServerConfig, ssh.PublicKey) {
 	t.Helper()
 
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -79,12 +111,20 @@ func startDirectSSHServer(t *testing.T) *directSSHServer {
 	}
 	config.AddHostKey(signer)
 
+	return config, signer.PublicKey()
+}
+
+func startDirectSSHServer(t *testing.T) *directSSHServer {
+	t.Helper()
+
+	config, key := newDirectSSHServerConfig(t)
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to listen: %v", err)
 	}
 
-	s := &directSSHServer{addr: ln.Addr().String(), key: signer.PublicKey()}
+	s := &directSSHServer{addr: ln.Addr().String(), key: key, ln: ln, config: config}
 
 	t.Cleanup(func() {
 		_ = ln.Close()
@@ -102,7 +142,7 @@ func startDirectSSHServer(t *testing.T) *directSSHServer {
 			s.conns = append(s.conns, conn)
 			s.mu.Unlock()
 
-			go s.serve(conn, config)
+			go s.serve(conn, s.serverConfig())
 		}
 	}()
 
@@ -899,6 +939,68 @@ func TestALocalForwardRefusedOnItsHostKeyStopsTrying(t *testing.T) {
 	state, _ := f.m.LocalForwardStatus(f.key())
 	if state.Status != StatusHostKeyUnapproved || state.RetryCount != 0 {
 		t.Fatalf("the refused forward went on to %+v", state)
+	}
+}
+
+// TestALocalForwardThatGaveUpOnAChangedKeyCarriesNoReading is a forward that
+// stood, whose server came back with another host key. The forward gives up on
+// the key, and what its last connection read goes with it: the port is closed
+// and nothing reaches the target until the key is answered, so a reading of
+// both halves open and the target reached would be about a connection that is
+// gone and is not coming back on its own.
+func TestALocalForwardThatGaveUpOnAChangedKeyCarriesNoReading(t *testing.T) {
+	targetIP, targetPort := startEchoService(t, "echo:")
+
+	f := newLocalForwardFixture(t, models.BindScopeLoopback, freeDualStackPort(t), targetIP, targetPort)
+	f.reconcile(t)
+
+	waitLocalStatus(t, f.m, f.key(), "the local forward to measure the target", func(state LocalForwardState) bool {
+		return isConnected(state) && state.ForwardReach == forwardReachable && state.OpenReach != ""
+	})
+
+	f.server.rekey(t)
+	f.server.drop()
+
+	state := waitLocalStatus(t, f.m, f.key(), "the local forward to report the changed key",
+		func(state LocalForwardState) bool {
+			return state.Status == StatusHostKeyMismatch
+		})
+
+	if state.ForwardReach != "" || state.OpenReach != "" {
+		t.Fatalf("a forward that gave up on its host key reports forward_reach %q and open_reach %q, "+
+			"want both empty; the whole state is %+v", state.ForwardReach, state.OpenReach, state)
+	}
+}
+
+// TestALocalForwardBeingTriedAgainKeepsItsReadings is the other side of that:
+// a forward whose Host went down is tried again, and until a connection stands
+// it carries what the last one read.
+func TestALocalForwardBeingTriedAgainKeepsItsReadings(t *testing.T) {
+	targetIP, targetPort := startEchoService(t, "echo:")
+
+	f := newLocalForwardFixture(t, models.BindScopeLoopback, freeDualStackPort(t), targetIP, targetPort)
+	f.reconcile(t)
+
+	first := waitLocalStatus(t, f.m, f.key(), "the local forward to measure the target",
+		func(state LocalForwardState) bool {
+			return isConnected(state) && state.ForwardReach == forwardReachable && state.OpenReach != ""
+		})
+
+	f.server.shut()
+
+	state := waitLocalStatus(t, f.m, f.key(), "the local forward to fail to connect again",
+		func(state LocalForwardState) bool {
+			return !isConnected(state) && state.LastError != ""
+		})
+
+	if state.Status != localStatusError && state.Status != localStatusReconnecting {
+		t.Fatalf("a Host that went down left the forward in %q, want %q or %q",
+			state.Status, localStatusError, localStatusReconnecting)
+	}
+	if state.ForwardReach != forwardReachable || state.OpenReach != first.OpenReach {
+		t.Fatalf("a forward being tried again reports forward_reach %q and open_reach %q, "+
+			"want %q and %q from its last connection; the whole state is %+v",
+			state.ForwardReach, state.OpenReach, forwardReachable, first.OpenReach, state)
 	}
 }
 

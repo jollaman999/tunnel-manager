@@ -456,6 +456,12 @@ func (p *socksTunnel) establish() error {
 			state.Status = connectFailureStatus(err)
 			state.LastError = err.Error()
 			jumpFailureOf(err).setOnSocks(state)
+
+			// Emptied on a refusal the proxy gives up on, for the reason
+			// localTunnel.establish empties the readings of a forward.
+			if stopsRetrying(err) {
+				state.OpenReach = ""
+			}
 		})
 
 		return fmt.Errorf("failed to establish SSH connection: %w", err)
@@ -739,7 +745,7 @@ func (p *socksTunnel) Start() {
 			continue
 		}
 
-		if isAuthFailure(err) || hostKeyRefusal(err) != nil {
+		if stopsRetrying(err) {
 			p.logger.Error("SOCKS5 proxy connection failed and will not be retried until its settings change",
 				append([]zap.Field{logid.TunnelSocksConnectFailedGivingUp.Field()}, p.fields(zap.Error(err))...)...)
 			return

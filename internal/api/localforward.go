@@ -52,15 +52,16 @@ type localForwardView struct {
 	// here and on no other answer, because the local forwards of a Host are
 	// where it is read, and it is left out of a forward that is not running:
 	// the last reading of one that has since been switched off would read as
-	// a measurement of now.
+	// a measurement of now. It is left out of one that stopped trying on a
+	// refused login or host key for the same reason.
 	ForwardReach string `json:"forward_reach,omitempty"`
 	// OpenReach is which of the two addresses of the bind scope the running
 	// forward opened on this machine, in the words models.Tunnel.OpenReach
 	// carries: "both", "ipv4" or "ipv6", and empty before a connection has
-	// opened them and while none runs. A half that is missing is one this
-	// machine refused, most often because another program holds the port on
-	// that address, and a client that connects there does not reach the
-	// forward.
+	// opened them, while none runs and once it stopped trying on a refused
+	// login or host key. A half that is missing is one this machine refused,
+	// most often because another program holds the port on that address, and
+	// a client that connects there does not reach the forward.
 	OpenReach string `json:"open_reach"`
 }
 

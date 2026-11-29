@@ -930,6 +930,20 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 		// no longer what LastError says.
 		tunnel.ErrorKind = ""
 		jumpFailureOf(err).setOn(tunnel)
+
+		// A tunnel that is tried again keeps what its last connection read,
+		// for the reason a local forward keeps it (localTunnel.establish). One
+		// that gives up here has nothing open on the Host until somebody
+		// answers the refusal, so which half opened, what the Host said is
+		// listening and the address of the half that opened all go, and the
+		// row names the IPv4 address that was asked for, as it does before a
+		// connection has stood.
+		if stopsRetrying(err) {
+			tunnel.OpenReach = ""
+			tunnel.ListenAddresses = ""
+			tunnel.Local = t.Local.v4.String()
+		}
+
 		t.saveTunnelStatus(m, tunnel)
 		t.tunnelMu.Unlock()
 
@@ -1415,7 +1429,7 @@ func (t *SSHTunnel) Start(m *Manager, tunnel *models.Tunnel) {
 				// reconcile pass sees a fingerprint that no longer matches
 				// and builds the tunnel again, and until then the tunnel row
 				// says which refusal it was.
-				if isAuthFailure(err) || hostKeyRefusal(err) != nil {
+				if stopsRetrying(err) {
 					t.logger.Error("connection failed",
 						logid.TunnelConnectFailedGivingUp.Field(),
 						zap.String("local", t.Local.String()),

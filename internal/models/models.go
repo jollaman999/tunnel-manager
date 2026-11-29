@@ -327,7 +327,8 @@ type Tunnel struct {
 	// one of them, the one to connect to: the IPv4 one, unless a connection
 	// opened the IPv6 one alone, because the row has to name an address that
 	// answers. Until a connection stands it is the IPv4 one that was asked
-	// for. Which halves opened is on OpenReach, and what the Host says is
+	// for, and so it is again on a tunnel that gave up on a refused login or
+	// host key. Which halves opened is on OpenReach, and what the Host says is
 	// listening is on ListenAddresses.
 	//
 	// On a local forward row of the status table it is the address opened on
@@ -390,7 +391,8 @@ type Tunnel struct {
 	//   "both"  - both went up
 	//   "ipv4"  - only 127.0.0.1 or 0.0.0.0 went up; the IPv6 one did not
 	//   "ipv6"  - only ::1 or :: went up; the IPv4 one did not
-	//   ""      - nothing measured yet, or a row written before this column
+	//   ""      - nothing measured yet, a tunnel that gave up on a refused
+	//             login or host key, or a row written before this column
 	//
 	// Who says so differs by the sort of row, and so does what the reading is
 	// worth.

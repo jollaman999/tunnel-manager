@@ -4061,7 +4061,7 @@
                     "type": "string"
                 },
                 "socks_open_reach": {
-                    "description": "SocksOpenReach is which of the two addresses of the bind scope the\nrunning proxy opened on this machine: \"both\", \"ipv4\" or \"ipv6\", and\nempty before a connection has opened them and while none runs. It reads\nthe way open_reach does on a local forward.",
+                    "description": "SocksOpenReach is which of the two addresses of the bind scope the\nrunning proxy opened on this machine: \"both\", \"ipv4\" or \"ipv6\", and\nempty before a connection has opened them, while none runs and once it\nstopped trying on a refused login or host key. It reads the way\nopen_reach does on a local forward.",
                     "type": "string"
                 },
                 "socks_port": {
@@ -4195,7 +4195,7 @@
                     "type": "boolean"
                 },
                 "forward_reach": {
-                    "description": "ForwardReach is whether the target answered a connection dialled from\nthe Host over the connection the forward stands on: \"reachable\",\n\"unreachable\", or \"unknown\" where it has not been measured yet. It is\nhere and on no other answer, because the local forwards of a Host are\nwhere it is read, and it is left out of a forward that is not running:\nthe last reading of one that has since been switched off would read as\na measurement of now.",
+                    "description": "ForwardReach is whether the target answered a connection dialled from\nthe Host over the connection the forward stands on: \"reachable\",\n\"unreachable\", or \"unknown\" where it has not been measured yet. It is\nhere and on no other answer, because the local forwards of a Host are\nwhere it is read, and it is left out of a forward that is not running:\nthe last reading of one that has since been switched off would read as\na measurement of now. It is left out of one that stopped trying on a\nrefused login or host key for the same reason.",
                     "type": "string"
                 },
                 "host_id": {
@@ -4225,7 +4225,7 @@
                     "type": "integer"
                 },
                 "open_reach": {
-                    "description": "OpenReach is which of the two addresses of the bind scope the running\nforward opened on this machine, in the words models.Tunnel.OpenReach\ncarries: \"both\", \"ipv4\" or \"ipv6\", and empty before a connection has\nopened them and while none runs. A half that is missing is one this\nmachine refused, most often because another program holds the port on\nthat address, and a client that connects there does not reach the\nforward.",
+                    "description": "OpenReach is which of the two addresses of the bind scope the running\nforward opened on this machine, in the words models.Tunnel.OpenReach\ncarries: \"both\", \"ipv4\" or \"ipv6\", and empty before a connection has\nopened them, while none runs and once it stopped trying on a refused\nlogin or host key. A half that is missing is one this machine refused,\nmost often because another program holds the port on that address, and\na client that connects there does not reach the forward.",
                     "type": "string"
                 },
                 "retry_count": {
@@ -4650,7 +4650,7 @@
                     "type": "string"
                 },
                 "local": {
-                    "description": "Local is the address the forwarded port is opened on, on the Host. The\nbind scope names two, an IPv4 one and an IPv6 one, and the row carries\none of them, the one to connect to: the IPv4 one, unless a connection\nopened the IPv6 one alone, because the row has to name an address that\nanswers. Until a connection stands it is the IPv4 one that was asked\nfor. Which halves opened is on OpenReach, and what the Host says is\nlistening is on ListenAddresses.\n\nOn a local forward row of the status table it is the address opened on\nthe Tunnel Manager server instead.",
+                    "description": "Local is the address the forwarded port is opened on, on the Host. The\nbind scope names two, an IPv4 one and an IPv6 one, and the row carries\none of them, the one to connect to: the IPv4 one, unless a connection\nopened the IPv6 one alone, because the row has to name an address that\nanswers. Until a connection stands it is the IPv4 one that was asked\nfor, and so it is again on a tunnel that gave up on a refused login or\nhost key. Which halves opened is on OpenReach, and what the Host says is\nlistening is on ListenAddresses.\n\nOn a local forward row of the status table it is the address opened on\nthe Tunnel Manager server instead.",
                     "type": "string"
                 },
                 "number": {
@@ -4658,7 +4658,7 @@
                     "type": "integer"
                 },
                 "open_reach": {
-                    "description": "OpenReach says which of the two addresses of the bind scope went up.\n  \"both\"  - both went up\n  \"ipv4\"  - only 127.0.0.1 or 0.0.0.0 went up; the IPv6 one did not\n  \"ipv6\"  - only ::1 or :: went up; the IPv4 one did not\n  \"\"      - nothing measured yet, or a row written before this column\n\nWho says so differs by the sort of row, and so does what the reading is\nworth.\n\nOn a service port row it is what the SSH server answered. The port is\nopened on the Host, which is asked once for each address and answers\neach request on its own, so the assignment can end up half open. It says\nwhat was answered and not why: a server that refuses the second request\nbecause it already bound both families on the first and one that has no\nIPv6 at all answer identically, so neither may be reported as the cause,\nand an answer is not a binding.\n\nOn a local forward row it is what the Tunnel Manager server itself\nopened, which is a measurement and not an answer. The port is opened on\nthis machine, so a half that is missing is one it could not open: another\nprogram holds the port on that address, or the address is not available\nhere. Local then names the half that opened. The SOCKS5 proxy of a Host\nopens its port the same way and reports the same reading as\nsocks_open_reach on the Host.\n\nThe empty value is nothing measured rather than nothing open: a row that\nhas not been connected yet and a row of which one half did not go up must\nnot read alike, and a screen that draws a warning on the first would put\none on every tunnel that is still starting.\n\nNeither half going up is not one of these readings. Nothing is forwarded\nthen, which is a failure of the forward rather than a fact about how far\nit reaches, and it is reported the way every other failure is, on Status,\nLastError and, on a service port row, ErrorKind.",
+                    "description": "OpenReach says which of the two addresses of the bind scope went up.\n  \"both\"  - both went up\n  \"ipv4\"  - only 127.0.0.1 or 0.0.0.0 went up; the IPv6 one did not\n  \"ipv6\"  - only ::1 or :: went up; the IPv4 one did not\n  \"\"      - nothing measured yet, a tunnel that gave up on a refused\n            login or host key, or a row written before this column\n\nWho says so differs by the sort of row, and so does what the reading is\nworth.\n\nOn a service port row it is what the SSH server answered. The port is\nopened on the Host, which is asked once for each address and answers\neach request on its own, so the assignment can end up half open. It says\nwhat was answered and not why: a server that refuses the second request\nbecause it already bound both families on the first and one that has no\nIPv6 at all answer identically, so neither may be reported as the cause,\nand an answer is not a binding.\n\nOn a local forward row it is what the Tunnel Manager server itself\nopened, which is a measurement and not an answer. The port is opened on\nthis machine, so a half that is missing is one it could not open: another\nprogram holds the port on that address, or the address is not available\nhere. Local then names the half that opened. The SOCKS5 proxy of a Host\nopens its port the same way and reports the same reading as\nsocks_open_reach on the Host.\n\nThe empty value is nothing measured rather than nothing open: a row that\nhas not been connected yet and a row of which one half did not go up must\nnot read alike, and a screen that draws a warning on the first would put\none on every tunnel that is still starting.\n\nNeither half going up is not one of these readings. Nothing is forwarded\nthen, which is a failure of the forward rather than a fact about how far\nit reaches, and it is reported the way every other failure is, on Status,\nLastError and, on a service port row, ErrorKind.",
                     "type": "string"
                 },
                 "remote": {

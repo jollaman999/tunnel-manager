@@ -2926,6 +2926,119 @@ func TestEstablishConnectionForgetsADeniedForwardWhenTheConnectionFails(t *testi
 	}
 }
 
+// standingScopedTunnel is a tunnel that has stood once on a server that opened
+// the IPv6 half of its scope alone, so that every reading the row carries is
+// one the connection set rather than the value it starts at: open_reach is
+// ipv6, local names the IPv6 address, and listen_addresses is what the Host
+// is taken to have said. The server refuses the session the Host would be
+// asked over, so that last one is written here in its place.
+func standingScopedTunnel(t *testing.T, m *Manager, port int) (*SSHTunnel, *models.Tunnel) {
+	t.Helper()
+
+	serverAddr, _ := startScopedForwardSSHServer(t, func(addr string) bool {
+		return addr != "0.0.0.0"
+	})
+
+	v4 := net.JoinHostPort("0.0.0.0", strconv.Itoa(port))
+	v6 := net.JoinHostPort("::", strconv.Itoa(port))
+
+	tun, tunnel := newScopedSSHTestTunnel(t, serverAddr, v4, v6)
+	tunnel.Local = v4
+	runScopedConnection(t, m, tun, tunnel)
+
+	tun.tunnelMu.Lock()
+	tunnel.ListenAddresses = "::"
+	tun.tunnelMu.Unlock()
+
+	openReach, local, _ := readTunnelOpenReach(tun, tunnel)
+	if openReach != openReachV6 || local != v6 {
+		t.Fatalf("the connection left open reach %q and local %q, want %q and %q",
+			openReach, local, openReachV6, v6)
+	}
+
+	return tun, tunnel
+}
+
+// TestATunnelThatGaveUpOnAChangedKeyCarriesNoReading is a tunnel that stood,
+// whose server presented another host key on the next connection. The tunnel
+// gives up on that refusal, and what its last connection read goes with it:
+// nothing is open on the Host until the key is answered, so a row that went on
+// saying which half opened, and naming that half to connect to, would describe
+// a connection that is gone and is not coming back on its own.
+func TestATunnelThatGaveUpOnAChangedKeyCarriesNoReading(t *testing.T) {
+	m := newSSHTestManager(t, 1)
+	tun, tunnel := standingScopedTunnel(t, m, 18207)
+
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate a key: %v", err)
+	}
+	other, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatalf("failed to create signer: %v", err)
+	}
+
+	// The Host is trusted on a key the server does not present, which is what
+	// the next handshake meets once the server was given a new key.
+	tun.Config.HostKeyCallback = m.hostKeyCallback(&models.Host{
+		ID: 1, Address: "127.0.0.1", HostKey: MarshalHostKey(other.PublicKey()),
+	})
+
+	err = tun.establishConnection(m, tunnel)
+	if hostKeyRefusal(err) == nil {
+		t.Fatalf("establishConnection returned %v, want the host key refused", err)
+	}
+
+	tun.tunnelMu.Lock()
+	defer tun.tunnelMu.Unlock()
+
+	if tunnel.Status != StatusHostKeyMismatch {
+		t.Fatalf("status = %q, want %q", tunnel.Status, StatusHostKeyMismatch)
+	}
+	if tunnel.OpenReach != "" || tunnel.ListenAddresses != "" {
+		t.Errorf("a tunnel that gave up on its host key carries open reach %q and listen addresses %q, "+
+			"want both empty", tunnel.OpenReach, tunnel.ListenAddresses)
+	}
+	if want := "0.0.0.0:18207"; tunnel.Local != want {
+		t.Errorf("a tunnel that gave up on its host key names %q to connect to, want %q, the address "+
+			"asked for, since no half of the scope is open", tunnel.Local, want)
+	}
+}
+
+// TestATunnelBeingTriedAgainKeepsItsReadings is the other side of that: a
+// tunnel whose Host cannot be reached is tried again, and until a connection
+// stands its row carries what the last one read.
+func TestATunnelBeingTriedAgainKeepsItsReadings(t *testing.T) {
+	m := newSSHTestManager(t, 1)
+	tun, tunnel := standingScopedTunnel(t, m, 18208)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+	gone := ln.Addr().String()
+	_ = ln.Close()
+
+	tun.Server = gone
+
+	err = tun.establishConnection(m, tunnel)
+	if err == nil || isAuthFailure(err) || hostKeyRefusal(err) != nil {
+		t.Fatalf("establishConnection returned %v, want a failure that is tried again", err)
+	}
+
+	tun.tunnelMu.Lock()
+	defer tun.tunnelMu.Unlock()
+
+	if tunnel.Status != "error" {
+		t.Fatalf("status = %q, want %q", tunnel.Status, "error")
+	}
+	if want := "[::]:18208"; tunnel.OpenReach != openReachV6 || tunnel.Local != want || tunnel.ListenAddresses != "::" {
+		t.Errorf("a tunnel being tried again carries open reach %q, local %q and listen addresses %q, "+
+			"want %q, %q and %q from its last connection",
+			tunnel.OpenReach, tunnel.Local, tunnel.ListenAddresses, openReachV6, want, "::")
+	}
+}
+
 // A connection whose forwards were all refused is handed to nobody, so the
 // failure has to close it. Left open it would stay with the SSH server for as
 // long as this process runs, one more for every retry of the tunnel.

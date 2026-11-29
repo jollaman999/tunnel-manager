@@ -68,8 +68,9 @@ type hostView struct {
 	SocksJumpReason string `json:"socks_jump_reason"`
 	// SocksOpenReach is which of the two addresses of the bind scope the
 	// running proxy opened on this machine: "both", "ipv4" or "ipv6", and
-	// empty before a connection has opened them and while none runs. It reads
-	// the way open_reach does on a local forward.
+	// empty before a connection has opened them, while none runs and once it
+	// stopped trying on a refused login or host key. It reads the way
+	// open_reach does on a local forward.
 	SocksOpenReach string `json:"socks_open_reach"`
 	// JumpHostIDs is the jump route of the Host in the order it goes, and an
 	// empty list for a Host reached directly.

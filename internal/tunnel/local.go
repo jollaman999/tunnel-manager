@@ -69,7 +69,8 @@ type LocalForwardState struct {
 	// this machine refused, most often because something else holds the port
 	// on that address. It is only a fact about a forward that is connected; one
 	// that is reconnecting has closed its listeners and keeps what the last
-	// connection opened.
+	// connection opened. One that gave up on a refused login or host key is
+	// not coming back on its own, and both readings are emptied on it.
 	OpenReach string `json:"open_reach"`
 }
 
@@ -265,6 +266,18 @@ func (f *localTunnel) establish() error {
 			state.Status = connectFailureStatus(err)
 			state.LastError = err.Error()
 			jumpFailureOf(err).setOnLocalForward(state)
+
+			// A forward that is tried again keeps what its last connection
+			// read until the next one stands, since that connection is the
+			// one it is on its way back to. One that gives up here is not on
+			// its way back to anything: nothing is opened and nothing is
+			// carried until somebody answers the refusal, and a reading left
+			// on it says a port is open and a target is reached where
+			// neither is.
+			if stopsRetrying(err) {
+				state.ForwardReach = ""
+				state.OpenReach = ""
+			}
 		})
 
 		return fmt.Errorf("failed to establish SSH connection: %w", err)
@@ -654,6 +667,14 @@ func waitUnlessDone(done <-chan struct{}, wait time.Duration) bool {
 	}
 }
 
+// stopsRetrying reports whether err is one of the refusals a tunnel, a local
+// forward and a SOCKS5 proxy give up on rather than try again: credentials the
+// server refused and a host key that was not approved, for the reasons
+// SSHTunnel.Start gives.
+func stopsRetrying(err error) bool {
+	return isAuthFailure(err) || hostKeyRefusal(err) != nil
+}
+
 // Start runs the forward until Stop, and gives up early on the refusals that
 // SSHTunnel.Start gives up on, for the reasons given there.
 func (f *localTunnel) Start() {
@@ -705,7 +726,7 @@ func (f *localTunnel) Start() {
 			continue
 		}
 
-		if isAuthFailure(err) || hostKeyRefusal(err) != nil {
+		if stopsRetrying(err) {
 			f.logger.Error("local forward connection failed and will not be retried until its settings change",
 				append([]zap.Field{logid.TunnelLocalForwardConnectFailedGivingUp.Field()}, f.fields(zap.Error(err))...)...)
 			return

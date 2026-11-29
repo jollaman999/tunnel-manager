@@ -479,6 +479,70 @@ func TestSocksFailsWhenOneHalfIsHeld(t *testing.T) {
 	}
 }
 
+// waitSocks waits for the proxy of the Host to report a state done accepts,
+// and returns it.
+func waitSocks(t *testing.T, m *Manager, hostID uint, what string, done func(SocksState) bool) SocksState {
+	t.Helper()
+
+	var last SocksState
+	waitFor(t, localTestTimeout, what, func() bool {
+		state, ok := m.SocksStatus(hostID)
+		last = state
+		return ok && done(state)
+	})
+
+	return last
+}
+
+// TestASocksProxyThatGaveUpOnAChangedKeyCarriesNoReading is
+// TestALocalForwardThatGaveUpOnAChangedKeyCarriesNoReading for the proxy.
+func TestASocksProxyThatGaveUpOnAChangedKeyCarriesNoReading(t *testing.T) {
+	f := newSocksFixture(t, freeDualStackPort(t), "")
+	f.reconcile(t)
+
+	waitSocks(t, f.m, 3, "the proxy to connect", func(state SocksState) bool {
+		return state.Status == localStatusConnected && state.OpenReach != ""
+	})
+
+	f.server.rekey(t)
+	f.server.drop()
+
+	state := waitSocks(t, f.m, 3, "the proxy to report the changed key", func(state SocksState) bool {
+		return state.Status == StatusHostKeyMismatch
+	})
+
+	if state.OpenReach != "" {
+		t.Fatalf("a proxy that gave up on its host key reports open_reach %q, want it empty; "+
+			"the whole state is %+v", state.OpenReach, state)
+	}
+}
+
+// TestASocksProxyBeingTriedAgainKeepsItsReading is
+// TestALocalForwardBeingTriedAgainKeepsItsReadings for the proxy.
+func TestASocksProxyBeingTriedAgainKeepsItsReading(t *testing.T) {
+	f := newSocksFixture(t, freeDualStackPort(t), "")
+	f.reconcile(t)
+
+	first := waitSocks(t, f.m, 3, "the proxy to connect", func(state SocksState) bool {
+		return state.Status == localStatusConnected && state.OpenReach != ""
+	})
+
+	f.server.shut()
+
+	state := waitSocks(t, f.m, 3, "the proxy to fail to connect again", func(state SocksState) bool {
+		return state.Status != localStatusConnected && state.LastError != ""
+	})
+
+	if state.Status != localStatusError && state.Status != localStatusReconnecting {
+		t.Fatalf("a Host that went down left the proxy in %q, want %q or %q",
+			state.Status, localStatusError, localStatusReconnecting)
+	}
+	if state.OpenReach != first.OpenReach {
+		t.Fatalf("a proxy being tried again reports open_reach %q, want %q from its last connection; "+
+			"the whole state is %+v", state.OpenReach, first.OpenReach, state)
+	}
+}
+
 // TestStopLeavesTheSocksPortFreeWhateverTheAttemptWasDoing is
 // TestStopLeavesTheLocalPortFreeWhateverTheAttemptWasDoing for the proxy.
 func TestStopLeavesTheSocksPortFreeWhateverTheAttemptWasDoing(t *testing.T) {
