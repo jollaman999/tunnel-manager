@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The names launchd knows this installation by.
@@ -172,7 +173,8 @@ func (launchdService) CheckPlan(plan Plan) error {
 	return checkPlistPaths(plan)
 }
 
-// checkPlistPaths refuses a path with a control character in it.
+// checkPlistPaths refuses a path with a control character in it, or one that
+// is not valid UTF-8.
 //
 // The plist carries the executable and its arguments as separate <string>
 // elements of ProgramArguments, so a path with a space or a quote in it goes in
@@ -187,6 +189,9 @@ func (launchdService) CheckPlan(plan Plan) error {
 // uninstall cannot find. The few XML does hold - a line break, a tab, DEL - are
 // refused along with the rest, which is the range the systemd backend refuses
 // as well; a path holding one is not a path anybody names on purpose.
+//
+// A path that is not valid UTF-8 goes the same way, for the same reason:
+// xml.EscapeText writes each byte that is not part of a character as U+FFFD.
 func checkPlistPaths(plan Plan) error {
 	for _, path := range []struct {
 		what  string
@@ -195,6 +200,12 @@ func checkPlistPaths(plan Plan) error {
 		{what: "executable", value: plan.ExecutablePath},
 		{what: "database file", value: plan.DatabaseFile},
 	} {
+		if !utf8.ValidString(path.value) {
+			return fmt.Errorf("the %s path %q is not valid UTF-8, which a LaunchDaemon plist cannot carry "+
+				"as itself, so the service would start with another path. Choose a path that is",
+				path.what, path.value)
+		}
+
 		if strings.IndexFunc(path.value, isControlCharacter) >= 0 {
 			return fmt.Errorf("the %s path %q holds a control character such as a line break or a tab, "+
 				"which a LaunchDaemon plist cannot carry as itself, so the service would start with another path. "+

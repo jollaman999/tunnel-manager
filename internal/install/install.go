@@ -502,6 +502,27 @@ func CheckExecutableDir(plan Plan) error {
 	return checkExecutableDir(plan.ExecutablePath)
 }
 
+// CheckPlan reports whether the service of this platform can be registered at
+// the paths of plan, and answers nil when it has nothing to refuse. It answers
+// ErrNoBackend on a platform no backend was written for.
+//
+// Install asks the same before it touches anything. This is for a caller that
+// does something on the way there - an install of a release takes a lock and
+// downloads the release first - and has nothing to gain from doing it for paths
+// that are going to be refused.
+func CheckPlan(plan Plan) error {
+	if newService == nil {
+		return ErrNoBackend
+	}
+
+	svc, err := newService()
+	if err != nil {
+		return err
+	}
+
+	return svc.CheckPlan(plan)
+}
+
 // Install puts executable in place and registers the service.
 //
 // executable is the file to install, which the caller has either downloaded

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // init hands this package the systemd backend.
@@ -528,6 +529,11 @@ func execStartExecutable(value string) (string, error) {
 // systemd replaces a % and what follows it with a specifier such as %h, and a
 // $ with an environment variable such as ${PATH}, so the service would be
 // started with a path that is not the one named here.
+//
+// A path that is not valid UTF-8 is refused as well. systemd reads a unit file
+// as UTF-8 and ignores an assignment that is not, so the unit would be written
+// without its ExecStart and the enable after it would fail on a unit systemd
+// cannot load, with the executable already copied into place.
 func checkUnitPaths(plan Plan) error {
 	if !filepath.IsAbs(plan.ExecutablePath) {
 		return fmt.Errorf("the executable has to be named by an absolute path for a systemd unit, not %q",
@@ -541,6 +547,12 @@ func checkUnitPaths(plan Plan) error {
 		{what: "executable", value: plan.ExecutablePath},
 		{what: "database file", value: plan.DatabaseFile},
 	} {
+		if !utf8.ValidString(path.value) {
+			return fmt.Errorf("the %s path %q is not valid UTF-8, which systemd does not read in a unit, "+
+				"so the service could not be registered at it. Choose a path that is",
+				path.what, path.value)
+		}
+
 		if strings.IndexFunc(path.value, isControlCharacter) >= 0 {
 			return fmt.Errorf("the %s path %q holds a control character such as a line break or a tab, "+
 				"which would end or break the line of the systemd unit it is written into. "+

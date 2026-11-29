@@ -406,6 +406,71 @@ func TestAnUpdateRefusedItsExecutableDirLeavesWhy(t *testing.T) {
 	}
 }
 
+// TestAnInstallRefusesAPathTheServiceCannotCarryFirst is a path the service
+// manager of this platform cannot be handed, here one holding a byte that is
+// not part of a character. It is refused before anything else is asked of the
+// machine - before who may write to the directory of the executable, and
+// before the lock and the download - so the refusal is the one about the path,
+// and an update refused over it says so on the Update screen.
+//
+// The privilege is let through. The test's user owns the directories, which
+// the check after this one refuses on Linux and macOS, so code that did not ask
+// about the path first ends on that refusal instead. Run as root they would be
+// root's, and such code would go on to download a release, so it is not run
+// there.
+func TestAnInstallRefusesAPathTheServiceCannotCarryFirst(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("this test runs as root, whose directories an install takes, and could download a release")
+	}
+
+	// What the refusal of each platform says the path is.
+	reason := "not valid UTF-8"
+	if runtime.GOOS == "windows" {
+		reason = "cannot be carried in UTF-16"
+	}
+
+	was := checkPrivilege
+	checkPrivilege = func() error { return nil }
+
+	t.Cleanup(func() {
+		checkPrivilege = was
+	})
+
+	for _, fromUpdate := range []bool{true, false} {
+		dir := t.TempDir()
+		executableDir := filepath.Join(dir, "a\xff")
+		asked := installation{install: true, bin: filepath.Join(executableDir, "tunnel-manager"), binNamed: true,
+			database: filepath.Join(dir, "tm.db"), databaseNamed: true, fromUpdate: fromUpdate}
+
+		err := asked.runInstall(io.Discard)
+		if err == nil {
+			t.Fatal("an install to a path holding a byte that is not part of a character went through")
+		}
+
+		if !strings.Contains(err.Error(), reason) {
+			t.Errorf("the install was refused with %q, want the refusal of the path that says %q", err, reason)
+		}
+
+		if _, statErr := os.Stat(executableDir); !errors.Is(statErr, fs.ErrNotExist) {
+			t.Errorf("the directory of the executable %s was made before the refusal: %v", executableDir, statErr)
+		}
+
+		if _, statErr := os.Stat(install.InstallLockFile(dir)); !errors.Is(statErr, fs.ErrNotExist) {
+			t.Errorf("the install lock was left behind: %v", statErr)
+		}
+
+		said, readErr := os.ReadFile(installProblemPath(dir))
+
+		if fromUpdate && string(said) != err.Error() {
+			t.Errorf("the update left %q (read: %v), want %q", said, readErr, err.Error())
+		}
+
+		if !fromUpdate && !errors.Is(readErr, fs.ErrNotExist) {
+			t.Errorf("a typed install left %q (read: %v), want nothing", said, readErr)
+		}
+	}
+}
+
 // TestTheInstallAnUpdateStartsIsPlannedAtItsBin is the plan the command line
 // of an update gives -install, which carries -bin. An installation at the
 // default is planned as it was without -bin, and one elsewhere at its -bin.

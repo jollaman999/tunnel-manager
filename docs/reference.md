@@ -1060,8 +1060,11 @@ their place. On Windows a path may not hold a `%`, which the service control
 manager reads as the start of an environment variable such as `%ProgramData%`.
 On macOS a path may not hold a control character, most of which a
 LaunchDaemon plist cannot carry at all; a space, a quote, a `%` and a `$` are
-fine there, since the plist carries each path as one escaped string. Such a
-path is refused before anything is copied or registered.
+fine there, since the plist carries each path as one escaped string. On Linux
+and macOS a path that is not valid UTF-8 is refused as well, and on Windows a
+path that cannot be carried in UTF-16, which is where the command line of the
+service is kept; none of them would carry such a path as itself. Such a path is
+refused before anything is downloaded, copied or registered.
 
 **On Linux and macOS, only root may be able to write to the directory the
 executable goes in, or to any directory above it.** The service runs the

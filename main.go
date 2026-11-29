@@ -1614,13 +1614,18 @@ func runInstallation(asked installation, in io.Reader, out io.Writer) int {
 func (a installation) runInstall(out io.Writer) error {
 	plan := a.plan()
 
-	// Who may replace the executable is asked here as well, for the same reason:
-	// it is answered before the lock, the download and the stop, so that an
-	// update refused over it leaves the service running and says why on the
-	// Update screen. It is asked of plan, which is where the executable is put.
-	// Who owns the files of the installation is asked at the same point, since
-	// the service this install starts would refuse to start over them.
+	// Whether the service manager can be handed the paths, and who may replace
+	// the executable, are asked here as well, for the same reason: they are
+	// answered before the lock, the download and the stop, so that an update
+	// refused over them leaves the service running and says why on the Update
+	// screen. They are asked of plan, which is where the executable is put. Who
+	// owns the files of the installation is asked at the same point, since the
+	// service this install starts would refuse to start over them.
 	err := checkPrivilege()
+	if err == nil {
+		err = install.CheckPlan(plan)
+	}
+
 	if err == nil {
 		err = install.CheckExecutableDir(plan)
 	}

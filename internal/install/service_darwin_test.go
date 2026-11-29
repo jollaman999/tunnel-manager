@@ -146,9 +146,10 @@ func TestLaunchdPlistEscapesPaths(t *testing.T) {
 }
 
 // TestCheckPlistPaths covers what CheckPlan and Register refuse before the plist
-// is written: a control character in either path. A % and a $ pass, since the
-// plist writes them as themselves and nothing on this platform reads them as
-// anything else, and so does a space, which the default data directory has.
+// is written: a control character in either path, or a path that is not valid
+// UTF-8. A % and a $ pass, since the plist writes them as themselves and
+// nothing on this platform reads them as anything else, and so does a space,
+// which the default data directory has.
 func TestCheckPlistPaths(t *testing.T) {
 	const executable = "/usr/local/bin/tunnel-manager"
 
@@ -156,6 +157,9 @@ func TestCheckPlistPaths(t *testing.T) {
 		name   string
 		plan   Plan
 		refuse bool
+		// reason is a part of the refusal that says why. A refused case that
+		// leaves it empty is about a control character.
+		reason string
 	}{
 		{name: "the default paths", plan: plannedFor("darwin")},
 		{
@@ -201,10 +205,31 @@ func TestCheckPlistPaths(t *testing.T) {
 			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/tm\x7f/tm.db"},
 			refuse: true,
 		},
+		{
+			name:   "a byte that is not UTF-8 in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/opt/a\xff/tm.db"},
+			refuse: true,
+			reason: "not valid UTF-8",
+		},
+		{
+			name:   "a cut off character in the executable path",
+			plan:   Plan{ExecutablePath: "/opt/\xe2\x82/tunnel-manager", DatabaseFile: "/opt/tm.db"},
+			refuse: true,
+			reason: "not valid UTF-8",
+		},
+		{
+			name: "characters outside ASCII in both paths",
+			plan: Plan{ExecutablePath: "/opt/터널/tunnel-manager", DatabaseFile: "/Library/données/tm.db"},
+		},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			reason := c.reason
+			if reason == "" {
+				reason = "control character"
+			}
+
 			err := checkPlistPaths(c.plan)
 
 			switch {
@@ -212,9 +237,9 @@ func TestCheckPlistPaths(t *testing.T) {
 				t.Errorf("checkPlistPaths(%+v) allowed it, want a refusal", c.plan)
 			case !c.refuse && err != nil:
 				t.Errorf("checkPlistPaths(%+v) refused it: %v", c.plan, err)
-			case c.refuse && !strings.Contains(err.Error(), "control character"):
-				t.Errorf("checkPlistPaths(%+v) refused it with %q, want a refusal that names a control character",
-					c.plan, err)
+			case c.refuse && !strings.Contains(err.Error(), reason):
+				t.Errorf("checkPlistPaths(%+v) refused it with %q, want a refusal that says %q",
+					c.plan, err, reason)
 			case c.refuse:
 				t.Logf("refused as it should: %v", err)
 			}
@@ -235,6 +260,31 @@ func TestLaunchdPlistLosesAControlCharacter(t *testing.T) {
 	plan := Plan{
 		ExecutablePath: "/usr/local/bin/tunnel-manager",
 		DatabaseFile:   "/opt/tm\x01/tunnel-manager.db",
+	}
+
+	arguments, err := programArguments(launchdPlist(plan))
+	if err != nil {
+		t.Fatalf("the plist could not be parsed back: %v", err)
+	}
+
+	if len(arguments) != 3 {
+		t.Fatalf("the arguments read back are %q, want three", arguments)
+	}
+
+	if arguments[2] == plan.DatabaseFile {
+		t.Errorf("the database path %q read back as itself, so there is no reason left to refuse it", plan.DatabaseFile)
+	}
+
+	t.Logf("written %q, read back %q", plan.DatabaseFile, arguments[2])
+}
+
+// TestLaunchdPlistLosesABrokenCharacter holds the reason checkPlistPaths
+// refuses a path that is not valid UTF-8, the same way the test above does for
+// a control character.
+func TestLaunchdPlistLosesABrokenCharacter(t *testing.T) {
+	plan := Plan{
+		ExecutablePath: "/usr/local/bin/tunnel-manager",
+		DatabaseFile:   "/opt/a\xff/tunnel-manager.db",
 	}
 
 	arguments, err := programArguments(launchdPlist(plan))

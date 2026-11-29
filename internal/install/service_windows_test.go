@@ -4,6 +4,7 @@ package install
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -190,14 +191,18 @@ func TestCommandLineRoundTrip(t *testing.T) {
 
 // TestCheckServicePaths covers what CheckPlan and Register refuse before
 // anything is registered: a % in either path, which the SCM would read as the
-// start of an environment variable. The paths that pass are the ones the round
-// trip above writes, a space and a trailing backslash among them, since
-// refusing those would refuse the default install.
+// start of an environment variable, and a byte that UTF-16 cannot carry. The
+// paths that pass are the ones the round trip above writes, a space and a
+// trailing backslash among them, since refusing those would refuse the default
+// install, and a lone surrogate, which a file name on NTFS may hold.
 func TestCheckServicePaths(t *testing.T) {
 	cases := []struct {
 		name   string
 		plan   Plan
 		refuse bool
+		// reason is a part of the refusal that says why, so that a path refused
+		// by the other check does not pass for the one the case is about.
+		reason string
 	}{
 		{name: "the default paths", plan: plannedFor("windows")},
 		{
@@ -215,16 +220,41 @@ func TestCheckServicePaths(t *testing.T) {
 			name:   "a variable in the executable path",
 			plan:   Plan{ExecutablePath: `C:\%TEMP%\tunnel-manager.exe`, DatabaseFile: `C:\tm\tm.db`},
 			refuse: true,
+			reason: "%",
 		},
 		{
 			name:   "a variable in the database path",
 			plan:   Plan{ExecutablePath: `C:\tm\tunnel-manager.exe`, DatabaseFile: `%USERPROFILE%\tm.db`},
 			refuse: true,
+			reason: "%",
 		},
 		{
 			name:   "a lone percent sign in the database path",
 			plan:   Plan{ExecutablePath: `C:\tm\tunnel-manager.exe`, DatabaseFile: `C:\100%\tm.db`},
 			refuse: true,
+			reason: "%",
+		},
+		{
+			name:   "a byte that is not UTF-8 in the database path",
+			plan:   Plan{ExecutablePath: `C:\tm\tunnel-manager.exe`, DatabaseFile: "C:\\a\xff\\tm.db"},
+			refuse: true,
+			reason: "cannot be carried in UTF-16",
+		},
+		{
+			name:   "a cut off character in the executable path",
+			plan:   Plan{ExecutablePath: "C:\\a\xe2\x82\\tunnel-manager.exe", DatabaseFile: `C:\tm\tm.db`},
+			refuse: true,
+			reason: "cannot be carried in UTF-16",
+		},
+		{
+			// U+D800 alone, as WTF-8 spells it: what a file name holding one
+			// comes into a Go program as on Windows.
+			name: "a lone surrogate in the database path",
+			plan: Plan{ExecutablePath: `C:\tm\tunnel-manager.exe`, DatabaseFile: "C:\\a\xed\xa0\x80\\tm.db"},
+		},
+		{
+			name: "characters outside ASCII in both paths",
+			plan: Plan{ExecutablePath: `C:\터널\tunnel-manager.exe`, DatabaseFile: `D:\données\tm.db`},
 		},
 	}
 
@@ -237,6 +267,8 @@ func TestCheckServicePaths(t *testing.T) {
 				t.Errorf("checkServicePaths(%+v) allowed it, want a refusal", c.plan)
 			case !c.refuse && err != nil:
 				t.Errorf("checkServicePaths(%+v) refused it: %v", c.plan, err)
+			case c.refuse && !strings.Contains(err.Error(), c.reason):
+				t.Errorf("checkServicePaths(%+v) refused it with %q, want a refusal that says %q", c.plan, err, c.reason)
 			case c.refuse:
 				t.Logf("refused as it should: %v", err)
 			}

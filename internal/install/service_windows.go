@@ -179,7 +179,8 @@ func (scmService) CheckPlan(plan Plan) error {
 	return checkServicePaths(plan)
 }
 
-// checkServicePaths refuses a path with a % in it.
+// checkServicePaths refuses a path with a % in it, or one that cannot be
+// carried in UTF-16.
 //
 // The command line the SCM keeps is quoted with syscall.EscapeArg and read back
 // by parseServiceCommand, which handles that quoting: the default install lives
@@ -191,6 +192,12 @@ func (scmService) CheckPlan(plan Plan) error {
 // environment variable of that name when it starts the service. No quoting
 // keeps that from happening, so a path holding a % would start an executable
 // or open a database that is not the one named here.
+//
+// So is a path that does not survive the trip into UTF-16, which is what the
+// SCM keeps the command line in. A Windows path comes into this process as
+// WTF-8, which holds a lone surrogate a file name on NTFS may have and goes back
+// to UTF-16 as itself; any other byte that is not part of a character is
+// written as U+FFFD, and the registration would name another path.
 func checkServicePaths(plan Plan) error {
 	for _, path := range []struct {
 		what  string
@@ -199,6 +206,15 @@ func checkServicePaths(plan Plan) error {
 		{what: "executable", value: plan.ExecutablePath},
 		{what: "database file", value: plan.DatabaseFile},
 	} {
+		encoded, err := windows.UTF16FromString(path.value)
+		if err == nil && windows.UTF16ToString(encoded) != path.value {
+			return fmt.Errorf("the %s path %q cannot be carried in UTF-16, which the service control manager "+
+				"keeps the command line in: it holds a byte that is not part of a character, which would be "+
+				"written as another character, so the service would start with another path. "+
+				"Choose a path without one",
+				path.what, path.value)
+		}
+
 		if strings.Contains(path.value, "%") {
 			return fmt.Errorf("the %s path %q holds a %%, which the service control manager reads as the start "+
 				"of an environment variable such as %%ProgramData%% and replaces with its value, so the service "+

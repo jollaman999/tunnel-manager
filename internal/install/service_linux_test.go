@@ -493,6 +493,24 @@ func TestCheckUnitPaths(t *testing.T) {
 			refuse: true,
 			reason: "variable",
 		},
+		{
+			// systemd ignores the assignment that holds it, so the unit is
+			// written without its ExecStart and cannot be loaded.
+			name:   "a byte that is not UTF-8 in the database path",
+			plan:   Plan{ExecutablePath: executable, DatabaseFile: "/var/lib/a\xff/tm.db"},
+			refuse: true,
+			reason: "not valid UTF-8",
+		},
+		{
+			name:   "a cut off character in the executable path",
+			plan:   Plan{ExecutablePath: "/opt/\xe2\x82/tunnel-manager", DatabaseFile: "/opt/tm.db"},
+			refuse: true,
+			reason: "not valid UTF-8",
+		},
+		{
+			name: "characters outside ASCII in both paths",
+			plan: Plan{ExecutablePath: "/opt/터널/tunnel-manager", DatabaseFile: "/srv/données/tm.db"},
+		},
 	}
 
 	for _, c := range cases {
