@@ -1074,7 +1074,12 @@ starts. So every directory from `/` down to the one the executable goes in has t
 be owned by root and not be writable by other users. Its group may write to it
 only when that group is gid 0 (`root` on Linux, `wheel` on macOS), which holds
 nobody but root on a system as it comes; any other group, such as `staff`, is
-refused. A directory with the sticky bit, such as `/tmp`, may be writable
+refused. On Linux the access ACL of a directory counts as well: a user or a
+group it names that it lets write, under its mask, has to be uid 0 or gid 0, and
+the group that owns the directory is judged by its own ACL entry, since `ls -l`
+then shows the mask in the group bits. `setfacl -m u:1000:rwx` on a `root:root`
+`755` directory, which `ls -l` then shows as `775`, is refused. The ACLs macOS
+keeps (`chmod +a`) are not looked at. A directory with the sticky bit, such as `/tmp`, may be writable
 by everybody, since there nobody but its owner and root can rename a file. A
 symbolic link on the way, such as `/var` on macOS, is followed, and the link has
 to be owned by root as well. A directory that does not exist yet is made by the
@@ -1086,7 +1091,8 @@ owns it, and on a system where it is writable by a group other than gid 0, such
 as Debian's `root:staff` `2775`; a `root:root` `775` one, as on Ubuntu, is
 allowed. Name a directory only root can write to with `-bin`, or make the
 directory owned by root and not writable by other users, nor by its group unless
-that group is gid 0. Windows is not checked this way.
+that group is gid 0, nor by a user or a group its ACL names unless that is uid 0
+or gid 0 (`setfacl -x` takes such an entry out). Windows is not checked this way.
 
 **On Windows, the files of the installation that are already there have to be
 owned by an account the service trusts.** Those are SYSTEM, Administrators,

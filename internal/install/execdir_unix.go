@@ -30,6 +30,34 @@ type dirEntry struct {
 	mode fs.FileMode
 	// target is what a symbolic link points at, and empty for anything else.
 	target string
+	// acl is the access ACL of a directory, and nil for a directory that has
+	// none, which is one whose mode says all there is to say about who may
+	// write to it.
+	acl []aclEntry
+}
+
+// aclTag says whom an entry of an access ACL is about, with the values Linux
+// keeps them under.
+type aclTag uint16
+
+const (
+	aclUserObj  aclTag = 0x01
+	aclUser     aclTag = 0x02
+	aclGroupObj aclTag = 0x04
+	aclGroup    aclTag = 0x08
+	aclMask     aclTag = 0x10
+	aclOther    aclTag = 0x20
+)
+
+// aclWrite is the bit of an ACL entry's permissions that lets it write.
+const aclWrite = 0o2
+
+// aclEntry is one entry of an access ACL. id is the uid of an aclUser entry and
+// the gid of an aclGroup one, and means nothing for the others.
+type aclEntry struct {
+	tag  aclTag
+	perm uint16
+	id   uint32
 }
 
 // lstatFunc reads one path the way lstat does. It is handed in so that the
@@ -43,7 +71,7 @@ func refuseUnsafeExecutableDir(executable string) error {
 }
 
 // lstatDir reads the owner, the group, the mode and, for a symbolic link, the
-// target of path, without following it.
+// target of path, without following it, and the access ACL of a directory.
 func lstatDir(path string) (dirEntry, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -59,6 +87,13 @@ func lstatDir(path string) (dirEntry, error) {
 
 	if info.Mode()&fs.ModeSymlink != 0 {
 		entry.target, err = os.Readlink(path)
+		if err != nil {
+			return dirEntry{}, err
+		}
+	}
+
+	if info.IsDir() {
+		entry.acl, err = readAccessACL(path)
 		if err != nil {
 			return dirEntry{}, err
 		}
@@ -82,6 +117,14 @@ func lstatDir(path string) (dirEntry, error) {
 // /usr/local/bin is root:root 0775 on some Linux distributions, which would
 // otherwise refuse the default path there. Any other group, staff among them,
 // is somebody other than root.
+//
+// On Linux a directory may also have an access ACL, which lets users and
+// groups it names write to it as well as its owner and its group. setfacl
+// giving one user rwx on a root:root 0755 directory leaves it looking like 0775
+// to stat, since the group bits then hold the ACL's mask, so the mode alone
+// would take it for a directory only gid 0 can write to. A user or a group the
+// ACL names is held to the same rule as the group above: it may write when it
+// is root, uid 0 or gid 0, and is somebody other than root otherwise.
 //
 // A directory with the sticky bit, /tmp and the like, may be writable by
 // everybody: there a file or a directory can be renamed only by whoever owns
@@ -199,7 +242,8 @@ func pathNames(path string) []string {
 // unsafeDirProblems answers what about a directory lets somebody other than
 // root rename a file in it, each as the end of a sentence that starts with the
 // directory, and nothing for a directory that is safe. A group that is gid 0 is
-// taken to be root, as checkExecutableDirs says.
+// taken to be root, as checkExecutableDirs says, and so are a user that is uid 0
+// and a group that is gid 0 named in its access ACL.
 func unsafeDirProblems(entry dirEntry) []string {
 	var problems []string
 
@@ -208,9 +252,24 @@ func unsafeDirProblems(entry dirEntry) []string {
 	}
 
 	if entry.mode&fs.ModeSticky == 0 {
-		if entry.mode.Perm()&0o020 != 0 && entry.gid != 0 {
+		if groupCanWrite(entry) && entry.gid != 0 {
 			problems = append(problems, "can be written to by its group, "+groupText(entry.gid)+
 				", and has no sticky bit")
+		}
+
+		for _, named := range entry.acl {
+			if !aclEntryCanWrite(entry.acl, named) {
+				continue
+			}
+
+			switch {
+			case named.tag == aclUser && named.id != 0:
+				problems = append(problems, "can be written to by "+ownerText(named.id)+
+					" through its ACL, and has no sticky bit")
+			case named.tag == aclGroup && named.id != 0:
+				problems = append(problems, "can be written to by "+groupText(named.id)+
+					" through its ACL, and has no sticky bit")
+			}
 		}
 
 		if entry.mode.Perm()&0o002 != 0 {
@@ -221,13 +280,52 @@ func unsafeDirProblems(entry dirEntry) []string {
 	return problems
 }
 
+// groupCanWrite answers whether the group that owns a directory may write to
+// it. Without an access ACL that is the group bits of its mode. With one, the
+// group bits are the ACL's mask instead, which caps what the named entries
+// get, and what the owning group itself gets is its own entry under that mask.
+func groupCanWrite(entry dirEntry) bool {
+	for _, owning := range entry.acl {
+		if owning.tag == aclGroupObj {
+			return aclEntryCanWrite(entry.acl, owning)
+		}
+	}
+
+	return entry.mode.Perm()&0o020 != 0
+}
+
+// aclEntryCanWrite answers whether entry, one of acl, lets whom it names write.
+// A named user, a named group and the owning group get what they are given
+// under the mask of the ACL, and an ACL without a mask, which the system does
+// not keep for one that has named entries, caps nothing.
+func aclEntryCanWrite(acl []aclEntry, entry aclEntry) bool {
+	if entry.perm&aclWrite == 0 {
+		return false
+	}
+
+	switch entry.tag {
+	case aclUser, aclGroup, aclGroupObj:
+	default:
+		return false
+	}
+
+	for _, mask := range acl {
+		if mask.tag == aclMask {
+			return mask.perm&aclWrite != 0
+		}
+	}
+
+	return true
+}
+
 // refuseExecutableDir is the refusal of an executable path over dir.
 func refuseExecutableDir(executable string, dir string, problems []string) error {
 	return fmt.Errorf("the executable cannot be installed at %s: %s %s.\n"+
 		"The service runs it as root, and whoever can write to a directory it is under can put a file "+
 		"of their own in its place, which root then runs the next time the service starts.\n"+
 		"Name a place only root can write to with -bin, or make %s, and every directory above it, owned by "+
-		"root and not writable by other users, nor by its group unless that group is gid 0",
+		"root and not writable by other users, nor by its group unless that group is gid 0, nor by a user "+
+		"or a group its ACL names unless that is uid 0 or gid 0",
 		executable, dir, strings.Join(problems, " and "), dir)
 }
 

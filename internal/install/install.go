@@ -482,8 +482,8 @@ var cancelRemovalAtReboot func(executable string, dataDir string) ([]string, err
 // checkExecutableDir refuses an executable path whose directory, or a directory
 // above it, somebody other than root could rename a file in. It is set by the
 // platforms where the service runs the executable as root and a directory says
-// who may write to it by its owner and its mode, which are Linux and macOS
-// (execdir_unix.go), and is nil everywhere else.
+// who may write to it by its owner, its mode and, on Linux, its access ACL,
+// which are Linux and macOS (execdir_unix.go), and is nil everywhere else.
 var checkExecutableDir func(executable string) error
 
 // CheckExecutableDir reports whether the executable of plan would be put where
