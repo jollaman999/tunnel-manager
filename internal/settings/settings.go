@@ -620,13 +620,135 @@ func sameFile(dir string, a, b string) bool {
 	return os.SameFile(first, second)
 }
 
+// maxLinks is how many symbolic links resolvedPath follows in one path before
+// it gives up. It is above the number every platform this runs on follows
+// itself, forty on Linux, thirty-two on macOS and sixty-three on Windows, so a
+// path it gives up on is one the platform cannot open either.
+const maxLinks = 64
+
+// resolvedPath is the path read against dir as the process opens it: every
+// symbolic link on the way, the last name included, is replaced with what it
+// points at. It is the path the logger creates a file under when there is
+// nothing there, which is what sameFile cannot ask about: a link to the
+// rollback journal SQLite creates for a write, or to a write-ahead log a
+// checkpoint has removed, points at no file until SQLite opens one under that
+// name, and the log then writes into it.
+//
+// The path is joined to dir with filepath.Join first, because that is how the
+// startup turns a setting into the path it opens, and Join takes a .. away
+// with the name before it. A .. the file system would read after a linked
+// directory is therefore never seen by it when it comes from the setting, and
+// reading it that way here would hold the setting to a file the process does
+// not open. The .. in the target of a link is the file system's to read, and
+// it climbs out of the directory the link is in after the links before it
+// have been followed.
+//
+// The links are followed one name at a time rather than with EvalSymlinks,
+// which fails on a link whose target is not there. Where a name is not there,
+// the rest of the path is read as it is spelt, since nothing under it can be a
+// link yet. A name that is a junction on Windows is read the way a link is.
+//
+// It reports false for a path with more links in it than maxLinks, which a
+// loop of links is.
+func resolvedPath(dir string, path string) (string, bool) {
+	start, err := filepath.Abs(filepath.Join(dir, path))
+	if err != nil {
+		return "", false
+	}
+
+	volume := filepath.VolumeName(start)
+	resolved := volume + string(filepath.Separator)
+	pending := pathNames(start[len(volume):])
+	links := 0
+
+	for len(pending) > 0 {
+		name := pending[0]
+		pending = pending[1:]
+
+		if name == "." {
+			continue
+		}
+
+		if name == ".." {
+			resolved = filepath.Dir(resolved)
+			continue
+		}
+
+		next := filepath.Join(resolved, name)
+
+		info, err := os.Lstat(next)
+		if err != nil {
+			return filepath.Join(append([]string{next}, pending...)...), true
+		}
+
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
+			resolved = next
+			continue
+		}
+
+		target, err := os.Readlink(next)
+		if err != nil {
+			resolved = next
+			continue
+		}
+
+		links++
+		if links > maxLinks {
+			return "", false
+		}
+
+		targetVolume := filepath.VolumeName(target)
+
+		switch {
+		case filepath.IsAbs(target):
+			resolved = targetVolume + string(filepath.Separator)
+			target = target[len(targetVolume):]
+		case targetVolume == "" && target != "" && os.IsPathSeparator(target[0]):
+			resolved = filepath.VolumeName(resolved) + string(filepath.Separator)
+		}
+
+		pending = append(pathNames(target), pending...)
+	}
+
+	return resolved, true
+}
+
+// pathNames splits a path into its names on every separator of the platform,
+// so that a path typed with / on Windows is split as one typed with \.
+func pathNames(path string) []string {
+	return strings.FieldsFunc(path, func(r rune) bool {
+		return r < 0x80 && os.IsPathSeparator(uint8(r))
+	})
+}
+
+// reaches says whether two paths read against dir open one file: they are
+// one file on the disk now, or the links on the way to them end at one name,
+// which holds for a file that is not there yet as well.
+func reaches(dir string, a, b string) bool {
+	if sameFile(dir, a, b) {
+		return true
+	}
+
+	first, ok := resolvedPath(dir, a)
+	if !ok {
+		return false
+	}
+
+	second, ok := resolvedPath(dir, b)
+	if !ok {
+		return false
+	}
+
+	return samePath(first, second)
+}
+
 // installFileReached returns the file of the installation that the path opens
 // under another name, or nil when it opens none of them.
 func installFileReached(path string, databaseFile string) *installFile {
 	dir := filepath.Dir(databaseFile)
 
 	for _, file := range installFiles(databaseFile) {
-		if sameFile(dir, path, file.name) {
+		if reaches(dir, path, file.name) {
 			return &file
 		}
 	}
@@ -656,7 +778,10 @@ func installFileReached(path string, databaseFile string) *installFile {
 // under a path no comparison of names catches, so the files that are there are
 // also asked whether they are one file. The names are compared first because
 // they hold for a file that is not there yet: a log file that names the key
-// file before the first key is written still writes into it once it is.
+// file before the first key is written still writes into it once it is. For
+// the same reason the symbolic links on the way are followed to the name they
+// end at whether or not a file is there under it, so a link to the rollback
+// journal is refused while there is no journal.
 //
 // It expects both paths to have passed Validate.
 func (s *Settings) ValidateFiles(databaseFile string) error {
@@ -694,7 +819,7 @@ func (s *Settings) ValidateFiles(databaseFile string) error {
 				logFileSetting, s.LoggingFilePath, keyFileSetting))
 	}
 
-	if sameFile(filepath.Dir(databaseFile), s.LoggingFilePath, s.SecurityKeyFile) {
+	if reaches(filepath.Dir(databaseFile), s.LoggingFilePath, s.SecurityKeyFile) {
 		return fileRefused(ErrLogFileReachesFile, logFileSetting, s.LoggingFilePath, keyFile,
 			fmt.Sprintf("invalid %s path: %s. It is another name of the %s, which the log would "+
 				"be written into", logFileSetting, s.LoggingFilePath, keyFileSetting))
@@ -1458,8 +1583,9 @@ func SealLegacyAlertColumns(db *gorm.DB, cipher *crypto.Cipher) (bool, error) {
 }
 
 // RepairPaths puts a stored path that names a place outside the installation
-// directory, or one whose name ValidateFiles refuses against databaseFile, back
-// to its default, and reports what it changed so the caller can log it. It is run
+// directory, or one that ValidateFiles refuses against databaseFile, by its name
+// or as a link or another name of a file of the installation, back to its
+// default, and reports what it changed so the caller can log it. It is run
 // by the startup, before the settings are read and before the logger the
 // settings describe is opened, which is what would write into the file.
 //
@@ -1495,9 +1621,11 @@ func RepairPaths(db *gorm.DB, databaseFile string) ([]Change, error) {
 	}
 
 	defaults := Defaults()
+	dir := filepath.Dir(databaseFile)
 
 	keyFile := stored.SecurityKeyFile
-	if validateDataPath(keyFileSetting, keyFile) != nil || installFileNamed(keyFile, databaseFile) != nil {
+	if validateDataPath(keyFileSetting, keyFile) != nil || installFileNamed(keyFile, databaseFile) != nil ||
+		installFileReached(keyFile, databaseFile) != nil {
 		keyFile = defaults.SecurityKeyFile
 	}
 
@@ -1507,11 +1635,12 @@ func RepairPaths(db *gorm.DB, databaseFile string) ([]Change, error) {
 	// place the log can be put back to; the two defaults name different files.
 	logFile := stored.LoggingFilePath
 	if validateDataPath(logFileSetting, logFile) != nil || installFileNamed(logFile, databaseFile) != nil ||
-		samePath(logFile, keyFile) {
+		installFileReached(logFile, databaseFile) != nil || samePath(logFile, keyFile) ||
+		reaches(dir, logFile, keyFile) {
 		logFile = defaults.LoggingFilePath
 	}
 
-	if samePath(logFile, keyFile) {
+	if samePath(logFile, keyFile) || reaches(dir, logFile, keyFile) {
 		keyFile = defaults.SecurityKeyFile
 	}
 
