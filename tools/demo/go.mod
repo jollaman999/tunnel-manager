@@ -7,6 +7,6 @@ toolchain go1.27.4
 require github.com/chromedp/chromedp v0.24.0
 
 require (
-	github.com/chromedp/cdproto v0.160.11 // indirect
+	github.com/chromedp/cdproto v0.160.12 // indirect
 	github.com/go-json-experiment/json v1.27.2 // indirect
 )
