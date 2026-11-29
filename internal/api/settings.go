@@ -139,7 +139,8 @@ type settingsView struct {
 	// every one of them is relative to. It is here so that the screen can say
 	// which directory that is rather than describe it, since what it is
 	// depends on how the service was started and the operator cannot see it
-	// from a browser.
+	// from a browser. It is an absolute path, also when -db was not, which
+	// is what lets the screen tell a directory on Windows by its drive.
 	InstallDir string `json:"install_dir"`
 
 	// SMTPPasswordSet says whether a password for the mail server is stored.

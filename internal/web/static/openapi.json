@@ -4488,7 +4488,7 @@
                     "type": "integer"
                 },
                 "install_dir": {
-                    "description": "InstallDir is the directory the stored paths are read against, which\nevery one of them is relative to. It is here so that the screen can say\nwhich directory that is rather than describe it, since what it is\ndepends on how the service was started and the operator cannot see it\nfrom a browser.",
+                    "description": "InstallDir is the directory the stored paths are read against, which\nevery one of them is relative to. It is here so that the screen can say\nwhich directory that is rather than describe it, since what it is\ndepends on how the service was started and the operator cannot see it\nfrom a browser. It is an absolute path, also when -db was not, which\nis what lets the screen tell a directory on Windows by its drive.",
                     "type": "string"
                 },
                 "logging_file_compress": {

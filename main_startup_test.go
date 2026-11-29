@@ -3014,3 +3014,46 @@ func TestALoggerWithoutAFileHasNothingToClose(t *testing.T) {
 		t.Fatal("a logger that writes to no file answered a way to close one")
 	}
 }
+
+// TestTheInstallationIsNamedByAnAbsolutePath is a -db named relative to the
+// working directory, which is how somebody runs the binary by hand. The
+// directory the Settings screen names, and every stored path is read against,
+// has to be the one that directory is on the disk and not "." or "data", which
+// tell somebody at a browser nothing and do not look like Windows on Windows.
+func TestTheInstallationIsNamedByAnAbsolutePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	working, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to read the working directory: %v", err)
+	}
+
+	elsewhere := filepath.Join(working, "elsewhere", databaseFileName)
+
+	for _, tc := range []struct {
+		named        string
+		databaseFile string
+		installDir   string
+	}{
+		{"tm.db", filepath.Join(working, "tm.db"), working},
+		{"." + string(filepath.Separator) + "tm.db", filepath.Join(working, "tm.db"), working},
+		{filepath.Join("data", "tm.db"), filepath.Join(working, "data", "tm.db"), filepath.Join(working, "data")},
+		{elsewhere, elsewhere, filepath.Dir(elsewhere)},
+	} {
+		databaseFile, installDir, err := installationPaths(tc.named)
+		if err != nil {
+			t.Errorf("-db %s was refused: %v", tc.named, err)
+
+			continue
+		}
+
+		if databaseFile != tc.databaseFile || installDir != tc.installDir {
+			t.Errorf("-db %s gave the database %q in %q, want %q in %q",
+				tc.named, databaseFile, installDir, tc.databaseFile, tc.installDir)
+		}
+
+		if !filepath.IsAbs(installDir) {
+			t.Errorf("-db %s gave the installation directory %q, which is not absolute", tc.named, installDir)
+		}
+	}
+}

@@ -1445,6 +1445,28 @@ func defaultDatabasePath() (string, error) {
 	return filepath.Join(dir, "tunnel-manager", databaseFileName), nil
 }
 
+// installationPaths answers the database file this process runs on and the
+// directory of the installation, both as absolute paths.
+//
+// Everything this installation owns sits beside the database file, so the
+// directory holding it is what a stored relative path is read against, and it
+// is also the directory the Settings screen names for those paths. A -db named
+// relative to the working directory would put "." or "data" on that screen,
+// which says nothing to somebody looking at it from a browser, and on Windows a
+// directory without a drive is not one the screen can tell is on Windows. So the
+// path is read against the working directory once, here, and the startup, the
+// screen and every file named from the directory take the same answer. Nothing
+// changes the working directory while the process runs, so the absolute path
+// opens the very files the relative one would.
+func installationPaths(databaseNamed string) (databaseFile string, installDir string, err error) {
+	databaseFile, err = filepath.Abs(databaseNamed)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to read %s against the working directory: %w", databaseNamed, err)
+	}
+
+	return databaseFile, filepath.Dir(databaseFile), nil
+}
+
 // installation is what the installation flags were given, gathered so that
 // the checks between them are made in one place.
 //
@@ -2131,15 +2153,24 @@ func serve() bool {
 
 	// The path of the database file is the one thing this process has to be
 	// told. Every other setting is read out of that database further down.
-	databaseFile := *dbPath
+	//
+	// databaseNamed is kept as it was named for the install an update starts,
+	// which hands it on as its -db and is refused unless that -db is the one
+	// the registration of this service passes, compared as written.
+	databaseNamed := *dbPath
 
-	if databaseFile == "" {
+	if databaseNamed == "" {
 		var err error
 
-		databaseFile, err = defaultDatabasePath()
+		databaseNamed, err = defaultDatabasePath()
 		if err != nil {
 			log.Fatalf("Failed to work out where the database file goes: %v", err)
 		}
+	}
+
+	databaseFile, installDir, err := installationPaths(databaseNamed)
+	if err != nil {
+		log.Fatalf("Failed to work out where the database file goes: %v", err)
 	}
 
 	// This logger exists so that the steps below have somewhere to report to.
@@ -2160,10 +2191,6 @@ func serve() bool {
 	// changed by. It is held from here to the Settings handler for the same
 	// reason logLevel below is: the level is a stored setting, and a change to
 	// it has to reach a logger that is already in use.
-	// Everything this installation owns sits beside the database file, so the
-	// directory holding it is what a stored relative path is read against.
-	installDir := filepath.Dir(databaseFile)
-
 	db, gormLevel, err := database.NewDatabase(databaseFile, logger, bootstrapLogLevel)
 	if err != nil {
 		logger.Fatal("failed to open the database",
@@ -2598,7 +2625,7 @@ func serve() bool {
 
 	updateHandler = api.NewUpdateHandler(logger, db, version, updateTarget != "",
 		keptUpdateChecks(logger, updateDataDir, install.Check), func() error {
-			return startUpdateInstall(logger, updateTarget, databaseFile, updateHandler.InstallEnded)
+			return startUpdateInstall(logger, updateTarget, databaseNamed, updateHandler.InstallEnded)
 		})
 	// An install that failed after it stopped this service started it again,
 	// and this process may be what it started. The reason it left is answered

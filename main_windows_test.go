@@ -3,6 +3,9 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
@@ -90,5 +93,48 @@ func TestExecuteReportsAStopFromTheSCMAsAStop(t *testing.T) {
 
 	if answer.specific || answer.code != 0 {
 		t.Errorf("Execute after a stop returned (%v, %d), want (false, 0)", answer.specific, answer.code)
+	}
+}
+
+// TestADatabaseWithoutADriveIsGivenOne is a -db that names a directory from the
+// root of the drive without naming the drive, and one with no directory at
+// all. Both are relative on Windows, and the directory the Settings screen is
+// handed has to begin with a drive for the screen to take it as a directory on
+// Windows: pathNote tells the platform apart by the pattern below.
+func TestADatabaseWithoutADriveIsGivenOne(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	working, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to read the working directory: %v", err)
+	}
+
+	drive := filepath.VolumeName(working)
+	windowsDir := regexp.MustCompile(`^(?:[A-Za-z]:[\\/]|\\\\)`)
+
+	for _, tc := range []struct {
+		named      string
+		installDir string
+	}{
+		{`\data\tm.db`, drive + `\data`},
+		{`tm.db`, working},
+		{`data\tm.db`, filepath.Join(working, "data")},
+	} {
+		databaseFile, installDir, err := installationPaths(tc.named)
+		if err != nil {
+			t.Errorf("-db %s was refused: %v", tc.named, err)
+
+			continue
+		}
+
+		if installDir != tc.installDir || databaseFile != filepath.Join(tc.installDir, "tm.db") {
+			t.Errorf("-db %s gave the database %q in %q, want it in %q", tc.named, databaseFile, installDir,
+				tc.installDir)
+		}
+
+		if !windowsDir.MatchString(installDir) {
+			t.Errorf("-db %s gave the installation directory %q, which the Settings screen does not take "+
+				"for a directory on Windows", tc.named, installDir)
+		}
 	}
 }
