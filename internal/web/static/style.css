@@ -3516,3 +3516,11 @@ button.jump-chip.on {
   color: var(--warn);
   font-size: 13px;
 }
+
+/* The press that answers the line goes on at its end, the size of the presses
+   in the other notes of the jump route rather than of a row's buttons. */
+.jump-note > button {
+  margin-inline-start: 0.5rem;
+  padding: 0.2rem 0.75rem;
+  font-size: 12px;
+}

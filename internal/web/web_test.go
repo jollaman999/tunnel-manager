@@ -1784,3 +1784,72 @@ func scriptFunctionCarrying(t *testing.T, script, carried string) string {
 
 	return body
 }
+
+// TestEveryOldKeyLineCarriesItsPress keeps the press on the line drawn under a
+// connection that stands on a key the server no longer presents.
+//
+// The line says the connection will not come back until the new key is
+// approved, and the press beside it is the approval. Each place that draws the
+// line hands it the name of its press and what the press does, so a place
+// drawn without them is a line that asks for something and offers no way to
+// do it. The names are held apart because a screen carries a line per row, and
+// the press found again after a redraw is found by its name.
+func TestEveryOldKeyLineCarriesItsPress(t *testing.T) {
+	script := readStatic(t, "screens.js")
+
+	if body := scriptFunctionCarrying(t, script, "note.dataset.oldKey"); !strings.Contains(body,
+		`actionButton(t("hosts.jump-approve.button"), name, approve`) {
+		t.Fatalf("oldKeyNote draws no approve press from the name and the action it is handed:\n%s", body)
+	}
+
+	const call = "oldKeyNote("
+	named := regexp.MustCompile(`"([a-z-]+-approve-)"`)
+	seen := map[string]bool{}
+	var names []string
+
+	for at := strings.Index(script, call); at >= 0; {
+		start := at + len(call)
+		depth := 1
+		end := start
+
+		for ; end < len(script) && depth > 0; end++ {
+			switch script[end] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+		}
+
+		args := script[start : end-1]
+
+		if !strings.HasSuffix(script[:at], "function ") {
+			name := named.FindStringSubmatch(args)
+			if name == nil {
+				t.Errorf("a call of oldKeyNote hands it no press name: oldKeyNote(%s)", args)
+			} else if seen[name[1]] {
+				t.Errorf("two calls of oldKeyNote name their press %q", name[1])
+			} else {
+				seen[name[1]] = true
+				names = append(names, name[1])
+			}
+
+			if !strings.Contains(args, "openHostKeyPanel(") && !strings.Contains(args, "approve(") {
+				t.Errorf("a call of oldKeyNote hands it a press that approves nothing: oldKeyNote(%s)", args)
+			}
+		}
+
+		next := strings.Index(script[end:], call)
+		if next < 0 {
+			break
+		}
+		at = end + next
+	}
+
+	sort.Strings(names)
+	want := []string{"host-old-key-approve-", "local-forward-old-key-approve-", "status-old-key-approve-"}
+
+	if !reflect.DeepEqual(names, want) {
+		t.Fatalf("the presses on the old key lines are %q, want %q", names, want)
+	}
+}

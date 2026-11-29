@@ -782,7 +782,15 @@ async function drawStatus() {
         under.push(hop);
       }
 
-      const kept = oldKeyNote(jumpHostOf(known, tunnel.host_id), tunnel.status, false);
+      const kept = oldKeyNote(jumpHostOf(known, tunnel.host_id), tunnel.status, false,
+        "status-old-key-approve-" + tunnel.host_id + "-" + (forward ? "lf-" + tunnel.number : "sp-" + tunnel.sp_id),
+        async function () {
+          const approved = await openHostKeyPanel(tunnel.host_id);
+
+          if (approved) {
+            await drawStatus();
+          }
+        });
       if (kept !== null) {
         under.push(kept);
       }
@@ -1828,7 +1836,13 @@ function standsOnAnOldKey(host, status) {
 // It goes under the row and not over the table with the count of Hosts waiting,
 // because what it corrects is the row: connected beside a key that changed reads
 // as a connection that is fine and will stay so.
-function oldKeyNote(host, status, socks) {
+//
+// The line carries the press that answers it, named name, and approve is what
+// that press does. It is the press a row the key refused carries beside its
+// badge, and it is on every line rather than once for the Host: a Host with
+// four forwards up says it four times, and the one being read is where the
+// hand is.
+function oldKeyNote(host, status, socks, name, approve) {
   if (!standsOnAnOldKey(host, status)) {
     return null;
   }
@@ -1839,6 +1853,7 @@ function oldKeyNote(host, status, socks) {
 
   note.className = "jump-note";
   note.dataset.oldKey = String(host.id);
+  note.appendChild(actionButton(t("hosts.jump-approve.button"), name, approve, "primary"));
 
   return note;
 }
@@ -3241,7 +3256,14 @@ async function drawHostsAnew() {
         // The cell beside the proxy already says the key changed. What it does
         // not say is that the proxy is up all the same and will not be once it
         // drops, which is the line under the row.
-        const kept = oldKeyNote(host, host.socks_enabled ? host.socks_status : "", true);
+        const kept = oldKeyNote(host, host.socks_enabled ? host.socks_status : "", true,
+          "host-old-key-approve-" + host.id, async function () {
+            const approved = await openHostKeyPanel(host.id);
+
+            if (approved) {
+              await drawHosts();
+            }
+          });
 
         if (kept !== null) {
           row.under = underBoth(row.under, kept);
@@ -6466,6 +6488,7 @@ async function openHostLocalForwards(host) {
   let total = 0;
   let open = true;
   let timer = null;
+  let approvedAny = false;
 
   // What the last flip over the ticks could not change. It stays under the
   // presses through the reads that follow and goes with the next press or a
@@ -6885,6 +6908,8 @@ async function openHostLocalForwards(host) {
     }
 
     if (approved) {
+      approvedAny = true;
+
       return reread(true);
     }
   }
@@ -6945,6 +6970,13 @@ async function openHostLocalForwards(host) {
 
   open = false;
   settle(false);
+
+  // The row of the Host behind the panel still says a key is waiting and is
+  // not read again on its own, the way the list is after the service port
+  // panel saves.
+  if (approvedAny) {
+    return drawHosts();
+  }
 }
 
 // localForwardRow is the cells of one local forward in that panel. The last
@@ -7023,7 +7055,10 @@ function localForwardRow(item, known, edit, flip, remove, approve) {
     row.under = underBoth(row.under, hop);
   }
 
-  const kept = oldKeyNote(jumpHostOf(known, item.host_id), item.status, false);
+  const kept = oldKeyNote(jumpHostOf(known, item.host_id), item.status, false,
+    "local-forward-old-key-approve-" + item.number, function () {
+      return approve(item);
+    });
   if (kept !== null) {
     row.under = underBoth(row.under, kept);
   }
