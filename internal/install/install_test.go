@@ -229,6 +229,11 @@ func (f *fakeService) UnregisterSelf(installed Installed) error {
 // that takes those deletions back reads and writes the registry of the
 // machine the tests run on, which a test of the flow has no business with; the
 // tests that are about it put their own fake in place after this one.
+//
+// And it runs it without asking who owns the directories the executable goes
+// under. A root install refuses a directory anybody but root could write to,
+// and every directory a test can make is one the test's own user owns; what
+// that refusal is held to is in execdir_unix_test.go.
 func allowPrivilege(t *testing.T) {
 	t.Helper()
 
@@ -238,9 +243,13 @@ func allowPrivilege(t *testing.T) {
 	wasCancel := cancelRemovalAtReboot
 	cancelRemovalAtReboot = nil
 
+	wasDirCheck := checkExecutableDir
+	checkExecutableDir = nil
+
 	t.Cleanup(func() {
 		privileged = was
 		cancelRemovalAtReboot = wasCancel
+		checkExecutableDir = wasDirCheck
 	})
 }
 

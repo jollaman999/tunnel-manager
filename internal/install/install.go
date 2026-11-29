@@ -450,6 +450,29 @@ func definitionText(definition string) string {
 // everywhere else.
 var cancelRemovalAtReboot func(executable string, dataDir string) ([]string, error)
 
+// checkExecutableDir refuses an executable path whose directory, or a directory
+// above it, somebody other than root could rename a file in. It is set by the
+// platforms where the service runs the executable as root and a directory says
+// who may write to it by its owner and its mode, which are Linux and macOS
+// (execdir_unix.go), and is nil everywhere else.
+var checkExecutableDir func(executable string) error
+
+// CheckExecutableDir reports whether the executable of plan would be put where
+// only root can replace it, and answers nil when it has nothing to refuse.
+//
+// The service starts that file as root at every start, and the file is put in
+// place by a rename, so whoever can rename a file in its directory - or rename
+// the directory itself, or one above it - decides what root runs next. It is
+// asked before anything is touched, the same way CheckPrivilege is, so that a
+// refused install leaves the service running and the old executable in place.
+func CheckExecutableDir(plan Plan) error {
+	if checkExecutableDir == nil {
+		return nil
+	}
+
+	return checkExecutableDir(plan.ExecutablePath)
+}
+
 // Install puts executable in place and registers the service.
 //
 // executable is the file to install, which the caller has either downloaded
@@ -472,6 +495,11 @@ func Install(plan Plan, executable string, source string, out io.Writer) (Outcom
 // install is Install with the backend handed in, which is what the tests drive.
 func install(svc service, plan Plan, executable string, source string, out io.Writer) (Outcome, error) {
 	err := CheckPrivilege()
+	if err != nil {
+		return Outcome{}, err
+	}
+
+	err = CheckExecutableDir(plan)
 	if err != nil {
 		return Outcome{}, err
 	}

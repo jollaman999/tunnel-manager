@@ -1582,7 +1582,15 @@ func (a installation) runInstall(out io.Writer) error {
 		plan = plan.WithDatabase(a.database)
 	}
 
+	// Who may replace the executable is asked here as well, for the same reason:
+	// it is answered before the lock, the download and the stop, so that an
+	// update refused over it leaves the service running and says why on the
+	// Update screen.
 	err := install.CheckPrivilege()
+	if err == nil {
+		err = install.CheckExecutableDir(plan)
+	}
+
 	if err != nil {
 		if a.fromUpdate {
 			leaveInstallProblem(plan.DataDir, err, out)

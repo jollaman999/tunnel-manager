@@ -1059,6 +1059,28 @@ LaunchDaemon plist cannot carry at all; a space, a quote, a `%` and a `$` are
 fine there, since the plist carries each path as one escaped string. Such a
 path is refused before anything is copied or registered.
 
+**On Linux and macOS, only root may be able to write to the directory the
+executable goes in, or to any directory above it.** The service runs the
+executable as root, and whoever can write to one of those directories can put a
+file of their own in its place, which root then runs the next time the service
+starts. So every directory from `/` down to the one the executable goes in has to
+be owned by root and not be writable by other users. Its group may write to it
+only when that group is gid 0 (`root` on Linux, `wheel` on macOS), which holds
+nobody but root on a system as it comes; any other group, such as `staff`, is
+refused. A directory with the sticky bit, such as `/tmp`, may be writable
+by everybody, since there nobody but its owner and root can rename a file. A
+symbolic link on the way, such as `/var` on macOS, is followed, and the link has
+to be owned by root as well. A directory that does not exist yet is made by the
+install, as root. Anything else is refused, naming the directory, its owner and
+what can write to it, before anything is stopped, copied or registered, and an
+update started from the Update screen is refused the same way and says why
+there. This refuses the default `/usr/local/bin` on an Intel Mac where Homebrew
+owns it, and on a system where it is writable by a group other than gid 0, such
+as Debian's `root:staff` `2775`; a `root:root` `775` one, as on Ubuntu, is
+allowed. Name a directory only root can write to with `-bin`, or make the
+directory owned by root and not writable by other users, nor by its group unless
+that group is gid 0. Windows is not checked this way.
+
 **The binary that is installed is the latest release, and not necessarily the
 file that was run.** `-install` reads the newest release from GitHub and
 downloads the asset for this platform and architecture. First it checks
