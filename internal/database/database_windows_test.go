@@ -3,13 +3,17 @@
 package database
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"unsafe"
 
 	"go.uber.org/zap"
 	"golang.org/x/sys/windows"
+
+	"github.com/jollaman999/tunnel-manager/internal/crypto"
 )
 
 // widenDir puts on dir what a directory under C:\ hands down: Users may read,
@@ -181,4 +185,126 @@ func TestNewDatabaseKeepsItsFilesNarrowInADirectoryItDidNotMake(t *testing.T) {
 	if len(others) != 0 {
 		t.Errorf("the write-ahead log lets %v in after a write", others)
 	}
+}
+
+// giveToUsers makes Users the owner of path, and skips the test where this
+// system does not let it. It is the giveToOtherOwner of the crypto tests: the
+// change takes SeRestorePrivilege, which is enabled on a copy of the token that
+// only the current thread wears, and Wine keeps no owner, so it is read back.
+func giveToUsers(t *testing.T, path string) {
+	t.Helper()
+
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+	if err != nil {
+		t.Fatalf("failed to build the SID of Users: %v", err)
+	}
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	err = windows.ImpersonateSelf(windows.SecurityImpersonation)
+	if err != nil {
+		t.Fatalf("failed to copy the token of this process onto the thread: %v", err)
+	}
+
+	defer func() {
+		_ = windows.RevertToSelf()
+	}()
+
+	var token windows.Token
+
+	err = windows.OpenThreadToken(windows.CurrentThread(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY,
+		false, &token)
+	if err != nil {
+		t.Fatalf("failed to open the token of the thread: %v", err)
+	}
+
+	defer func() {
+		_ = token.Close()
+	}()
+
+	name, err := windows.UTF16PtrFromString("SeRestorePrivilege")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	privileges := windows.Tokenprivileges{PrivilegeCount: 1}
+	privileges.Privileges[0].Attributes = windows.SE_PRIVILEGE_ENABLED
+
+	err = windows.LookupPrivilegeValue(nil, name, &privileges.Privileges[0].Luid)
+	if err != nil {
+		t.Fatalf("failed to look up SeRestorePrivilege: %v", err)
+	}
+
+	_ = windows.AdjustTokenPrivileges(token, false, &privileges, 0, nil, nil)
+
+	err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION,
+		users, nil, nil, nil)
+	if err != nil {
+		t.Skipf("this system did not let %s be given to Users, which takes SeRestorePrivilege: run the tests "+
+			"as an administrator on Windows to cover it: %v", path, err)
+	}
+
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatalf("failed to read the owner of %s: %v", path, err)
+	}
+
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil {
+		t.Fatalf("failed to read the owner of %s: %v", path, err)
+	}
+
+	if !owner.Equals(users) {
+		t.Skipf("this system reported %s as given to Users and left it owned by %s, which is what Wine does: "+
+			"run the tests as an administrator on Windows to cover it", path, owner)
+	}
+}
+
+// TestNewDatabaseRefusesWhatAnotherAccountOwns covers a data directory, and a
+// database in a directory of the operator's, that another account made before
+// the install: neither is opened.
+func TestNewDatabaseRefusesWhatAnotherAccountOwns(t *testing.T) {
+	t.Run("directory", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "data")
+
+		err := os.Mkdir(dir, 0700)
+		if err != nil {
+			t.Fatalf("failed to create the directory: %v", err)
+		}
+
+		giveToUsers(t, dir)
+
+		path := filepath.Join(dir, "tunnel-manager.db")
+
+		_, _, err = NewDatabase(path, zap.NewNop(), "error")
+
+		var refused *crypto.UntrustedOwnerError
+		if !errors.As(err, &refused) || refused.Path != dir {
+			t.Fatalf("NewDatabase returned %v, want the refusal of %s", err, dir)
+		}
+
+		_, err = os.Lstat(path)
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("NewDatabase made %s in a directory it refused: %v", path, err)
+		}
+	})
+
+	t.Run("file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "tunnel-manager.db")
+
+		err := os.WriteFile(path, nil, 0600)
+		if err != nil {
+			t.Fatalf("failed to create the file: %v", err)
+		}
+
+		giveToUsers(t, path)
+
+		_, _, err = NewDatabase(path, zap.NewNop(), "error")
+
+		var refused *crypto.UntrustedOwnerError
+		if !errors.As(err, &refused) || refused.Path != path {
+			t.Fatalf("NewDatabase returned %v, want the refusal of %s", err, path)
+		}
+	})
 }

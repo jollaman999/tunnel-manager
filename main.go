@@ -313,6 +313,15 @@ func prepareLogFile(s *settings.Settings, installDir string) error {
 		return fmt.Errorf("failed to create log directory: %v", err)
 	}
 
+	// The owner of a log directory or file that was already there is asked
+	// about on Windows, as the database's is (crypto.CheckOwner). Its refusal
+	// is returned wrapped, so that initLogger tells it from a log file that
+	// merely cannot be written and stops the startup over it.
+	err = crypto.CheckOwner(logDir)
+	if err != nil {
+		return fmt.Errorf("refused the log directory: %w", err)
+	}
+
 	// A directory this startup made is set again after it is created, because
 	// MkdirAll writes the mode through the umask, which may have taken owner
 	// bits away as well. One that was already there is left as it is, since it
@@ -338,6 +347,11 @@ func prepareLogFile(s *settings.Settings, installDir string) error {
 	err = crypto.ReservePrivateFile(logFilePath)
 	if err != nil {
 		return fmt.Errorf("failed to create log file: %v", err)
+	}
+
+	err = crypto.CheckOwner(logFilePath)
+	if err != nil {
+		return fmt.Errorf("refused the log file: %w", err)
 	}
 
 	file, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, logFileMode)
@@ -505,6 +519,16 @@ func initLogger(s *settings.Settings, installDir string) (zapcore.Core, zap.Atom
 	// An unusable log file is not fatal. The logger falls back to the console
 	// only, but the reason has to be visible since nothing is written to the file.
 	fileErr := prepareLogFile(s, installDir)
+
+	// A log directory or file owned by an account that is not trusted is the
+	// exception, and stops the startup like a key or a database of that
+	// account would. It is said on the console, which is all there is to say
+	// it on when the log file is the one refused.
+	var untrusted *crypto.UntrustedOwnerError
+	if errors.As(fileErr, &untrusted) {
+		return nil, zap.NewAtomicLevel(), nil, nil, fileErr
+	}
+
 	if fileErr != nil {
 		log.Printf("Logging to file is disabled: %v (path: %s)", fileErr,
 			resolveInstallPath(installDir, s.LoggingFilePath))
@@ -1572,9 +1596,15 @@ func (a installation) runInstall(out io.Writer) error {
 	// it is answered before the lock, the download and the stop, so that an
 	// update refused over it leaves the service running and says why on the
 	// Update screen. It is asked of plan, which is where the executable is put.
+	// Who owns the files of the installation is asked at the same point, since
+	// the service this install starts would refuse to start over them.
 	err := checkPrivilege()
 	if err == nil {
 		err = install.CheckExecutableDir(plan)
+	}
+
+	if err == nil {
+		err = checkInstallOwners(plan)
 	}
 
 	if err != nil {
@@ -1586,6 +1616,35 @@ func (a installation) runInstall(out io.Writer) error {
 	}
 
 	return installRelease(plan, installSteps{fetch: install.Fetch, put: install.Install}, a.fromUpdate, out)
+}
+
+// checkInstallOwners refuses an install over files of the installation that an
+// account the startup does not trust owns (crypto.CheckOwner), which on Windows
+// is a data directory, a key or a database somebody made before the install.
+//
+// What is asked about is what an install can name without opening the
+// database: the data directory, the database with the files SQLite keeps beside
+// it, and the key and the log at their default places with the directories
+// they are in. A key or a log the stored settings put somewhere else in the
+// data directory is asked about by the service when it starts.
+func checkInstallOwners(plan install.Plan) error {
+	installDir := filepath.Dir(plan.DatabaseFile)
+	defaults := settings.Defaults()
+	keyFile := resolveInstallPath(installDir, defaults.SecurityKeyFile)
+	logFile := resolveInstallPath(installDir, defaults.LoggingFilePath)
+
+	paths := []string{plan.DataDir}
+	paths = append(paths, database.Files(plan.DatabaseFile)...)
+	paths = append(paths, filepath.Dir(keyFile), keyFile, filepath.Dir(logFile), logFile)
+
+	for _, path := range paths {
+		err := crypto.CheckOwner(path)
+		if err != nil {
+			return fmt.Errorf("nothing was stopped or replaced: %w", err)
+		}
+	}
+
+	return nil
 }
 
 // checkPrivilege is install.CheckPrivilege, held in a variable so that a test
@@ -2201,11 +2260,25 @@ func serve() bool {
 
 	checkUlimit(logger)
 
-	narrowInstallFiles(logger, installDir, databaseFile, set)
-
 	// Without the key no stored password can be read, so a key that cannot be
 	// loaded stops the startup instead of leaving every tunnel unable to connect.
 	keyFile := resolveInstallPath(installDir, set.SecurityKeyFile)
+
+	// The key directory and the key file are held to the owners the database
+	// was held to (crypto.CheckOwner), and before narrowInstallFiles rewrites
+	// the DACL of what is in them: a key another account put there is one that
+	// account knows, and narrowing it would only hide that it was planted.
+	for _, path := range []string{filepath.Dir(keyFile), keyFile} {
+		err = crypto.CheckOwner(path)
+		if err != nil {
+			logger.Fatal("failed to load the encryption key",
+				logid.EncryptionKeyLoadFailed.Field(),
+				zap.String("key_file", keyFile),
+				zap.Error(err))
+		}
+	}
+
+	narrowInstallFiles(logger, installDir, databaseFile, set)
 
 	key, err := crypto.LoadOrCreateKeyWithLogger(keyFile, logger)
 	if err != nil {

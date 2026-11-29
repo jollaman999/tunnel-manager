@@ -41,6 +41,14 @@ func ReservePrivateFile(path string) error {
 	return nil
 }
 
+// CheckOwner does nothing on Unix. What it guards against on Windows is an
+// owner who gives itself back the access a narrowed DACL took away; here a key
+// file the group or others may read is refused by its mode where it is loaded,
+// and the files beside the database are narrowed by their modes.
+func CheckOwner(path string) error {
+	return nil
+}
+
 // checkKeyFilePermission refuses a key file that the group or others may read.
 func checkKeyFilePermission(path string, info os.FileInfo, logger *zap.Logger) error {
 	perm := info.Mode().Perm()

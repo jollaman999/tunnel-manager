@@ -1085,6 +1085,38 @@ allowed. Name a directory only root can write to with `-bin`, or make the
 directory owned by root and not writable by other users, nor by its group unless
 that group is gid 0. Windows is not checked this way.
 
+**On Windows, the files of the installation that are already there have to be
+owned by an account the service trusts.** Those are SYSTEM, Administrators,
+TrustedInstaller and the account the process runs as. What is looked at is the
+data directory, the database file and the `-wal` and `-shm` files SQLite keeps
+beside it, the key directory and the key file, and the log directory and the
+log file. Every user may make a directory
+in `C:\ProgramData` by default, so an ordinary user could make
+`C:\ProgramData\tunnel-manager` before the install, with a key and a database of
+their own in it. The owner of a file can always change who may read it, so the
+narrow ACL this program puts on the file keeps nobody out who owns it, and a key
+or a database somebody else wrote is one whose contents that account knows or
+chose. Such a path is refused rather than taken over: `-install` refuses before
+anything is stopped, copied or registered, and the service refuses to start
+before it reads the key or opens the database. The message names the path, its
+owner and the account the process runs as. When it is the log file that is
+refused, the message goes to the console only. `-install` looks at the key and
+the log at their default places; a key or a log the stored settings put
+elsewhere is looked at when the service starts. Only these paths are looked at,
+not the directories above them such as `C:\ProgramData`. A path that does not
+exist yet is made by the program and is its own. If nobody you trust made what
+is there, remove it and install again. If it is this installation's own, for
+example one made when the program was started by hand from an ordinary account,
+make Administrators its owner from a PowerShell started with **Run as
+administrator**:
+
+```powershell
+icacls "C:\ProgramData\tunnel-manager" /setowner Administrators /T
+```
+
+On a Windows in another language the group has a translated name, and
+`*S-1-5-32-544` names it in any language: `/setowner *S-1-5-32-544`.
+
 **The binary that is installed is the latest release, and not necessarily the
 file that was run.** `-install` reads the newest release from GitHub and
 downloads the asset for this platform and architecture. First it checks
@@ -3973,7 +4005,9 @@ If the key file can be read by the group or by others, the startup refuses to go
 on. Narrow it with `chmod 600` and start again. On Windows the ACL of the key
 file is set, when it is created and when it is loaded, so that only its owner,
 SYSTEM and Administrators can read it, and the same goes for the database file,
-the log files and the directories this program makes for them.
+the log files and the directories this program makes for them. A key file or a
+key directory that is owned by another account is refused, since its owner can
+read it whatever its ACL says (see [Installing as a service](#installing-as-a-service)).
 
 If the key opens none of the stored passwords and at least one of them is marked
 as having been encrypted, the startup stops rather than serving an API that looks
@@ -4019,7 +4053,10 @@ There is no second directory to arrange. The key and the logs default to `keys/`
 and `logs/` under the directory the database file is in, so an account that may
 write that directory has everything it needs. A log file that cannot be created
 does not stop the startup: file logging is turned off, the console keeps
-everything, and the reason is in the `logging to file is disabled` warning.
+everything, and the reason is in the `logging to file is disabled` warning. The
+one exception is on Windows, a log directory or log file that is already there
+and owned by an account the service does not trust, which stops it (see
+[Installing as a service](#installing-as-a-service)).
 
 For systemd, the unit `-install` writes has `User=root`. Change the account and
 leave `StateDirectory=` alone:

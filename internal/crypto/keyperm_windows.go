@@ -118,7 +118,15 @@ func CreatePrivateFile(path string) (*os.File, error) {
 // startup that worked the day before. It is narrowed and the line says so. A
 // narrowing that fails leaves the startup going as well, with the line saying
 // that the file is still readable.
+//
+// Its owner is the one thing that is refused, before anything is narrowed or
+// read: see CheckOwner.
 func checkKeyFilePermission(path string, info os.FileInfo, logger *zap.Logger) error {
+	err := CheckOwner(path)
+	if err != nil {
+		return err
+	}
+
 	readers, err := NarrowPrivateFile(path)
 	if err != nil {
 		logger.Warn("failed to narrow the key file to its owner, SYSTEM and Administrators, "+
@@ -275,6 +283,130 @@ func ReservePrivateFile(path string) error {
 	}
 
 	return f.Close()
+}
+
+// CheckOwner refuses a file or directory that is there and is owned by an
+// account ownerTrusted does not trust, with an *UntrustedOwnerError. A path
+// that is not there passes, since what this process makes is owned by it.
+//
+// The owner of a file may always rewrite its DACL, so the DACL this package
+// puts on a data directory, a key or a database keeps out nobody who owns it.
+// C:\ProgramData lets every user make a directory in it by default, so the data
+// directory of the service may be one an ordinary user made before the install,
+// with a key and a database of that user's in it. Neither MkdirAllPrivate nor
+// ReservePrivateFile looks at a path that is already there, so the places that
+// use one call this on it as well.
+//
+// Only path itself is looked at, not the directories above it: those are the
+// system's, C:\ProgramData among them, and whoever can change them could change
+// far more than this installation. Where path is a symbolic link or a junction
+// both the link and what it leads to are looked at, because whoever owns the
+// link can point it somewhere else afterwards. A path whose owner cannot be
+// read is refused, since nothing then tells it apart from one of somebody
+// else's.
+func CheckOwner(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to check the owner of %s: %w", path, err)
+	}
+
+	dir := info.IsDir()
+
+	target, err := os.Stat(path)
+	if err == nil {
+		dir = target.IsDir()
+	}
+
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return fmt.Errorf("failed to read the user this process runs as: %w", err)
+	}
+
+	owners, err := pathOwners(path)
+	if err != nil {
+		return err
+	}
+
+	processUser := user.User.Sid.String()
+
+	for _, owner := range owners {
+		if !ownerTrusted(owner.String(), processUser) {
+			return &UntrustedOwnerError{
+				Path:        path,
+				Owner:       accountName(owner),
+				ProcessUser: accountName(user.User.Sid),
+				Dir:         dir,
+			}
+		}
+	}
+
+	return nil
+}
+
+// pathOwners reads the owner of what is at path, a link not followed, and of
+// what it leads to when it is a link.
+func pathOwners(path string) ([]*windows.SID, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+
+	// FILE_FLAG_BACKUP_SEMANTICS is what lets CreateFile open a directory, and
+	// FILE_FLAG_OPEN_REPARSE_POINT opens a link rather than what it leads to.
+	handle, err := windows.CreateFile(name, windows.READ_CONTROL,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open %s to read its owner, so who owns it cannot be told "+
+			"and it is not used: %w", path, err)
+	}
+
+	defer func() {
+		_ = windows.CloseHandle(handle)
+	}()
+
+	sd, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the owner of %s, so it is not used: %w", path, err)
+	}
+
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil {
+		return nil, fmt.Errorf("failed to read the owner of %s, so it is not used: %v", path, err)
+	}
+
+	owners := []*windows.SID{owner}
+
+	var fileInfo windows.ByHandleFileInformation
+
+	err = windows.GetFileInformationByHandle(handle, &fileInfo)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read whether %s is a link: %w", path, err)
+	}
+
+	if fileInfo.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+		return owners, nil
+	}
+
+	// A link that leads nowhere has no second owner to read. What this
+	// program would make through it is its own.
+	sd, err = windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return owners, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the owner of what %s leads to, so it is not used: %w", path, err)
+	}
+
+	owner, _, err = sd.Owner()
+	if err != nil || owner == nil {
+		return nil, fmt.Errorf("failed to read the owner of what %s leads to, so it is not used: %v", path, err)
+	}
+
+	return append(owners, owner), nil
 }
 
 // keyFileOtherReaders names the accounts other than the ones

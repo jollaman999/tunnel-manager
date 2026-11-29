@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"unsafe"
@@ -421,4 +422,209 @@ func TestReservePrivateFileCreatesANarrowFileAndLeavesOneThatIsThere(t *testing.
 	if err != nil || string(got) != "a line\n" {
 		t.Errorf("the file reads %q, %v after the second reserve, want what was written", got, err)
 	}
+}
+
+// otherOwner is the SID the tests hand a file to: Users, a group every system
+// has and one ownerTrusted does not trust.
+const otherOwner = "S-1-5-32-545"
+
+// ownerOf reads the SID of the owner of path.
+func ownerOf(t *testing.T, path string) string {
+	t.Helper()
+
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatalf("failed to read the owner of %s: %v", path, err)
+	}
+
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil {
+		t.Fatalf("failed to read the owner of %s: %v", path, err)
+	}
+
+	return owner.String()
+}
+
+// giveToOtherOwner makes otherOwner the owner of path, and skips the test
+// where this system does not let it.
+//
+// Making another account the owner takes SeRestorePrivilege, which an
+// administrator holds and does not have enabled. It is enabled on a copy of the
+// token of this process that only the current thread wears for the call, so
+// that no other test runs with it. Wine reports the change as made and keeps no
+// owner, so the owner is read back rather than taken from the call.
+func giveToOtherOwner(t *testing.T, path string) {
+	t.Helper()
+
+	sid, err := windows.StringToSid(otherOwner)
+	if err != nil {
+		t.Fatalf("failed to parse %s: %v", otherOwner, err)
+	}
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	err = windows.ImpersonateSelf(windows.SecurityImpersonation)
+	if err != nil {
+		t.Fatalf("failed to copy the token of this process onto the thread: %v", err)
+	}
+
+	defer func() {
+		_ = windows.RevertToSelf()
+	}()
+
+	var token windows.Token
+
+	err = windows.OpenThreadToken(windows.CurrentThread(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY,
+		false, &token)
+	if err != nil {
+		t.Fatalf("failed to open the token of the thread: %v", err)
+	}
+
+	defer func() {
+		_ = token.Close()
+	}()
+
+	name, err := windows.UTF16PtrFromString("SeRestorePrivilege")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	privileges := windows.Tokenprivileges{PrivilegeCount: 1}
+	privileges.Privileges[0].Attributes = windows.SE_PRIVILEGE_ENABLED
+
+	err = windows.LookupPrivilegeValue(nil, name, &privileges.Privileges[0].Luid)
+	if err != nil {
+		t.Fatalf("failed to look up SeRestorePrivilege: %v", err)
+	}
+
+	// A privilege the token does not hold is not an error here; the change
+	// of the owner below is what fails then.
+	_ = windows.AdjustTokenPrivileges(token, false, &privileges, 0, nil, nil)
+
+	err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION,
+		sid, nil, nil, nil)
+	if err != nil {
+		t.Skipf("this system did not let %s be given to %s, which takes SeRestorePrivilege: run the tests "+
+			"as an administrator on Windows to cover it: %v", path, otherOwner, err)
+	}
+
+	if got := ownerOf(t, path); got != otherOwner {
+		t.Skipf("this system reported %s as given to %s and left it owned by %s, which is what Wine does: "+
+			"run the tests as an administrator on Windows to cover it", path, otherOwner, got)
+	}
+}
+
+// TestCheckOwnerPassesWhatThisProcessMadeAndWhatIsNotThere covers the start on
+// a system nobody prepared: what this process made is owned by it, and a path
+// that is not there yet is for it to make.
+func TestCheckOwnerPassesWhatThisProcessMadeAndWhatIsNotThere(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+
+	err := MkdirAllPrivate(dir, keyDirMode)
+	if err != nil {
+		t.Fatalf("MkdirAllPrivate returned an error: %v", err)
+	}
+
+	file := filepath.Join(dir, "tunnel-manager.db")
+
+	err = ReservePrivateFile(file)
+	if err != nil {
+		t.Fatalf("ReservePrivateFile returned an error: %v", err)
+	}
+
+	for _, path := range []string{dir, file, filepath.Join(dir, "not-there"), filepath.Join(dir, "no", "such")} {
+		err = CheckOwner(path)
+		if err != nil {
+			t.Errorf("CheckOwner refused %s: %v", path, err)
+		}
+	}
+}
+
+// TestCheckOwnerRefusesWhatAnotherAccountOwns covers a data directory and a
+// file somebody made before the install: each is refused with the path, its
+// owner and whether it is a directory.
+func TestCheckOwnerRefusesWhatAnotherAccountOwns(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+
+	err := os.Mkdir(dir, 0700)
+	if err != nil {
+		t.Fatalf("failed to create the directory: %v", err)
+	}
+
+	file := filepath.Join(t.TempDir(), "tunnel-manager.db")
+
+	err = os.WriteFile(file, []byte("x"), 0600)
+	if err != nil {
+		t.Fatalf("failed to create the file: %v", err)
+	}
+
+	giveToOtherOwner(t, dir)
+	giveToOtherOwner(t, file)
+
+	for _, c := range []struct {
+		path string
+		dir  bool
+	}{{dir, true}, {file, false}} {
+		err = CheckOwner(c.path)
+
+		var refused *UntrustedOwnerError
+		if !errors.As(err, &refused) {
+			t.Errorf("CheckOwner(%s) returned %v, want the refusal of an owner it does not trust", c.path, err)
+
+			continue
+		}
+
+		if refused.Path != c.path || refused.Dir != c.dir {
+			t.Errorf("CheckOwner(%s) refused path %s, directory %v, want %s, %v",
+				c.path, refused.Path, refused.Dir, c.path, c.dir)
+		}
+
+		if refused.Owner != accountName(mustSID(t, otherOwner)) {
+			t.Errorf("CheckOwner(%s) named the owner %s, want %s", c.path, refused.Owner,
+				accountName(mustSID(t, otherOwner)))
+		}
+	}
+}
+
+// TestLoadOrCreateKeyRefusesAKeyAnotherAccountOwns covers a key planted before
+// the install: it is refused before it is read or narrowed, since its owner
+// could widen it again and knows what it holds.
+func TestLoadOrCreateKeyRefusesAKeyAnotherAccountOwns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tunnel-manager.key")
+
+	_, err := LoadOrCreateKey(path)
+	if err != nil {
+		t.Fatalf("LoadOrCreateKey returned an error: %v", err)
+	}
+
+	widenPath(t, path)
+	giveToOtherOwner(t, path)
+
+	_, err = LoadOrCreateKey(path)
+
+	var refused *UntrustedOwnerError
+	if !errors.As(err, &refused) {
+		t.Fatalf("LoadOrCreateKey returned %v, want the refusal of an owner it does not trust", err)
+	}
+
+	readers, err := keyFileOtherReaders(path)
+	if err != nil {
+		t.Fatalf("failed to read who may read the key file: %v", err)
+	}
+
+	if len(readers) == 0 {
+		t.Error("LoadOrCreateKey narrowed a key file it refused")
+	}
+}
+
+func mustSID(t *testing.T, s string) *windows.SID {
+	t.Helper()
+
+	sid, err := windows.StringToSid(s)
+	if err != nil {
+		t.Fatalf("failed to parse %s: %v", s, err)
+	}
+
+	return sid
 }

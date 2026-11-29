@@ -946,6 +946,15 @@ func NewDatabase(path string, logger *zap.Logger, logLevel string) (*gorm.DB, *L
 		return nil, nil, fmt.Errorf("failed to create the database directory %q: %w", filepath.Dir(absPath), err)
 	}
 
+	// A directory that was already there is used only if a trusted account owns
+	// it, on Windows: its owner could open up whatever is made in it (see
+	// crypto.CheckOwner). It is asked once the directory is there rather than
+	// before, so that one made by somebody else in between is asked about too.
+	err = crypto.CheckOwner(filepath.Dir(absPath))
+	if err != nil {
+		return nil, nil, err
+	}
+
 	// The directory may be one the operator made, and on Windows a file SQLite
 	// creates in it takes its DACL, which under C:\ lets every user read it.
 	// So the files SQLite would create are made here first, empty and with the
@@ -962,6 +971,14 @@ func NewDatabase(path string, logger *zap.Logger, logLevel string) (*gorm.DB, *L
 			err = crypto.ReservePrivateFile(path)
 			if err != nil {
 				return nil, nil, fmt.Errorf("failed to create %q: %w", path, err)
+			}
+
+			// A file that was already there is held to the same owners
+			// before SQLite reads it: one another account put there may
+			// carry a login that account set up.
+			err = crypto.CheckOwner(path)
+			if err != nil {
+				return nil, nil, err
 			}
 		}
 	}
