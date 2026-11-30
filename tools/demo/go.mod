@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/chromedp/chromedp v0.24.0
+require github.com/chromedp/chromedp v0.24.1
 
 require (
 	github.com/chromedp/cdproto v0.160.12 // indirect
