@@ -219,9 +219,20 @@ func (s *directSSHServer) serve(conn net.Conn, config *ssh.ServerConfig) {
 func startEchoService(t *testing.T, prefix string) (string, int) {
 	t.Helper()
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln := startEchoServiceAt(t, "127.0.0.1:0", prefix)
+
+	return "127.0.0.1", ln.Addr().(*net.TCPAddr).Port
+}
+
+// startEchoServiceAt is startEchoService on address, for a test that has to
+// open the target on a port it chose and close it again while the forward
+// runs. Closing the listener it returns takes the service away.
+func startEchoServiceAt(t *testing.T, address, prefix string) net.Listener {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", address)
 	if err != nil {
-		t.Fatalf("failed to listen: %v", err)
+		t.Fatalf("failed to listen on %s: %v", address, err)
 	}
 	t.Cleanup(func() {
 		_ = ln.Close()
@@ -250,7 +261,7 @@ func startEchoService(t *testing.T, prefix string) (string, int) {
 		}
 	}()
 
-	return "127.0.0.1", ln.Addr().(*net.TCPAddr).Port
+	return ln
 }
 
 // freeDualStackPort returns a port nothing listens on at the moment, taken from
@@ -318,6 +329,15 @@ type localForwardFixture struct {
 func newLocalForwardFixture(t *testing.T, scope string, localPort int, targetIP string, targetPort int) *localForwardFixture {
 	t.Helper()
 
+	return newLocalForwardFixtureWith(t, zap.NewNop(), 1, scope, localPort, targetIP, targetPort)
+}
+
+// newLocalForwardFixtureWith is newLocalForwardFixture with the logger the
+// manager writes to and its monitoring interval in seconds.
+func newLocalForwardFixtureWith(t *testing.T, logger *zap.Logger, intervalSec int,
+	scope string, localPort int, targetIP string, targetPort int) *localForwardFixture {
+	t.Helper()
+
 	server := startDirectSSHServer(t)
 
 	serverHost, serverPort, err := net.SplitHostPort(server.addr)
@@ -339,7 +359,7 @@ func newLocalForwardFixture(t *testing.T, scope string, localPort int, targetIP 
 		Enabled: true,
 	}}
 
-	m, err := NewManager(newLocalForwardStubDB(t, &f.mu, &f.hosts, &f.forwards), zap.NewNop(), newTestCipher(t), 1)
+	m, err := NewManager(newLocalForwardStubDB(t, &f.mu, &f.hosts, &f.forwards), logger, newTestCipher(t), intervalSec)
 	if err != nil {
 		t.Fatalf("failed to create manager: %v", err)
 	}
@@ -564,8 +584,8 @@ func TestALocalForwardCarriesAConnectionThroughTheHost(t *testing.T) {
 }
 
 // TestALocalForwardMeasuresWhetherTheTargetAnswers pins the probe: once the
-// forward is connected it asks the Host to dial the target once, and what came
-// back is on the state in the words a tunnel row carries.
+// forward is connected it asks the Host to dial the target, and what came back
+// is on the state in the words a tunnel row carries.
 //
 // A silence is a measurement here, where on a tunnel it is not. The probe asks
 // the Host for the very thing a client of the local port asks it for, over the
@@ -606,14 +626,20 @@ func TestALocalForwardMeasuresWhetherTheTargetAnswers(t *testing.T) {
 			}
 
 			// Nothing has connected to the local port in this test, so what
-			// the Host was asked to dial is the probe and nothing else. That
-			// is the measurement being what it says it is: the target as the
-			// Host sees it, not as this machine does.
+			// the Host was asked to dial is the probe and nothing else, once
+			// on connecting and again on every interval of the monitor since.
+			// That is the measurement being what it says it is: the target as
+			// the Host sees it, not as this machine does.
 			want := net.JoinHostPort(tc.targetIP, strconv.Itoa(tc.targetPort))
 			dialed := f.server.targets()
 
-			if len(dialed) != 1 || dialed[0] != want {
-				t.Fatalf("the Host was asked to dial %v, want the one target %q", dialed, want)
+			if len(dialed) == 0 {
+				t.Fatalf("the Host was never asked to dial %q", want)
+			}
+			for _, got := range dialed {
+				if got != want {
+					t.Fatalf("the Host was asked to dial %v, want only the target %q", dialed, want)
+				}
 			}
 		})
 	}

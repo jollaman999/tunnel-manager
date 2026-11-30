@@ -733,7 +733,7 @@ func (p *socksTunnel) Start() {
 	monitorWg.Add(1)
 	go func() {
 		defer monitorWg.Done()
-		watchSSHConnection(stopMonitor, p.interval, p.currentClient, p.logger, p.fields)
+		watchSSHConnection(stopMonitor, p.interval, p.currentClient, p.logger, p.fields, nil)
 	}()
 
 	defer func() {

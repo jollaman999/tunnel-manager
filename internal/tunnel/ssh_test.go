@@ -1578,7 +1578,7 @@ func TestWatchSSHConnectionDoesNotCatchUp(t *testing.T) {
 	exited := make(chan struct{})
 	go func() {
 		watchSSHConnection(stop, interval, func() *ssh.Client { return client },
-			zap.NewNop(), func(extra ...zap.Field) []zap.Field { return extra })
+			zap.NewNop(), func(extra ...zap.Field) []zap.Field { return extra }, nil)
 		close(exited)
 	}()
 
@@ -1780,7 +1780,7 @@ func TestWatchSSHConnectionOpensNoConnectionToTheServer(t *testing.T) {
 	exited := make(chan struct{})
 	go func() {
 		watchSSHConnection(stop, 200*time.Millisecond, func() *ssh.Client { return client },
-			zap.NewNop(), func(extra ...zap.Field) []zap.Field { return extra })
+			zap.NewNop(), func(extra ...zap.Field) []zap.Field { return extra }, nil)
 		close(exited)
 	}()
 
@@ -1853,7 +1853,7 @@ func TestWatchSSHConnectionClosesAConnectionThatStoppedAnswering(t *testing.T) {
 	exited := make(chan struct{})
 	go func() {
 		watchSSHConnection(stop, interval, func() *ssh.Client { return client },
-			zap.NewNop(), func(extra ...zap.Field) []zap.Field { return extra })
+			zap.NewNop(), func(extra ...zap.Field) []zap.Field { return extra }, nil)
 		close(exited)
 	}()
 	defer func() {

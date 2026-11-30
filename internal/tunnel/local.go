@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/logid"
@@ -60,10 +61,11 @@ type LocalForwardState struct {
 	JumpSeq    int    `json:"jump_seq"`
 	JumpHostID uint   `json:"jump_host_id"`
 	JumpReason string `json:"jump_reason"`
-	// ForwardReach is what the reachability probe measured of the target over
-	// the connection that stands, in the words a tunnel writes to
-	// models.Tunnel.ForwardReach. It is "unknown" from the moment a connection
-	// stands until the probe of that connection answers.
+	// ForwardReach is what the reachability probe, or the last client carried
+	// or turned away, found of the target over the connection that stands, in
+	// the words a tunnel writes to models.Tunnel.ForwardReach. It is "unknown"
+	// from the moment a connection stands until the probe of that connection
+	// answers, and it is measured again on every interval of the monitor.
 	ForwardReach string `json:"forward_reach"`
 	// OpenReach is which of the two addresses of the bind scope the listen
 	// pair of the connection that stands opened on this machine, in the words
@@ -121,6 +123,11 @@ type localTunnel struct {
 
 	client   *ssh.Client
 	clientMu sync.RWMutex
+
+	// probing is set while a probe the monitor started is still waiting on
+	// the target, so that a target that answers nothing is not dialled again
+	// on the next interval before the first dial has given up.
+	probing atomic.Bool
 
 	stateMu sync.Mutex
 	state   LocalForwardState
@@ -351,11 +358,13 @@ func (f *localTunnel) establish() error {
 		state.ForwardReach = forwardReachUnknown
 	})
 
-	// Measured here and not on every pass, for the reason the tunnels measure
-	// it once a connection stands: what decides it is the target and the way
-	// to it from the Host, neither of which changes under a connection that
-	// stands, while a probe per status read would be one connection to the
-	// target per forward per reader.
+	// Measured as soon as the connection stands, and again by the monitor on
+	// every interval and by every connection a client makes: a target is not
+	// bound to the connection, and one that was not up yet when the forward
+	// connected, as a container that starts after the service does at boot,
+	// or one that went away later, would otherwise keep a reading that is no
+	// longer true until the forward reconnected. It is not measured per status
+	// read, which would be one connection to the target per forward per reader.
 	go f.recordForwardReach(client)
 
 	// refused is the half of the pair that did not open, and is nil when both
@@ -506,10 +515,17 @@ func (f *localTunnel) forward(localConn net.Conn, client *ssh.Client, idleTimeou
 	remoteConn, err := client.DialContext(ctx, "tcp", f.target)
 	cancel()
 	if err != nil {
+		// The line below is the warning, so the reading is written without
+		// one of its own.
+		f.noteForwardReach(client, forwardUnreachable, false)
 		f.logger.Error("failed to reach the target of the local forward through the Host",
 			append([]zap.Field{logid.TunnelLocalForwardTargetDialFailed.Field()}, f.fields(zap.Error(err))...)...)
 		return
 	}
+	// A client was carried to the target, which is the very thing the probe
+	// asks, so the reading follows it at once rather than on the next
+	// interval.
+	f.noteForwardReach(client, forwardReachable, false)
 	defer func() {
 		_ = remoteConn.Close()
 	}()
@@ -550,10 +566,23 @@ func probeLocalForwardReach(client *ssh.Client, target string, timeout time.Dura
 // recordForwardReach measures the target and writes the reading to the state
 // of the forward.
 //
-// It runs beside the accept loop rather than in it, for the reason the tunnel
-// runs its own probe apart: the dial waits out its whole bound against a
-// target that answers nothing, and the loop it would hold is the one carrying
-// the traffic of the forward.
+// It runs beside the accept loop and the monitor rather than in them, for the
+// reason the tunnel runs its own probe apart: the dial waits out its whole
+// bound against a target that answers nothing, and the loops it would hold are
+// the one carrying the traffic of the forward and the one that watches the
+// connection.
+func (f *localTunnel) recordForwardReach(measured *ssh.Client) {
+	reach := probeLocalForwardReach(measured, f.target, forwardProbeTimeout)
+
+	f.noteForwardReach(measured, reach, true)
+}
+
+// noteForwardReach writes reach as the reading of the forward when measured is
+// still the connection that stands. warn logs the warning below when the
+// reading turns to unreachable, which the probe asks for and a client that ran
+// into the target does not, since it logs a line of its own. A reading that
+// stays unreachable is not logged again, so a target that is down for an hour
+// is one line and not one per interval.
 //
 // A reading taken on a connection that is no longer the current one is
 // dropped. The forward reconnected while the probe was waiting, a probe of its
@@ -567,10 +596,8 @@ func probeLocalForwardReach(client *ssh.Client, target string, timeout time.Dura
 // by the time this looks, or its write comes after this one. stateMu is taken
 // before clientMu here and nowhere the other way round: establish and Stop
 // take clientMu and let it go before they write the state.
-func (f *localTunnel) recordForwardReach(measured *ssh.Client) {
-	reach := probeLocalForwardReach(measured, f.target, forwardProbeTimeout)
-
-	recorded := false
+func (f *localTunnel) noteForwardReach(measured *ssh.Client, reach string, warn bool) {
+	turned := false
 
 	f.setState(func(state *LocalForwardState) {
 		f.clientMu.RLock()
@@ -581,11 +608,11 @@ func (f *localTunnel) recordForwardReach(measured *ssh.Client) {
 			return
 		}
 
+		turned = state.ForwardReach != reach
 		state.ForwardReach = reach
-		recorded = true
 	})
 
-	if !recorded || reach != forwardUnreachable {
+	if !warn || !turned || reach != forwardUnreachable {
 		return
 	}
 
@@ -600,11 +627,27 @@ func (f *localTunnel) recordForwardReach(measured *ssh.Client) {
 }
 
 // monitor checks the SSH connection every interval the way
-// SSHTunnel.monitorConnection does, and closes one that no longer answers.
-// Closing it is all it does: establish sees the connection end and takes the
-// forward down to be connected again.
+// SSHTunnel.monitorConnection does, and closes one that no longer answers:
+// establish sees the connection end and takes the forward down to be connected
+// again. A connection that answers has its target measured again, see
+// measureAgain.
 func (f *localTunnel) monitor(stop <-chan struct{}) {
-	watchSSHConnection(stop, f.interval, f.currentClient, f.logger, f.fields)
+	watchSSHConnection(stop, f.interval, f.currentClient, f.logger, f.fields, f.measureAgain)
+}
+
+// measureAgain starts a probe of the target over client unless the one it
+// started last is still waiting. A target that answers nothing holds a probe
+// for forwardProbeTimeout, which may be longer than the interval, and a second
+// dial into the same silence would tell nothing the first does not.
+func (f *localTunnel) measureAgain(client *ssh.Client) {
+	if !f.probing.CompareAndSwap(false, true) {
+		return
+	}
+
+	go func() {
+		defer f.probing.Store(false)
+		f.recordForwardReach(client)
+	}()
 }
 
 func (f *localTunnel) currentClient() *ssh.Client {
@@ -617,10 +660,12 @@ func (f *localTunnel) currentClient() *ssh.Client {
 // watchSSHConnection is the loop of monitor, shared with the SOCKS5 proxies,
 // which hold their connection the same way. current returns the connection
 // that stands, or a nil client while there is none, and fields are what every
-// line about the owner carries. It waits on a timer set again after each check
-// for the reason SSHTunnel.monitorConnection does.
+// line about the owner carries. answered, when it is not nil, is handed a
+// connection that answered its check. It waits on a timer set again after each
+// check for the reason SSHTunnel.monitorConnection does.
 func watchSSHConnection(stop <-chan struct{}, interval time.Duration,
-	current func() *ssh.Client, logger *zap.Logger, fields func(extra ...zap.Field) []zap.Field) {
+	current func() *ssh.Client, logger *zap.Logger, fields func(extra ...zap.Field) []zap.Field,
+	answered func(client *ssh.Client)) {
 	timer := time.NewTimer(interval)
 	defer timer.Stop()
 
@@ -631,7 +676,10 @@ func watchSSHConnection(stop <-chan struct{}, interval time.Duration,
 		case <-stop:
 			return
 		case <-timer.C:
-			checkSSHConnection(current(), timeout, logger, fields)
+			client := current()
+			if checkSSHConnection(client, timeout, logger, fields) && answered != nil {
+				answered(client)
+			}
 			timer.Reset(interval)
 		}
 	}
@@ -641,11 +689,11 @@ func watchSSHConnection(stop <-chan struct{}, interval time.Duration,
 // SSHTunnel.checkConnection for a connection that has nothing to report but
 // its end: a client that fails the check is closed, and a nil one is skipped.
 // The keepalive is the whole check, for the reason SSHTunnel.checkConnection
-// gives.
+// gives. It reports whether client answered, which a nil one did not.
 func checkSSHConnection(client *ssh.Client, timeout time.Duration,
-	logger *zap.Logger, fields func(extra ...zap.Field) []zap.Field) {
+	logger *zap.Logger, fields func(extra ...zap.Field) []zap.Field) bool {
 	if client == nil {
-		return
+		return false
 	}
 
 	err := sendKeepalive(client, timeout)
@@ -653,7 +701,10 @@ func checkSSHConnection(client *ssh.Client, timeout time.Duration,
 		logger.Warn("SSH keepalive check failed, attempting reconnection",
 			append([]zap.Field{logid.TunnelKeepaliveFailed.Field()}, fields(zap.Error(err))...)...)
 		_ = client.Close()
+		return false
 	}
+
+	return true
 }
 
 // waitBeforeRetry waits for wait and reports whether the forward should keep
