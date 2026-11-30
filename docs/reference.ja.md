@@ -2659,7 +2659,9 @@ curl -s -b cookies.txt -X POST "$BASE/api/host" \
 許可する接続元が読めなかったりすると `400` で拒否します。ほかの Host のプロキシ、ローカル
 フォワード、このサーバーが押さえているポートで有効にしたり移したりすると `409` で拒否します。
 どちらの場合も何も保存しません。Host を載せる応答には、保存されている 4 つの項目、常に語で書かれた
-`socks_bind_scope`、`socks_status` と `socks_last_error`、そしてプロキシがジャンプ経路のどこで
+`socks_bind_scope`、`socks_status` と `socks_last_error`、`last_error_code` と
+`last_error_args` のようにその文を名指しする `socks_last_error_code` と `socks_last_error_args`
+([トンネルの状態を読む](#トンネルの状態を読む)を参照)、そしてプロキシがジャンプ経路のどこで
 止まったかを示す `socks_jump_seq`、`socks_jump_host_id`、`socks_jump_reason` が載ります。
 [ジャンプ経路](#ジャンプ経路)を参照してください。`socks_open_reach` は、動いているプロキシが
 `socks_bind_scope` の 2 つのアドレスのどちらを開いたかです。
@@ -3018,7 +3020,7 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
       { "host_id": 1, "number": 1, "bind_scope": "loopback", "local_port": 15432,
         "target_address": "db.example.com", "target_port": 5432, "description": "database",
         "enabled": true, "allowed_sources": "",
-        "status": "connected", "last_error": "", "retry_count": 0,
+        "status": "connected", "last_error": "", "last_error_code": "", "retry_count": 0,
         "last_connected_at": "<接続した時刻>", "forward_reach": "reachable",
         "open_reach": "both",
         "jump_seq": 0, "jump_host_id": 0, "jump_reason": "",
@@ -3041,6 +3043,8 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
 [ローカルフォワードやプロキシがどちらを開いたか](#ローカルフォワードやプロキシがどちらを開いたか)を参照してください。
 `jump_seq`、`jump_host_id`、`jump_reason` は、フォワードが Host のジャンプ経路のどこで止まったかを
 示します。[ジャンプ経路](#ジャンプ経路)を参照してください。
+`last_error_code` と `last_error_args` は `last_error` がどの文かとそこに書かれた値で、画面が
+それを自分の言語で言えるようにします。[トンネルの状態を読む](#トンネルの状態を読む)を参照してください。
 
 **この一覧は以前はすべての行を返し、`data` がその配列でした。** 今はページングされ、`data` は
 上のオブジェクトなので、`data[0]` を読んでいたクライアントは `data.items[0]` を読みます。
@@ -3352,6 +3356,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "host_id": 1,
         "status": "connected",
         "last_error": "",
+        "last_error_code": "",
         "retry_count": 0,
         "last_connected_at": "2026-09-24T23:18:56.203964519+09:00",
         "server": "192.0.2.10:2222",
@@ -3371,6 +3376,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "host_id": 1,
         "status": "connected",
         "last_error": "",
+        "last_error_code": "",
         "retry_count": 0,
         "last_connected_at": "2026-09-24T23:18:56.120064834+09:00",
         "server": "192.0.2.10:2222",
@@ -3513,6 +3519,34 @@ Host のトンネルを単位にした `total_tunnels` と `connected_tunnels` �
 `jump_seq`、`jump_host_id`、`jump_reason` は、どちらの種類の行でも、接続が Host のジャンプ経路の
 どこでなぜ止まったかを示し、経路で止まらなかった行では `0`、`0`、`""` です。理由ごとの意味は
 [ジャンプ経路](#ジャンプ経路)にあります。
+
+**`last_error_code` と `last_error_args` は、画面が `last_error` を自分の言語で言えるようにした
+ものです。** `last_error_code` は `last_error` がどの文かを `tunnel.error.local_bind_v4_failed`
+のように名指しし、`last_error_args` にはその文に書かれた値が、文がそれを呼ぶ名前で入ります。その文の
+英語にこれらの値を入れると `last_error` と一字一句同じになるので、`last_error` を読むスクリプトは
+以前と同じものを読み、英語の画面も以前と同じ文を出します。値そのものが文であるもの、たとえば
+ジャンプ経路の 1 段で起きた失敗の内側の失敗である `error` や、バインド範囲の片方のアドレスが
+開かなかった理由である `v4_error`、`v6_error` には、その名前の後ろに `_code` を付けた所にその文の
+コードが付き、画面はそちらを先に言います。接続拒否、タイムアウト、名前解決の失敗、経路なし、ログイン
+拒否はネットワークか SSH ライブラリの失敗です。これらはコードがどれかを示し、英語の原文はまるごと
+`detail` に入ります。それ以外の失敗と、エラーではない行は、`last_error_code` が空で
+`last_error_args` は載りません。どちらの種類の行にも載り、Host の SOCKS5 プロキシにも
+`socks_last_error_code` と `socks_last_error_args` として載ります。通知には載らず、通知は英語の
+`last_error` だけを載せます。
+
+```json
+{
+  "status": "error",
+  "last_error": "the IPv4 address of the bind scope could not be opened on the Tunnel Manager server, and the IPv6 one is not opened alone over it since a program holding the IPv4 address would be reached by what connects to it (127.0.0.1:15432: listen tcp4 127.0.0.1:15432: bind: address already in use)",
+  "last_error_code": "tunnel.error.local_bind_v4_failed",
+  "last_error_args": {
+    "v4": "127.0.0.1:15432",
+    "v4_error": "listen tcp4 127.0.0.1:15432: bind: address already in use",
+    "v4_error_code": "tunnel.error.v4_address_in_use",
+    "v4_detail": "listen tcp4 127.0.0.1:15432: bind: address already in use"
+  }
+}
+```
 
 ### 転送ポートがどこに開くか
 

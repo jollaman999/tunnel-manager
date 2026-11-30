@@ -61,11 +61,18 @@ type hostView struct {
 	// what the running proxy reports, and empty while none runs, and so are
 	// SocksJumpSeq, SocksJumpHostID and SocksJumpReason, which say where on the
 	// jump route the proxy stopped and why, as models.Tunnel carries them.
-	SocksStatus     string `json:"socks_status"`
-	SocksLastError  string `json:"socks_last_error"`
-	SocksJumpSeq    int    `json:"socks_jump_seq"`
-	SocksJumpHostID uint   `json:"socks_jump_host_id"`
-	SocksJumpReason string `json:"socks_jump_reason"`
+	SocksStatus    string `json:"socks_status"`
+	SocksLastError string `json:"socks_last_error"`
+	// SocksLastErrorCode names the sentence SocksLastError is, the way
+	// last_error_code does on a local forward, and is empty while none runs.
+	SocksLastErrorCode string `json:"socks_last_error_code"`
+	// SocksLastErrorArgs holds the values that sentence is written with, the
+	// way last_error_args does on a local forward, and is left out where
+	// there are none.
+	SocksLastErrorArgs map[string]string `json:"socks_last_error_args,omitempty"`
+	SocksJumpSeq       int               `json:"socks_jump_seq"`
+	SocksJumpHostID    uint              `json:"socks_jump_host_id"`
+	SocksJumpReason    string            `json:"socks_jump_reason"`
 	// SocksOpenReach is which of the two addresses of the bind scope the
 	// running proxy opened on this machine: "both", "ipv4" or "ipv6", and
 	// empty before a connection has opened them, while none runs and once it
@@ -124,6 +131,7 @@ func hostViewOf(host models.Host, route []uint, socks map[uint]tunnel.SocksState
 	default:
 		view.SocksStatus = state.Status
 		view.SocksLastError = state.LastError
+		view.SocksLastErrorCode, view.SocksLastErrorArgs = lastErrorText(state.LastErrorCode, state.LastErrorArgs)
 		view.SocksJumpSeq = state.JumpSeq
 		view.SocksJumpHostID = state.JumpHostID
 		view.SocksJumpReason = state.JumpReason

@@ -2308,9 +2308,10 @@ curl -s -b cookies.txt -X POST "$BASE/api/host" \
 **SOCKS5 字段是构建 Host 代理的材料**，见 [Host 的 SOCKS5 代理](#host-的-socks5-代理)。开启代理却
 不给端口，或允许的来源地址读不懂，会被 `400` 拒绝。开启或换到另一台 Host 的代理、某个本地转发或
 本服务器占着的端口，会被 `409` 拒绝。两种情况都不保存任何内容。凡是带着 Host 的响应，都带着保存
-下来的这四个字段、总是写成单词的 `socks_bind_scope`、`socks_status` 和 `socks_last_error`，以及
-说明代理在跳板路线上哪里停下的 `socks_jump_seq`、`socks_jump_host_id` 和 `socks_jump_reason`，
-见[跳板路线](#跳板路线)。`socks_open_reach` 是正在运行的代理打开了 `socks_bind_scope` 两个地址中的
+下来的这四个字段、总是写成单词的 `socks_bind_scope`、`socks_status` 和 `socks_last_error`，像
+`last_error_code` 和 `last_error_args` 那样指明这句话的 `socks_last_error_code` 和
+`socks_last_error_args`（见[读懂隧道状态](#读懂隧道状态)），以及说明代理在跳板路线上哪里停下的
+`socks_jump_seq`、`socks_jump_host_id` 和 `socks_jump_reason`，见[跳板路线](#跳板路线)。`socks_open_reach` 是正在运行的代理打开了 `socks_bind_scope` 两个地址中的
 哪一个，见[本地转发或代理打开了哪一半](#本地转发或代理打开了哪一半)。
 
 ```bash
@@ -2639,7 +2640,7 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
       { "host_id": 1, "number": 1, "bind_scope": "loopback", "local_port": 15432,
         "target_address": "db.example.com", "target_port": 5432, "description": "database",
         "enabled": true, "allowed_sources": "",
-        "status": "connected", "last_error": "", "retry_count": 0,
+        "status": "connected", "last_error": "", "last_error_code": "", "retry_count": 0,
         "last_connected_at": "<连接建立的时间>", "forward_reach": "reachable",
         "open_reach": "both",
         "jump_seq": 0, "jump_host_id": 0, "jump_reason": "",
@@ -2659,6 +2660,8 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
 `bind_scope` 两个地址中的哪一个，见[本地转发或代理打开了哪一半](#本地转发或代理打开了哪一半)。
 `jump_seq`、`jump_host_id` 和 `jump_reason` 说明转发在 Host 的跳板路线上哪里停下，见
 [跳板路线](#跳板路线)。
+`last_error_code` 和 `last_error_args` 是 `last_error` 是哪一句话以及写进去的值，让界面能用
+自己的语言说出它，见[读懂隧道状态](#读懂隧道状态)。
 
 **这个列表以前返回全部行，`data` 就是它们的数组。** 现在分页了，`data` 是上面的对象，原来读
 `data[0]` 的客户端现在读 `data.items[0]`。
@@ -2938,6 +2941,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "host_id": 1,
         "status": "connected",
         "last_error": "",
+        "last_error_code": "",
         "retry_count": 0,
         "last_connected_at": "2026-09-24T23:18:56.203964519+09:00",
         "server": "192.0.2.10:2222",
@@ -2957,6 +2961,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "host_id": 1,
         "status": "connected",
         "last_error": "",
+        "last_error_code": "",
         "retry_count": 0,
         "last_connected_at": "2026-09-24T23:18:56.120064834+09:00",
         "server": "192.0.2.10:2222",
@@ -3083,6 +3088,31 @@ Tunnel Manager 服务器上打开了；只打开了 IPv6 那一个时，`local` 
 
 `jump_seq`、`jump_host_id` 和 `jump_reason` 在两种行上都说明连接在 Host 的跳板路线上哪里、为什么
 停下，没有在路线上停下的行是 `0`、`0` 和 `""`。每个原因的含义见[跳板路线](#跳板路线)。
+
+**`last_error_code` 和 `last_error_args` 让界面能用自己的语言说出 `last_error`。**
+`last_error_code` 指明 `last_error` 是哪一句话，例如 `tunnel.error.local_bind_v4_failed`，
+`last_error_args` 是这句话里写入的值，按句子称呼它们的名字给出。把这些值写进那句话的英文，得到的
+就是 `last_error`，一字不差，所以读 `last_error` 的脚本读到的和以前一样，英文界面显示的也和以前
+一样。本身就是一句话的值，比如跳板路线某一步失败里面的那个失败 `error`，或者绑定范围的一个地址为什么
+没打开的 `v4_error`、`v6_error`，会在名字后面加 `_code` 的位置附上那句话的代码，界面先说它。连接被拒、
+超时、名字解析失败、没有路由、登录被拒是网络或 SSH 库的失败：它们的代码说明是哪一种，英文原文整句
+放在 `detail` 里。其余的失败，以及所有不是错误的行，`last_error_code` 为空，也完全不带
+`last_error_args`。两种行都带着它们，Host 的 SOCKS5 代理也以 `socks_last_error_code` 和
+`socks_last_error_args` 带着。告警里没有它们，告警只带英文的 `last_error`。
+
+```json
+{
+  "status": "error",
+  "last_error": "the IPv4 address of the bind scope could not be opened on the Tunnel Manager server, and the IPv6 one is not opened alone over it since a program holding the IPv4 address would be reached by what connects to it (127.0.0.1:15432: listen tcp4 127.0.0.1:15432: bind: address already in use)",
+  "last_error_code": "tunnel.error.local_bind_v4_failed",
+  "last_error_args": {
+    "v4": "127.0.0.1:15432",
+    "v4_error": "listen tcp4 127.0.0.1:15432: bind: address already in use",
+    "v4_error_code": "tunnel.error.v4_address_in_use",
+    "v4_detail": "listen tcp4 127.0.0.1:15432: bind: address already in use"
+  }
+}
+```
 
 ### 转发端口开在哪里
 

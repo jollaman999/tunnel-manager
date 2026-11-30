@@ -2573,8 +2573,10 @@ curl -s -b cookies.txt -X POST "$BASE/api/host" \
 수 없으면 `400` 으로 거부합니다. 다른 Host 의 프록시, 로컬 포워딩, 이 서버가 쥔 포트로 켜거나
 옮기면 `409` 로 거부합니다. 어느 경우에도 아무것도 저장하지 않습니다. Host 를 싣는 응답에는
 저장된 네 항목과, 늘 낱말로 적힌 `socks_bind_scope`, `socks_status` 와 `socks_last_error`,
-그리고 프록시가 점프 경로 어디서 멈췄는지를 말하는 `socks_jump_seq`, `socks_jump_host_id`,
-`socks_jump_reason` 이 실립니다. [점프 경로](#점프-경로)를 보십시오. `socks_open_reach` 는
+`last_error_code`, `last_error_args` 처럼 그 문장을 이름 붙이는 `socks_last_error_code` 와
+`socks_last_error_args`([터널 상태 읽기](#터널-상태-읽기)를 보십시오), 그리고 프록시가 점프 경로
+어디서 멈췄는지를 말하는 `socks_jump_seq`, `socks_jump_host_id`, `socks_jump_reason` 이
+실립니다. [점프 경로](#점프-경로)를 보십시오. `socks_open_reach` 는
 돌고 있는 프록시가 `socks_bind_scope` 의 두 주소 중 무엇을 열었는지입니다.
 [로컬 포워딩이나 프록시가 어느 쪽을 열었는지](#로컬-포워딩이나-프록시가-어느-쪽을-열었는지)를 보십시오.
 
@@ -2926,7 +2928,7 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
       { "host_id": 1, "number": 1, "bind_scope": "loopback", "local_port": 15432,
         "target_address": "db.example.com", "target_port": 5432, "description": "database",
         "enabled": true, "allowed_sources": "",
-        "status": "connected", "last_error": "", "retry_count": 0,
+        "status": "connected", "last_error": "", "last_error_code": "", "retry_count": 0,
         "last_connected_at": "<연결된 시각>", "forward_reach": "reachable",
         "open_reach": "both",
         "jump_seq": 0, "jump_host_id": 0, "jump_reason": "",
@@ -2948,6 +2950,8 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
 [로컬 포워딩이나 프록시가 어느 쪽을 열었는지](#로컬-포워딩이나-프록시가-어느-쪽을-열었는지)를 보십시오.
 `jump_seq`, `jump_host_id`, `jump_reason` 은 로컬 포워딩이 Host 의 점프 경로 어디서
 멈췄는지를 말합니다. [점프 경로](#점프-경로)를 보십시오.
+`last_error_code` 와 `last_error_args` 는 `last_error` 가 어느 문장인지와 거기 들어간 값으로,
+화면이 그것을 자기 언어로 쓰게 합니다. [터널 상태 읽기](#터널-상태-읽기)를 보십시오.
 
 **이 목록은 전에는 행 전부를 주었고 `data` 가 그 배열이었습니다.** 이제 페이징하고 `data` 는 위의
 객체이므로, `data[0]` 을 읽던 클라이언트는 `data.items[0]` 을 읽습니다.
@@ -3252,6 +3256,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "host_id": 1,
         "status": "connected",
         "last_error": "",
+        "last_error_code": "",
         "retry_count": 0,
         "last_connected_at": "2026-09-24T23:18:56.203964519+09:00",
         "server": "192.0.2.10:2222",
@@ -3271,6 +3276,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "host_id": 1,
         "status": "connected",
         "last_error": "",
+        "last_error_code": "",
         "retry_count": 0,
         "last_connected_at": "2026-09-24T23:18:56.120064834+09:00",
         "server": "192.0.2.10:2222",
@@ -3408,6 +3414,33 @@ Manager 서버에서 열렸는지이고, IPv6 쪽만 열렸으면 `local` 도 �
 `jump_seq`, `jump_host_id`, `jump_reason` 은 두 종류 행 모두에서 연결이 Host 의 점프 경로
 어디서 왜 멈췄는지를 말하고, 경로에서 멈추지 않은 행은 `0`, `0`, `""` 입니다. 이유마다 뜻은
 [점프 경로](#점프-경로)에 있습니다.
+
+**`last_error_code` 와 `last_error_args` 는 화면이 `last_error` 를 자기 언어로 쓸 수 있게 한
+것입니다.** `last_error_code` 는 `last_error` 가 어느 문장인지를 `tunnel.error.local_bind_v4_failed`
+처럼 이름 붙이고, `last_error_args` 에는 그 문장에 들어간 값이 문장이 부르는 이름으로 실립니다. 그
+문장의 영어에 이 값을 넣으면 `last_error` 와 글자까지 같으므로, `last_error` 를 읽는 스크립트는
+전과 같은 것을 읽고 영어 화면도 전과 같은 문장을 보여줍니다. 값 자체가 문장인 것, 예를 들어 점프
+경로의 한 단계에서 난 실패 안쪽의 실패인 `error` 나 바인드 범위의 한 주소가 왜 열리지 않았는지인
+`v4_error`, `v6_error` 는 그 이름 뒤에 `_code` 를 붙인 자리에 그 문장의 코드가 같이 오고, 화면은
+그것을 먼저 씁니다. 연결 거부, 시간 초과, 이름 풀이 실패, 경로 없음, 로그인 거부는 네트워크나 SSH
+라이브러리의 실패입니다. 이것들은 코드가 어느 것인지를 말하고, 영어 원문은 통째로 `detail` 에
+실립니다. 그 밖의 실패와 오류가 아닌 행은 `last_error_code` 가 빈 값이고 `last_error_args` 는 아예
+실리지 않습니다. 두 종류 행 모두에 실리고, Host 의 SOCKS5 프록시에도 `socks_last_error_code` 와
+`socks_last_error_args` 로 실립니다. 알림에는 실리지 않으며, 알림은 영어 `last_error` 만 싣습니다.
+
+```json
+{
+  "status": "error",
+  "last_error": "the IPv4 address of the bind scope could not be opened on the Tunnel Manager server, and the IPv6 one is not opened alone over it since a program holding the IPv4 address would be reached by what connects to it (127.0.0.1:15432: listen tcp4 127.0.0.1:15432: bind: address already in use)",
+  "last_error_code": "tunnel.error.local_bind_v4_failed",
+  "last_error_args": {
+    "v4": "127.0.0.1:15432",
+    "v4_error": "listen tcp4 127.0.0.1:15432: bind: address already in use",
+    "v4_error_code": "tunnel.error.v4_address_in_use",
+    "v4_detail": "listen tcp4 127.0.0.1:15432: bind: address already in use"
+  }
+}
+```
 
 ### 포워딩된 포트가 어디에 열리는지
 

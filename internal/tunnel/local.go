@@ -46,10 +46,15 @@ func localForwardKeyOf(lf *models.LocalForward) LocalForwardKey {
 // is kept in memory rather than in a table: a local forward has no row of its
 // own to write it to, and what it says is only true of this process anyway.
 type LocalForwardState struct {
-	Status          string    `json:"status"`
-	LastError       string    `json:"last_error"`
-	RetryCount      int       `json:"retry_count"`
-	LastConnectedAt time.Time `json:"last_connected_at"`
+	Status    string `json:"status"`
+	LastError string `json:"last_error"`
+	// LastErrorCode and LastErrorArgs are the sentence LastError is and the
+	// values it is written with, as models.Tunnel carries them, so that a
+	// screen can say it in its own language.
+	LastErrorCode   string            `json:"last_error_code"`
+	LastErrorArgs   map[string]string `json:"last_error_args,omitempty"`
+	RetryCount      int               `json:"retry_count"`
+	LastConnectedAt time.Time         `json:"last_connected_at"`
 	// JumpSeq, JumpHostID and JumpReason are where on the jump route of the
 	// Host the connection stopped and why, as models.Tunnel carries them.
 	JumpSeq    int    `json:"jump_seq"`
@@ -265,6 +270,7 @@ func (f *localTunnel) establish() error {
 		f.setState(func(state *LocalForwardState) {
 			state.Status = connectFailureStatus(err)
 			state.LastError = err.Error()
+			state.LastErrorCode, state.LastErrorArgs = failureFields(err)
 			jumpFailureOf(err).setOnLocalForward(state)
 
 			// A forward that is tried again keeps what its last connection
@@ -310,6 +316,7 @@ func (f *localTunnel) establish() error {
 		f.setState(func(state *LocalForwardState) {
 			state.Status = localStatusError
 			state.LastError = err.Error()
+			state.LastErrorCode, state.LastErrorArgs = failureFields(err)
 			jumpFailure{}.setOnLocalForward(state)
 			state.OpenReach = ""
 		})
@@ -331,6 +338,8 @@ func (f *localTunnel) establish() error {
 		state.Status = localStatusConnected
 		state.RetryCount = 0
 		state.LastError = ""
+		state.LastErrorCode = ""
+		state.LastErrorArgs = nil
 		jumpFailure{}.setOnLocalForward(state)
 		state.LastConnectedAt = time.Now()
 		state.OpenReach = opened.reach
@@ -413,6 +422,7 @@ func (f *localTunnel) establish() error {
 		state.RetryCount++
 		if acceptErr != nil {
 			state.LastError = acceptErr.Error()
+			state.LastErrorCode, state.LastErrorArgs = acceptFailed(acceptErr)
 		}
 	})
 
@@ -691,6 +701,7 @@ func (f *localTunnel) Start() {
 		f.setState(func(state *LocalForwardState) {
 			state.Status = f.refusal.status
 			state.LastError = f.refusal.reason
+			state.LastErrorCode, state.LastErrorArgs = failureFields(f.refusal)
 			f.refusal.jump.setOnLocalForward(state)
 		})
 

@@ -2992,9 +2992,11 @@ without a port, or with allowed addresses that do not read, is refused with
 local forward or this server holds is refused with `409`. Nothing is stored in
 either case. Every answer that carries a Host carries the four fields as they
 are stored, `socks_bind_scope` as a word every time, `socks_status` and
-`socks_last_error`, and `socks_jump_seq`, `socks_jump_host_id` and
-`socks_jump_reason`, which say where on its jump route the proxy stopped, see
-[A jump route](#a-jump-route). `socks_open_reach` says which of the two
+`socks_last_error` with `socks_last_error_code` and `socks_last_error_args`,
+which name its sentence the way `last_error_code` and `last_error_args` do, see
+[Reading the tunnel status](#reading-the-tunnel-status), and `socks_jump_seq`,
+`socks_jump_host_id` and `socks_jump_reason`, which say where on its jump route
+the proxy stopped, see [A jump route](#a-jump-route). `socks_open_reach` says which of the two
 addresses of `socks_bind_scope` the running proxy opened, see
 [Which half of a local forward or proxy opened](#which-half-of-a-local-forward-or-proxy-opened).
 
@@ -3392,7 +3394,7 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
       { "host_id": 1, "number": 1, "bind_scope": "loopback", "local_port": 15432,
         "target_address": "db.example.com", "target_port": 5432, "description": "database",
         "enabled": true, "allowed_sources": "",
-        "status": "connected", "last_error": "", "retry_count": 0,
+        "status": "connected", "last_error": "", "last_error_code": "", "retry_count": 0,
         "last_connected_at": "<when the connection was made>", "forward_reach": "reachable",
         "open_reach": "both",
         "jump_seq": 0, "jump_host_id": 0, "jump_reason": "",
@@ -3416,6 +3418,9 @@ opened, see
 [Which half of a local forward or proxy opened](#which-half-of-a-local-forward-or-proxy-opened).
 `jump_seq`, `jump_host_id` and `jump_reason` say where on the jump route of the
 Host the forward stopped, see [A jump route](#a-jump-route).
+`last_error_code` and `last_error_args` name the sentence `last_error` is and
+the values it is written with, so that a screen can say it in its own language,
+see [Reading the tunnel status](#reading-the-tunnel-status).
 
 **This list used to answer every row, with `data` the array of them.** It is
 paged now and `data` is the object above, so a client reading `data[0]` reads
@@ -3769,6 +3774,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "host_id": 1,
         "status": "connected",
         "last_error": "",
+        "last_error_code": "",
         "retry_count": 0,
         "last_connected_at": "2026-09-24T23:18:56.203964519+09:00",
         "server": "192.0.2.10:2222",
@@ -3788,6 +3794,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "host_id": 1,
         "status": "connected",
         "last_error": "",
+        "last_error_code": "",
         "retry_count": 0,
         "last_connected_at": "2026-09-24T23:18:56.120064834+09:00",
         "server": "192.0.2.10:2222",
@@ -3946,6 +3953,40 @@ the several settings that make a server refuse look identical from here.
 Host a connection stopped and why, on either sort of row, and are `0`, `0` and
 `""` on a row that did not stop on its route. What each reason means is in
 [A jump route](#a-jump-route).
+
+**`last_error_code` and `last_error_args` are `last_error` in a form a screen
+can say in its own language.** `last_error_code` names the sentence
+`last_error` is, such as `tunnel.error.local_bind_v4_failed`, and
+`last_error_args` holds the values it is written with, under the names the
+sentence asks for them by. The English of that sentence written with those
+values is `last_error` word for word, so a script that reads `last_error` reads
+what it always read, and the screen in English says what it always said. A
+value that is a sentence of its own, such as the failure inside a failure at a
+step of the jump route in `error`, or why one address of a bind scope did not
+open in `v4_error` and `v6_error`, comes with the code of that sentence under
+its name with `_code` on the end, and the screen says that one first. A refused
+connection, a time-out, a name that does not resolve, an address with no route
+to it and a refused login are failures of the network or of the SSH library:
+their code says which of those it was and their English goes along whole in
+`detail`. Every other failure, and every row that is not in error, carries an
+empty `last_error_code` and no `last_error_args` at all. Both sorts of row carry
+them, and so does the SOCKS5 proxy of a Host, as `socks_last_error_code` and
+`socks_last_error_args`. They are not on the alerts, which carry `last_error` in
+English alone.
+
+```json
+{
+  "status": "error",
+  "last_error": "the IPv4 address of the bind scope could not be opened on the Tunnel Manager server, and the IPv6 one is not opened alone over it since a program holding the IPv4 address would be reached by what connects to it (127.0.0.1:15432: listen tcp4 127.0.0.1:15432: bind: address already in use)",
+  "last_error_code": "tunnel.error.local_bind_v4_failed",
+  "last_error_args": {
+    "v4": "127.0.0.1:15432",
+    "v4_error": "listen tcp4 127.0.0.1:15432: bind: address already in use",
+    "v4_error_code": "tunnel.error.v4_address_in_use",
+    "v4_detail": "listen tcp4 127.0.0.1:15432: bind: address already in use"
+  }
+}
+```
 
 ### Where the forwarded port is opened
 

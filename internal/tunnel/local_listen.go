@@ -2,7 +2,6 @@ package tunnel
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"syscall"
 )
@@ -24,15 +23,12 @@ func openEachAddress(pair localPair, listen func(network string, address *net.TC
 
 	switch {
 	case errV4 != nil && errV6 != nil:
-		return nil, fmt.Errorf("neither address of the bind scope could be opened on the Tunnel Manager server (%s: %v; %s: %v)",
-			pair.v4, errV4, pair.v6, errV6)
+		return nil, localBindRefused(pair.v4.String(), pair.v6.String(), errV4, errV6)
 	case errV6 != nil:
 		if !familyUnavailable(errV6) {
 			_ = listenerV4.Close()
 
-			return nil, fmt.Errorf("the IPv6 address of the bind scope could not be opened on the Tunnel Manager server, "+
-				"and the IPv4 one is not opened alone over it since a program holding the IPv6 address would be reached "+
-				"by what connects to it (%s: %v)", pair.v6, errV6)
+			return nil, localBindV6Refused(pair.v6.String(), errV6)
 		}
 
 		return &openForwards{v4: listenerV4, reach: openReachV4, refused: errV6}, nil
@@ -40,9 +36,7 @@ func openEachAddress(pair localPair, listen func(network string, address *net.TC
 		if !familyUnavailable(errV4) {
 			_ = listenerV6.Close()
 
-			return nil, fmt.Errorf("the IPv4 address of the bind scope could not be opened on the Tunnel Manager server, "+
-				"and the IPv6 one is not opened alone over it since a program holding the IPv4 address would be reached "+
-				"by what connects to it (%s: %v)", pair.v4, errV4)
+			return nil, localBindV4Refused(pair.v4.String(), errV4)
 		}
 
 		return &openForwards{v6: listenerV6, reach: openReachV6, refused: errV4}, nil

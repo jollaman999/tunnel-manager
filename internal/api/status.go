@@ -284,6 +284,7 @@ type statusPageRow struct {
 // tunnelStatusRow is one tunnel row as the status table carries it.
 func tunnelStatusRow(t models.Tunnel) statusPageRow {
 	spID := t.SPID
+	t.LastErrorCode, t.LastErrorArgs = lastErrorText(t.LastErrorCode, t.LastErrorArgs)
 
 	return statusPageRow{
 		ref: statusRef{HostID: t.HostID, Kind: statusKindServicePort, Ref: t.SPID},
@@ -323,6 +324,8 @@ func localForwardStatusRow(lf models.LocalForward, host *models.Host,
 				HostID:          lf.HostID,
 				Status:          view.Status,
 				LastError:       view.LastError,
+				LastErrorCode:   view.LastErrorCode,
+				LastErrorArgs:   view.LastErrorArgs,
 				RetryCount:      view.RetryCount,
 				LastConnectedAt: view.LastConnectedAt,
 				JumpSeq:         view.JumpSeq,

@@ -752,8 +752,7 @@ func (m *Manager) hostKeyCallback(host *models.Host) ssh.HostKeyCallback {
 			// carried on the refusal instead of being logged on its own, so
 			// that it reaches the tunnel row and the line the caller writes
 			// about the connection that was not made.
-			return fmt.Errorf("%w. The key that was presented could not be stored for approval "+
-				"(host_id=%d, host_ip=%s): %v", refusal, hostID, hostIP, err)
+			return hostKeyNotStored(refusal, hostID, hostIP, err)
 		}
 
 		return refusal
@@ -868,11 +867,35 @@ func hostServer(host *models.Host) string {
 // fail or that would connect to a Host nobody is to connect to.
 //
 // jump is the same refusal as the reason a connection stopped on its route,
-// naming the step and the Host where the refusal is about one of them.
+// naming the step and the Host where the refusal is about one of them, and
+// code and values are the sentence of reason and what it is written with, the
+// way failureOf names a failure.
 type routeRefusal struct {
 	status string
 	reason string
+	code   string
+	values map[string]string
 	jump   jumpFailure
+}
+
+// refuseRoute builds a refusal whose reason is format written with args.
+func refuseRoute(status string, jump jumpFailure, code string, values map[string]string,
+	format string, args ...any) *routeRefusal {
+	return &routeRefusal{status: status, reason: fmt.Sprintf(format, args...), code: code, values: values, jump: jump}
+}
+
+// hopValues are the values of a refusal that names one step of the route.
+func hopValues(seq int, id uint, host *models.Host) map[string]string {
+	values := map[string]string{
+		"seq":     strconv.Itoa(seq),
+		"host_id": strconv.FormatUint(uint64(id), 10),
+	}
+
+	if host != nil {
+		values["address"] = hostServer(host)
+	}
+
+	return values
 }
 
 func (r *routeRefusal) Error() string {
@@ -893,39 +916,42 @@ func (r *routeRefusal) Error() string {
 // that is right and waits for the Host to be enabled.
 func checkJumpRoute(host *models.Host, hops []jumpHop) *routeRefusal {
 	if len(hops) > MaxJumps {
-		return &routeRefusal{status: localStatusError, reason: fmt.Sprintf(
+		return refuseRoute(localStatusError, jumpFailure{reason: JumpReasonRoute}, FailureJumpRouteTooLong,
+			map[string]string{"count": strconv.Itoa(len(hops)), "max": strconv.Itoa(MaxJumps)},
 			"the jump route of this Host has %d jump hosts, and a route may have %d at most",
-			len(hops), MaxJumps), jump: jumpFailure{reason: JumpReasonRoute}}
+			len(hops), MaxJumps)
 	}
 
 	seen := make(map[uint]int, len(hops))
 	for i, hop := range hops {
+		at := jumpFailure{seq: i + 1, hostID: hop.id, reason: JumpReasonRoute}
+
 		if hop.host == nil {
-			return &routeRefusal{status: localStatusError, reason: fmt.Sprintf(
-				"jump %d names host #%d, which is not registered", i+1, hop.id),
-				jump: jumpFailure{seq: i + 1, hostID: hop.id, reason: JumpReasonRoute}}
+			return refuseRoute(localStatusError, at, FailureJumpNotRegistered, hopValues(i+1, hop.id, nil),
+				"jump %d names host #%d, which is not registered", i+1, hop.id)
 		}
 
 		if hop.id == host.ID {
-			return &routeRefusal{status: localStatusError, reason: fmt.Sprintf(
-				"jump %d (host #%d %s) is this Host itself", i+1, hop.id, hostServer(hop.host)),
-				jump: jumpFailure{seq: i + 1, hostID: hop.id, reason: JumpReasonRoute}}
+			return refuseRoute(localStatusError, at, FailureJumpIsSelf, hopValues(i+1, hop.id, hop.host),
+				"jump %d (host #%d %s) is this Host itself", i+1, hop.id, hostServer(hop.host))
 		}
 
 		if first, ok := seen[hop.id]; ok {
-			return &routeRefusal{status: localStatusError, reason: fmt.Sprintf(
-				"jump %d (host #%d %s) is jump %d as well", i+1, hop.id, hostServer(hop.host), first),
-				jump: jumpFailure{seq: i + 1, hostID: hop.id, reason: JumpReasonRoute}}
+			values := hopValues(i+1, hop.id, hop.host)
+			values["first"] = strconv.Itoa(first)
+
+			return refuseRoute(localStatusError, at, FailureJumpRepeated, values,
+				"jump %d (host #%d %s) is jump %d as well", i+1, hop.id, hostServer(hop.host), first)
 		}
 		seen[hop.id] = i + 1
 	}
 
 	for i, hop := range hops {
 		if !hop.host.Enabled {
-			return &routeRefusal{status: StatusJumpHostDisabled, reason: fmt.Sprintf(
+			return refuseRoute(StatusJumpHostDisabled, jumpFailure{seq: i + 1, hostID: hop.id, reason: JumpReasonDisabled},
+				FailureJumpDisabled, hopValues(i+1, hop.id, hop.host),
 				"jump %d (host #%d %s) is disabled, so the route to this Host is not dialled",
-				i+1, hop.id, hostServer(hop.host)),
-				jump: jumpFailure{seq: i + 1, hostID: hop.id, reason: JumpReasonDisabled}}
+				i+1, hop.id, hostServer(hop.host))
 		}
 	}
 

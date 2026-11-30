@@ -309,6 +309,24 @@ type Tunnel struct {
 	// It is a sentence for a person; ErrorKind and JumpReason are the values
 	// to branch on.
 	LastError string `json:"last_error"`
+	// LastErrorCode names the sentence LastError is, as one of the
+	// tunnel.error codes, such as "tunnel.error.host_key_mismatch". A screen
+	// says the failure in its own language from it and LastErrorArgs. It is
+	// empty on a row that is not in error and on a failure no sentence is
+	// kept for, which is shown as LastError, and it is emptied and kept with
+	// LastError.
+	//
+	// It carries no "not null", for the reason ServerBanner does not.
+	LastErrorCode string `json:"last_error_code"`
+	// LastErrorArgs holds the values the sentence of LastErrorCode is written
+	// with, under the names the sentence asks for them by. The English of
+	// that sentence written with them is LastError, word for word. A value
+	// that is itself a sentence comes with the code of that sentence under
+	// its name with "_code" on the end, which is said first, and a failure of
+	// the network or of the SSH library carries its English whole as detail.
+	// It is left out where there are no values, and is kept as JSON in the
+	// one column.
+	LastErrorArgs map[string]string `gorm:"serializer:json" json:"last_error_args,omitempty"`
 	// RetryCount is how many times the tunnel has gone to reconnecting since
 	// a connection last stood, and goes back to 0 when one does. A number that
 	// keeps climbing is a tunnel that does not come up.

@@ -57,10 +57,15 @@ const socksRefusalLogInterval = time.Minute
 // in memory for the reasons LocalForwardState is, and carries the same
 // statuses.
 type SocksState struct {
-	Status          string    `json:"status"`
-	LastError       string    `json:"last_error"`
-	RetryCount      int       `json:"retry_count"`
-	LastConnectedAt time.Time `json:"last_connected_at"`
+	Status    string `json:"status"`
+	LastError string `json:"last_error"`
+	// LastErrorCode and LastErrorArgs are the sentence LastError is and the
+	// values it is written with, as models.Tunnel carries them, so that a
+	// screen can say it in its own language.
+	LastErrorCode   string            `json:"last_error_code"`
+	LastErrorArgs   map[string]string `json:"last_error_args,omitempty"`
+	RetryCount      int               `json:"retry_count"`
+	LastConnectedAt time.Time         `json:"last_connected_at"`
 	// JumpSeq, JumpHostID and JumpReason are where on the jump route of the
 	// Host the connection stopped and why, as models.Tunnel carries them.
 	JumpSeq    int    `json:"jump_seq"`
@@ -455,6 +460,7 @@ func (p *socksTunnel) establish() error {
 		p.setState(func(state *SocksState) {
 			state.Status = connectFailureStatus(err)
 			state.LastError = err.Error()
+			state.LastErrorCode, state.LastErrorArgs = failureFields(err)
 			jumpFailureOf(err).setOnSocks(state)
 
 			// Emptied on a refusal the proxy gives up on, for the reason
@@ -488,6 +494,7 @@ func (p *socksTunnel) establish() error {
 		p.setState(func(state *SocksState) {
 			state.Status = localStatusError
 			state.LastError = err.Error()
+			state.LastErrorCode, state.LastErrorArgs = failureFields(err)
 			jumpFailure{}.setOnSocks(state)
 			state.OpenReach = ""
 		})
@@ -509,6 +516,8 @@ func (p *socksTunnel) establish() error {
 		state.Status = localStatusConnected
 		state.RetryCount = 0
 		state.LastError = ""
+		state.LastErrorCode = ""
+		state.LastErrorArgs = nil
 		jumpFailure{}.setOnSocks(state)
 		state.LastConnectedAt = time.Now()
 		state.OpenReach = opened.reach
@@ -574,6 +583,7 @@ func (p *socksTunnel) establish() error {
 		state.RetryCount++
 		if acceptErr != nil {
 			state.LastError = acceptErr.Error()
+			state.LastErrorCode, state.LastErrorArgs = acceptFailed(acceptErr)
 		}
 	})
 
@@ -710,6 +720,7 @@ func (p *socksTunnel) Start() {
 		p.setState(func(state *SocksState) {
 			state.Status = p.refusal.status
 			state.LastError = p.refusal.reason
+			state.LastErrorCode, state.LastErrorArgs = failureFields(p.refusal)
 			p.refusal.jump.setOnSocks(state)
 		})
 

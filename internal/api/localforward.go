@@ -36,10 +36,18 @@ type localForwardView struct {
 	models.LocalForward
 	// Status is what tunnel.LocalForwardState reports while a forward runs,
 	// and "disabled", "off" or "stopped" while none does.
-	Status          string    `json:"status"`
-	LastError       string    `json:"last_error"`
-	RetryCount      int       `json:"retry_count"`
-	LastConnectedAt time.Time `json:"last_connected_at"`
+	Status    string `json:"status"`
+	LastError string `json:"last_error"`
+	// LastErrorCode names the sentence LastError is, as models.Tunnel
+	// carries it: a code such as "tunnel.error.local_bind_failed", and empty
+	// where no sentence is kept for the failure and while none runs.
+	LastErrorCode string `json:"last_error_code"`
+	// LastErrorArgs holds the values that sentence is written with, under
+	// the names it asks for them by, as models.Tunnel carries them, and is
+	// left out where there are none.
+	LastErrorArgs   map[string]string `json:"last_error_args,omitempty"`
+	RetryCount      int               `json:"retry_count"`
+	LastConnectedAt time.Time         `json:"last_connected_at"`
 	// JumpSeq, JumpHostID and JumpReason are where on the jump route of the
 	// Host the running forward stopped and why, as models.Tunnel carries them,
 	// and empty while none runs.
@@ -87,6 +95,7 @@ func localForwardViewOf(lf models.LocalForward, hostEnabled bool,
 	default:
 		view.Status = state.Status
 		view.LastError = state.LastError
+		view.LastErrorCode, view.LastErrorArgs = lastErrorText(state.LastErrorCode, state.LastErrorArgs)
 		view.RetryCount = state.RetryCount
 		view.LastConnectedAt = state.LastConnectedAt
 		view.JumpSeq = state.JumpSeq

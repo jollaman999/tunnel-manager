@@ -823,7 +823,7 @@ func dialHop(through *ssh.Client, hop sshHop) (*ssh.Client, net.Conn, error) {
 			err = errors.New("the channel was closed")
 		}
 
-		err = fmt.Errorf("the SSH handshake did not finish within %v: %w", hop.config.Timeout, err)
+		err = handshakeTimedOut(hop.config.Timeout.String(), err)
 	}
 
 	if err != nil {
@@ -925,6 +925,7 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 		t.tunnelMu.Lock()
 		tunnel.Status = connectFailureStatus(err)
 		tunnel.LastError = err.Error()
+		tunnel.LastErrorCode, tunnel.LastErrorArgs = failureFields(err)
 		// The kind is of the last error, and a connection that was not made
 		// asked for no forward, so a refusal left from an earlier attempt is
 		// no longer what LastError says.
@@ -979,6 +980,7 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 		t.tunnelMu.Lock()
 		tunnel.Status = "error"
 		tunnel.LastError = err.Error()
+		tunnel.LastErrorCode, tunnel.LastErrorArgs = failureFields(err)
 		tunnel.ErrorKind = listenErrorKind(err)
 		jumpFailure{}.setOn(tunnel)
 		// Nothing of the pair is open, so what the last connection opened is
@@ -1029,6 +1031,8 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 	tunnel.Status = "connected"
 	tunnel.RetryCount = 0
 	tunnel.LastError = ""
+	tunnel.LastErrorCode = ""
+	tunnel.LastErrorArgs = nil
 	tunnel.ErrorKind = ""
 	jumpFailure{}.setOn(tunnel)
 	tunnel.LastConnectedAt = time.Now()
@@ -1077,8 +1081,7 @@ func (t *SSHTunnel) openForwards(client *ssh.Client) (*openForwards, error) {
 
 	switch {
 	case errV4 != nil && errV6 != nil:
-		return nil, fmt.Errorf("the SSH server opened neither address of the bind scope (%s: %v; %s: %v)",
-			t.Local.v4, errV4, t.Local.v6, errV6)
+		return nil, remoteBindRefused(t.Local.v4.String(), t.Local.v6.String(), errV4, errV6)
 	case errV6 != nil:
 		return &openForwards{v4: listenerV4, reach: openReachV4, refused: errV6}, nil
 	case errV4 != nil:
@@ -1365,6 +1368,7 @@ func (t *SSHTunnel) Start(m *Manager, tunnel *models.Tunnel) {
 		t.tunnelMu.Lock()
 		tunnel.Status = t.refusal.status
 		tunnel.LastError = t.refusal.reason
+		tunnel.LastErrorCode, tunnel.LastErrorArgs = failureFields(t.refusal)
 		tunnel.ErrorKind = ""
 		t.refusal.jump.setOn(tunnel)
 		t.saveTunnelStatus(m, tunnel)
