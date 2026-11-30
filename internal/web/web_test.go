@@ -1786,7 +1786,8 @@ func scriptFunctionCarrying(t *testing.T, script, carried string) string {
 }
 
 // TestEveryOldKeyLineCarriesItsPress keeps the press on the line drawn under a
-// connection that stands on a key the server no longer presents.
+// connection, up or reconnecting, of a Host whose server presented a key other
+// than the one it is trusted on.
 //
 // The line says the connection will not come back until the new key is
 // approved, and the press beside it is the approval. Each place that draws the
@@ -1955,5 +1956,101 @@ func TestReachableAtIsDrawnOnlyForAnOpenPort(t *testing.T) {
 	// of a Host in one.
 	if calls < 3 {
 		t.Fatalf("found %d places that draw Reachable at, want at least 3, so this test checks less than it says", calls)
+	}
+}
+
+// TestTheOldKeyLineSaysWhatTheRowIsIn keeps the line under a connection of a
+// Host whose key is waiting true of the row it is drawn under.
+//
+// A connection that is connected was made on the key approved before and
+// stands on it, and the line says so. One that is reconnecting stands on
+// nothing: the connection it had dropped, and the one that replaces it is
+// refused until the key waiting is approved, so the sentence of the connected
+// row under it reads as a forward that is carrying traffic when it is not. The
+// sentence is picked by the status of the row out of one table, and the table
+// is held here to the sentence each status is meant to get, for a row of a
+// forward and for the SOCKS5 proxy of a Host alike.
+func TestTheOldKeyLineSaysWhatTheRowIsIn(t *testing.T) {
+	const opening = "const oldKeyNotices = {"
+
+	script := readStatic(t, "screens.js")
+
+	at := strings.Index(script, opening)
+	if at < 0 {
+		t.Fatalf("screens.js has no %q, so which sentence goes under which status is not one table", opening)
+	}
+
+	table := script[at+len(opening):]
+	if closes := strings.Index(table, "\n};"); closes >= 0 {
+		table = table[:closes]
+	}
+
+	entry := regexp.MustCompile(`([a-z_]+): \{\s*forward: "([^"]+)",\s*socks: "([^"]+)"\s*\}`)
+	got := map[string][2]string{}
+
+	for _, found := range entry.FindAllStringSubmatch(table, -1) {
+		got[found[1]] = [2]string{found[2], found[3]}
+	}
+
+	want := map[string][2]string{
+		"connected":    {"status.old-key.notice", "hosts.socks-old-key.notice"},
+		"reconnecting": {"status.old-key-reconnecting.notice", "hosts.socks-old-key-reconnecting.notice"},
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the sentences of the old key line by status are %q, want %q", got, want)
+	}
+
+	note := scriptFunctionCarrying(t, script, "note.dataset.oldKey")
+	if !strings.Contains(note, "oldKeyNotices[") {
+		t.Errorf("oldKeyNote does not pick its sentence out of oldKeyNotices:\n%s", note)
+	}
+
+	for _, use := range regexp.MustCompile(`\bt\("([^"]+)"`).FindAllStringSubmatch(note, -1) {
+		if use[1] != "hosts.jump-approve.button" {
+			t.Errorf("oldKeyNote names %q itself rather than through oldKeyNotices", use[1])
+		}
+	}
+
+	if hosts := scriptFunctionCarrying(t, script, "ids.push(row.host_id)"); !strings.Contains(hosts,
+		"oldKeyNotices, row.status") {
+		t.Errorf("oldKeyHosts reads the Hosts of rows other than the ones oldKeyNotices has a sentence for:\n%s",
+			hosts)
+	}
+
+	// What each sentence says of the connection, in the catalog every other
+	// one falls back to.
+	base := readCatalog(t, baseCatalog)
+
+	for _, key := range want["connected"] {
+		if !strings.Contains(base[key], "stays up") {
+			t.Errorf("the English %q does not say the connection stays up: %q", key, base[key])
+		}
+	}
+
+	for _, key := range want["reconnecting"] {
+		if strings.Contains(base[key], "stays up") || !strings.Contains(base[key], "is not up") {
+			t.Errorf("the English %q does not say the connection is not up: %q", key, base[key])
+		}
+
+		if !strings.Contains(base[key], "until the new key is approved") {
+			t.Errorf("the English %q does not say what brings the connection back: %q", key, base[key])
+		}
+	}
+
+	// And every language has its own sentence for each, apart from the one
+	// the other status gets.
+	for _, code := range catalogCodes {
+		catalog := readCatalog(t, code)
+
+		for at := range 2 {
+			up, back := catalog[want["connected"][at]], catalog[want["reconnecting"][at]]
+
+			if up == "" || back == "" {
+				t.Errorf("%s catalog: %q or %q is missing", code, want["connected"][at], want["reconnecting"][at])
+			} else if up == back {
+				t.Errorf("%s catalog: %q and %q say the same", code, want["connected"][at], want["reconnecting"][at])
+			}
+		}
 	}
 }

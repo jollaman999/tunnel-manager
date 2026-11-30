@@ -690,10 +690,10 @@ async function drawStatus() {
 
   const tunnels = data.tunnels === null || data.tunnels === undefined ? [] : data.tunnels;
 
-  // The Hosts of the rows that are up are read only while a Host somewhere was
-  // presented a key other than the one it is trusted on, which is what the
-  // count says without a read. The rows do not carry the key of their Host,
-  // and this screen is read every few seconds.
+  // The Hosts of the rows that are up or reconnecting are read only while a
+  // Host somewhere was presented a key other than the one it is trusted on,
+  // which is what the count says without a read. The rows do not carry the key
+  // of their Host, and this screen is read every few seconds.
   const changed = countOf(data, "host_keys_mismatched") > 0 ? oldKeyHosts(tunnels) : [];
   const known = await readHostsByID(jumpNoteHosts(tunnels, function (tunnel) {
     return tunnel.jump_reason;
@@ -1829,18 +1829,34 @@ function hostKeyState(status) {
   return Object.prototype.hasOwnProperty.call(states, text) ? states[text] : null;
 }
 
-// standsOnAnOldKey is whether a connection of host in status is up on a key the
-// SSH server no longer presents. A key is checked when a connection is made and
-// not while it stands, so a connection made before the server changed its key
-// stays up and reads as connected, and the one that replaces it after it drops
-// is refused until the key that is waiting is approved. Reconnecting is a
-// connection on its way to that refusal.
+// oldKeyNotices are the sentences of the line under a connection of a Host that
+// waitsForANewKey, by the status of the row: forward for a row that is one
+// connection, socks for a row of the Host list, whose SOCKS5 proxy is the
+// connection.
+//
+// A key is checked when a connection is made and not while it stands, so a
+// connection made before the server changed its key stays up and reads as
+// connected, and the one that replaces it after it drops is refused until the
+// key that is waiting is approved. Connected is the first of those, and is told
+// it stands on the key approved before. Reconnecting is the second on its way
+// to that refusal: nothing of it is up, so it is told that it does not come
+// back until the key is approved, and not that it stands.
+//
+// A row in a status with no entry here carries no line.
+const oldKeyNotices = {
+  connected: { forward: "status.old-key.notice", socks: "hosts.socks-old-key.notice" },
+  reconnecting: { forward: "status.old-key-reconnecting.notice", socks: "hosts.socks-old-key-reconnecting.notice" }
+};
+
+// waitsForANewKey is whether host is trusted on a key and has another waiting,
+// which is a Host whose SSH server presented a key other than the one it is
+// trusted on.
 //
 // Only a Host trusted on a key is asked about. One that trusts none has never
 // had a connection made, since every key it is presented is refused, so there
-// is nothing of it standing to warn about.
-function standsOnAnOldKey(host, status) {
-  if (host === null || host === undefined || (status !== "connected" && status !== "reconnecting")) {
+// is nothing of it up or on its way back to warn about.
+function waitsForANewKey(host) {
+  if (host === null || host === undefined) {
     return false;
   }
 
@@ -1848,14 +1864,16 @@ function standsOnAnOldKey(host, status) {
     typeof host.pending_host_key_fingerprint === "string" && host.pending_host_key_fingerprint !== "";
 }
 
-// oldKeyNote is the line under a row whose connection standsOnAnOldKey, and
-// null under every other row. socks is whether the row is a Host whose SOCKS5
-// proxy is the connection, which is said by name: a row of the Host list is
-// about the Host and not about one connection of it.
+// oldKeyNote is the line under a row in a status oldKeyNotices has a sentence
+// for whose Host waitsForANewKey, and null under every other row. socks is
+// whether the row is a Host whose SOCKS5 proxy is the connection, which is said
+// by name: a row of the Host list is about the Host and not about one
+// connection of it.
 //
 // It goes under the row and not over the table with the count of Hosts waiting,
 // because what it corrects is the row: connected beside a key that changed reads
-// as a connection that is fine and will stay so.
+// as a connection that is fine and will stay so, and reconnecting as one that
+// comes back on its own.
 //
 // The line carries the press that answers it, named name, and approve is what
 // that press does. It is the press a row the key refused carries beside its
@@ -1863,13 +1881,15 @@ function standsOnAnOldKey(host, status) {
 // four forwards up says it four times, and the one being read is where the
 // hand is.
 function oldKeyNote(host, status, socks, name, approve) {
-  if (!standsOnAnOldKey(host, status)) {
+  const text = status === null || status === undefined ? "" : String(status);
+
+  // Asked of the table itself, for the reason statusBadge asks that way.
+  if (!Object.prototype.hasOwnProperty.call(oldKeyNotices, text) || !waitsForANewKey(host)) {
     return null;
   }
 
-  const note = element("p", socks
-    ? t("hosts.socks-old-key.notice")
-    : t("status.old-key.notice"));
+  const said = oldKeyNotices[text];
+  const note = element("p", t(socks ? said.socks : said.forward));
 
   note.className = "jump-note";
   note.dataset.oldKey = String(host.id);
@@ -1878,13 +1898,14 @@ function oldKeyNote(host, status, socks, name, approve) {
   return note;
 }
 
-// oldKeyHosts is the ids of the Hosts of the rows of a status page whose
-// connection is up, which are the rows oldKeyNote may be drawn under.
+// oldKeyHosts is the ids of the Hosts of the rows of a status page that are up
+// or on their way back, the statuses oldKeyNotices has a sentence for, which
+// are the rows oldKeyNote may be drawn under.
 function oldKeyHosts(rows) {
   const ids = [];
 
   for (const row of rows) {
-    if ((row.status === "connected" || row.status === "reconnecting") && Number.isInteger(row.host_id)) {
+    if (Object.prototype.hasOwnProperty.call(oldKeyNotices, row.status) && Number.isInteger(row.host_id)) {
       ids.push(row.host_id);
     }
   }
@@ -3274,8 +3295,9 @@ async function drawHostsAnew() {
         }
 
         // The cell beside the proxy already says the key changed. What it does
-        // not say is that the proxy is up all the same and will not be once it
-        // drops, which is the line under the row.
+        // not say is what that does to the proxy: one that is up stays up and
+        // will not be once it drops, and one that is reconnecting does not come
+        // back until the key is approved. That is the line under the row.
         const kept = oldKeyNote(host, host.socks_enabled ? host.socks_status : "", true,
           "host-old-key-approve-" + host.id, async function () {
             const approved = await openHostKeyPanel(host.id);
