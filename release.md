@@ -1,3 +1,14 @@
+# v5.2.1
+
+## Add/fix features:
+
+- **A local forward measures its target again while it stands.** The target was tried once, when the forward connected, so a target that came up a moment later, such as a container that starts after the service at boot, stayed "not reached" on the Local forwards panel while clients went through it, and one that went away later stayed "reached". The Host now dials the target again on every monitoring interval, and a client of the forward sets the reading at once: carried to the target it reads reachable, turned away unreachable.
+
+## Notes:
+
+- **A local forward asks its Host to dial the target once per monitoring interval** while it is connected, one probe at a time. A target that logs every connection sees one more connection per interval.
+- **The warning that the target did not answer is logged when the reading turns to unreachable**, once, and again only after the target has answered in between.
+
 # v5.2.0
 
 ## Add/fix features:
