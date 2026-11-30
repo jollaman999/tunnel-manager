@@ -989,8 +989,24 @@ function openedCell(row) {
   return cell;
 }
 
+// portIsOpen is whether the server says the port of a row is open, which is
+// what an address under Reachable at stands for. It is the row that is
+// connected and no other. A service port row is connected once the SSH server
+// took the forward, and the port on the Host goes with the connection that
+// asked for it. A local forward closes its listeners when its connection drops
+// and opens them again with the next one, so a row that is reconnecting, or
+// failing between two tries, holds no port either, whatever its open_reach
+// still says of the last connection. A row that is off, stopped, refused its
+// key or its login, or not up yet has opened nothing. An address with a copy
+// press beside it on any of those is an address a client is handed and finds
+// nothing at.
+function portIsOpen(row) {
+  return row.status === "connected";
+}
+
 // reachableCell is the Reachable at column of a status row: where a client
-// connects to reach the port the row opened.
+// connects to reach the port the row opened, and a dash on a row whose port is
+// not open, see portIsOpen.
 //
 // A service port row opens its port on the Host, so a port opened on every
 // interface is reached at the address the Host is registered under, and one
@@ -1007,6 +1023,10 @@ function reachableCell(row) {
 
   if (pair === null) {
     return "";
+  }
+
+  if (!portIsOpen(row)) {
+    return "-";
   }
 
   const forward = isLocalForward(row);
@@ -7021,7 +7041,9 @@ function localForwardRow(item, known, edit, flip, remove, approve) {
       item.number,
       item.local_port,
       localForwardScopeCell(item.bind_scope),
-      reachableAddresses({
+      // A dash on a forward whose port is not open, for the reason the status
+      // screen draws one, see portIsOpen.
+      portIsOpen(item) ? reachableAddresses({
         scope: bindScopeStored(item.bind_scope),
         port: String(item.local_port),
         host: pageHost(),
@@ -7031,7 +7053,7 @@ function localForwardRow(item, known, edit, flip, remove, approve) {
         v4: item.open_reach !== "ipv6",
         v6: item.open_reach !== "ipv4",
         here: true
-      }),
+      }) : "-",
       target,
       description,
       statusBadge(item.status),

@@ -1853,3 +1853,107 @@ func TestEveryOldKeyLineCarriesItsPress(t *testing.T) {
 		t.Fatalf("the presses on the old key lines are %q, want %q", names, want)
 	}
 }
+
+// TestReachableAtIsDrawnOnlyForAnOpenPort keeps the addresses and their copy
+// presses under Reachable at to the rows whose port is open.
+//
+// The column names where a client connects, and a copy press beside an address
+// hands that address on. On a row that is off, stopped, failing, refused its
+// key or its login, or reconnecting, nothing is listening there: a local
+// forward closes its listeners when its connection drops, and the port of a
+// service port goes with the connection that asked the Host for it. The status
+// each row reports is checked against what portIsOpen makes of it, and every
+// place that draws the column is checked to ask portIsOpen first.
+func TestReachableAtIsDrawnOnlyForAnOpenPort(t *testing.T) {
+	script := readStatic(t, "screens.js")
+
+	const gate = "function portIsOpen("
+
+	at := strings.Index(script, gate)
+	if at < 0 {
+		t.Fatalf("screens.js has no portIsOpen, so nothing says which rows have a port open")
+	}
+
+	body := script[at:]
+	if closes := strings.Index(body, "\n}\n"); closes >= 0 {
+		body = body[:closes]
+	}
+
+	returned := regexp.MustCompile(`(?s)return (.*?);`).FindStringSubmatch(body)
+	if returned == nil {
+		t.Fatalf("portIsOpen returns nothing that can be read:\n%s", body)
+	}
+
+	// The gate is read as a list of statuses it is true of, which is the one
+	// shape it is written in. Anything else is refused rather than guessed at.
+	one := regexp.MustCompile(`^row\.status === "([a-z_]+)"$`)
+	open := map[string]bool{}
+
+	for _, term := range strings.Split(returned[1], "||") {
+		named := one.FindStringSubmatch(strings.TrimSpace(term))
+		if named == nil {
+			t.Fatalf("portIsOpen returns %q, which is not a list of statuses compared with ===", returned[1])
+		}
+
+		open[named[1]] = true
+	}
+
+	// Every status a row of the status screen or of the local forwards of a
+	// Host is reported in, by the tunnels, the local forwards and the API.
+	want := map[string]bool{
+		"connected":           true,
+		"starting":            false,
+		"reconnecting":        false,
+		"error":               false,
+		"stopped":             false,
+		"disabled":            false,
+		"off":                 false,
+		"jump_host_disabled":  false,
+		"host_key_unapproved": false,
+		"host_key_mismatch":   false,
+	}
+
+	for status, wanted := range want {
+		if open[status] != wanted {
+			t.Errorf("portIsOpen is %v of a row that is %q, want %v", open[status], status, wanted)
+		}
+	}
+
+	for status := range open {
+		if _, known := want[status]; !known {
+			t.Errorf("portIsOpen is true of %q, a status no row is reported in", status)
+		}
+	}
+
+	const draw = "reachableAddresses("
+
+	calls := 0
+
+	for from := 0; ; {
+		next := strings.Index(script[from:], draw)
+		if next < 0 {
+			break
+		}
+
+		call := from + next
+		from = call + len(draw)
+
+		if strings.HasSuffix(script[:call], "function ") {
+			continue
+		}
+
+		calls++
+
+		opens := strings.LastIndex(script[:call], "\nfunction ")
+		if opens < 0 || !strings.Contains(script[opens:call], "portIsOpen(") {
+			line := strings.Count(script[:call], "\n") + 1
+			t.Errorf("screens.js:%d draws Reachable at without asking portIsOpen first", line)
+		}
+	}
+
+	// The status screen draws the column in two ways and the local forwards
+	// of a Host in one.
+	if calls < 3 {
+		t.Fatalf("found %d places that draw Reachable at, want at least 3, so this test checks less than it says", calls)
+	}
+}
