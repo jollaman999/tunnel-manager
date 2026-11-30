@@ -49,7 +49,7 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
-const version = "5.1.0"
+const version = "5.2.0"
 
 // Maximum time to wait for in-flight HTTP requests to finish on shutdown.
 const shutdownTimeout = 10 * time.Second
@@ -1958,7 +1958,7 @@ func endOnServiceStop() {
 // handlers.
 //
 // @title        Tunnel Manager API
-// @version      5.1.0
+// @version      5.2.0
 // @description  The API the Tunnel Manager screens are built on. Every path
 // @description  below sits under /api and needs a session, except POST
 // @description  /api/login and GET /api/setup.

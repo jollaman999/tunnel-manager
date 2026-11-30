@@ -1,3 +1,31 @@
+# v5.2.0
+
+## Add/fix features:
+
+- **Errors are said in the language of the screen.** The reason under a refused save or import of the settings, and the last error of a service port tunnel, a local forward or a SOCKS5 proxy on the Status screen, the Local forwards panel and the Hosts screen, are now translated on every language. Pointing at a translated last error shows its English. The error codes and the English of the answers are unchanged.
+- **A connection that stopped on its host key no longer shows a reading from before.** A local forward, a SOCKS5 proxy or a service port tunnel that stopped trying because the Host presented a key nobody approved, or refused the login, used to keep what its last connection measured, so a changed host key sat next to a green "reachable". It now shows no reading, and Reachable at shows a dash on every row whose port is not open.
+- **A connection that stands on the host key approved before says so.** While the Host offers another key, the row on the Status screen, the Local forwards panel and the SOCKS5 proxy on the Hosts screen say the connection is up on the old key, or that a reconnecting one will not come up until the new key is approved, with a button that opens the key to approve.
+- **A local forward fails when another program holds one half of its port.** It used to stand on the address that opened, so clients of the held address reached that program. It now stands on one half alone only where the other address family is not on the machine at all.
+- **An install refuses an executable directory that someone other than root can write to** (Linux and macOS), walking from `/` down to it before anything is stopped or copied. On Linux a POSIX ACL that lets another user or group write is refused as well. A sticky directory, and one writable by group 0, are let through.
+- **An update installs at the executable the service registration starts**, so a service installed with `-bin` gets the Update button and its update is not refused.
+- **An install refuses service paths the service manager would read differently**: control characters, `%` and `$` for systemd, `%` for the Windows service manager, control characters for launchd, and a path that is not valid UTF-8 (on Windows, one that does not survive UTF-16). The check runs before the release is fetched, so nothing is left behind.
+- **On Windows the data directory, key, database and log must be owned by SYSTEM, Administrators, TrustedInstaller or the account of the service.** One owned by anyone else is refused at the start and at `-install`, with the `icacls` command that hands it back.
+- **A path setting that opens a file of the installation under another name is refused**: on Windows a name with a colon or a part ending in a dot or a space, and on every system a path that reaches the database, the key or another file of the installation through a link, a link to one that is not there yet included. A stored one is put back to its default at the start.
+- **The import of the settings asks a token for the settings scope as well as the transfer scope.**
+- **Keys with a passphrase are opened one at a time** when a Host is saved, so many sent at once no longer occupy every core.
+- The Settings screen gets the installation directory as an absolute path also when `-db` was relative, and its notes on the key and log file paths say a path is relative to the data directory.
+
+## Notes:
+
+- **A token that imports the settings needs the `settings` scope too.** A session is answered as before.
+- **A script reading a local forward or a SOCKS5 proxy** finds `forward_reach` left out, and `open_reach` and `listen_addresses` empty, on one that stopped trying on a refused login or host key. One that is being tried again keeps its last reading, as before.
+- **New fields**: `last_error_code` and `last_error_args` on tunnels and local forwards, `socks_last_error_code` and `socks_last_error_args` on Hosts, and `reason_code` with its values on a refused save or import of the settings. `last_error`, `error_code` and the English reason are unchanged.
+- **A local forward that used to stand on one half of its port may now fail** when another program holds the other half. Free the port, or pick another one.
+- **An install or update into a directory others can write to now stops before anything is stopped or replaced.** Move the executable with `-bin` to a directory root owns, or take the write access away.
+- **On Windows a data directory made in advance by another user is refused at the start.** The error names the path, its owner and the `icacls` command to run.
+- **A stored log or key file path that is refused is put back to its default at the start**, and the log says which.
+- For those building from the repository: `tools/demo` moves to chromedp v0.24.1, and the demo at the top of the README is recorded again.
+
 # v5.1.0
 
 ## Add/fix features:
