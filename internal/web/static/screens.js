@@ -769,12 +769,9 @@ async function drawStatus() {
       // its badge, with the press that answers it beside the badge, and the
       // question is asked once, over the table.
 
-      const failure = typeof tunnel.last_error === "string" ? tunnel.last_error : "";
-      if (failure !== "") {
-        const said = element("span", failure);
-
-        said.className = "last-error";
-        under.push(said);
+      const failure = lastErrorNote(tunnel.last_error, tunnel.last_error_code, tunnel.last_error_args);
+      if (failure !== null) {
+        under.push(failure);
       }
 
       const hop = jumpNote(tunnel.jump_reason, tunnel.jump_seq, tunnel.jump_host_id, known);
@@ -847,6 +844,46 @@ async function drawStatus() {
   }
 
   render(t("status.screen.title"), nodes);
+}
+
+// lastErrorNote is the line under a connection that says how it last failed,
+// or null for one that has not. english is the sentence the server keeps of
+// the failure, and code and args name it and the values it was written with,
+// the way a refusal is named; see lastErrorText for what is drawn of them.
+//
+// The English stays under the pointer where the line says something else. The
+// log and the alert mail say the failure in English, and the operator who
+// looks for it there looks for the words the server wrote. The isolates a
+// value is written between are drawn as nothing, so they are left out of the
+// comparison: a line of the English catalog that reads as the server's own is
+// the same line, and a tip repeating it would be noise.
+function lastErrorNote(english, code, args) {
+  if (typeof english !== "string" || english === "") {
+    return null;
+  }
+
+  const said = lastErrorText(english, code, args);
+  const note = element("span", said);
+
+  note.className = "last-error";
+
+  if (said.split(isolateOpen).join("").split(isolateClose).join("") !== english) {
+    note.title = english;
+  }
+
+  return note;
+}
+
+// lastErrorText is the last error of a connection in the language of the page.
+// The values are read through namedValues first, so a value the server named
+// by a code of its own, a scope or a reason, is said in the language of the
+// page as well. A failure the server has no code for, which is any error of a
+// library it does not sort, or a code no catalog has heard of, is said in the
+// English the server wrote, as it was before there were codes. The error a
+// library gave, where the server sorted it, comes as the value detail and is
+// written into the sentence as it came.
+function lastErrorText(english, code, args) {
+  return serverText(english, code, namedValues(args !== null && typeof args === "object" ? args : {}));
 }
 
 // jumpNote says, under a connection that stopped at a Host on its jump route,
@@ -3280,12 +3317,12 @@ async function drawHostsAnew() {
         t("hosts.enabled.column"), t("hosts.socks.column"), t("hosts.updated.column"), ""],
       hosts.map(function (host) {
         const row = { cells: hostRow(host, known), pick: picks.box(host.id) };
-        const failure = host.socks_enabled && typeof host.socks_last_error === "string"
-          ? host.socks_last_error : "";
+        const failure = host.socks_enabled
+          ? lastErrorNote(host.socks_last_error, host.socks_last_error_code, host.socks_last_error_args)
+          : null;
 
-        if (failure !== "") {
-          row.under = element("span", failure);
-          row.under.className = "last-error";
+        if (failure !== null) {
+          row.under = failure;
         }
 
         const hop = jumpNote(socksJumpReason(host), host.socks_jump_seq, host.socks_jump_host_id, known);
@@ -7088,10 +7125,9 @@ function localForwardRow(item, known, edit, flip, remove, approve) {
     ]
   };
 
-  const failure = typeof item.last_error === "string" ? item.last_error : "";
-  if (failure !== "") {
-    row.under = element("span", failure);
-    row.under.className = "last-error";
+  const failure = lastErrorNote(item.last_error, item.last_error_code, item.last_error_args);
+  if (failure !== null) {
+    row.under = failure;
   }
 
   const hop = jumpNote(item.jump_reason, item.jump_seq, item.jump_host_id, known);
