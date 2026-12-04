@@ -74,10 +74,17 @@ type Settings struct {
 	LoggingLevel  string `json:"logging_level"`
 	LoggingFormat string `json:"logging_format"`
 
-	LoggingFilePath       string `json:"logging_file_path"`
-	LoggingFileMaxSize    int    `json:"logging_file_max_size"`
-	LoggingFileMaxBackups int    `json:"logging_file_max_backups"`
-	LoggingFileMaxAge     int    `json:"logging_file_max_age"`
+	LoggingFilePath string `json:"logging_file_path"`
+	// LoggingFileMaxSize is the size in megabytes the log file is rotated at.
+	// Zero is read as 100 by lumberjack, which does the rotating.
+	LoggingFileMaxSize int `json:"logging_file_max_size"`
+	// LoggingFileMaxBackups is how many rotated log files are kept. Zero
+	// removes none of them for how many there are, so every one is kept
+	// unless LoggingFileMaxAge removes it for its age.
+	LoggingFileMaxBackups int `json:"logging_file_max_backups"`
+	// LoggingFileMaxAge is how many days a rotated log file is kept. Zero
+	// removes none of them for their age.
+	LoggingFileMaxAge int `json:"logging_file_max_age"`
 	// LoggingFileCompress is on by default. What it compresses is a log that
 	// has already been rotated, which nothing reads again except when something
 	// has gone wrong, and the text of a log is most of its size: five backups

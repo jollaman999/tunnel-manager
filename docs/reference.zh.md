@@ -1403,9 +1403,9 @@ Settings 页面。同样的值通过 `GET /api/settings` 和 `PUT /api/settings`
 | `security_key_file`、`logging_file_path` | 不能为空，而且要是数据库文件所在的目录底下的路径：绝对路径和用 `..` 爬出去的路径都会被拒绝。两者都不能指向数据库文件、它的 `-wal`、`-shm` 或 `-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`，或者另一个，比较时忽略大小写，也不能是指向这些文件的链接，不管它们现在是否存在。在 Windows 上，`:` 和以点或空格结尾的名字也会被拒绝。见[文件放在哪里](#文件放在哪里) |
 | `logging_level` | `debug`、`info`、`warn`、`error`、`dpanic`、`panic` 或 `fatal` |
 | `logging_format` | `json` 或 `console` |
-| `logging_file_max_size` | 0 到 1048576（MB）。以前的版本没有上限，那时存下的大于 1048576 的值会在下次启动时降到 1048576，并在日志里留下一条警告，写明设置名和前后两个值。设置导入也会这样降低这类值，并列在 `items` 里 |
-| `logging_file_max_backups` | 零或更大 |
-| `logging_file_max_age` | 0 到 3650（天）。下次启动时和设置导入时会像 `logging_file_max_size` 一样被降低 |
+| `logging_file_max_size` | 0 到 1048576（MB），`0` 按 `100` 计。以前的版本没有上限，那时存下的大于 1048576 的值会在下次启动时降到 1048576，并在日志里留下一条警告，写明设置名和前后两个值。设置导入也会这样降低这类值，并列在 `items` 里 |
+| `logging_file_max_backups` | 零或更大。`0` 表示不按个数删除轮转后的文件，全部保留；`logging_file_max_age` 按天数删除的照旧 |
+| `logging_file_max_age` | 0 到 3650（天）。`0` 表示不按天数删除轮转后的文件。下次启动时和设置导入时会像 `logging_file_max_size` 一样被降低 |
 | `ui_default_language` | 空，或者 `en`、`ko`、`ja`、`zh`、`es`、`fr`、`de`、`pt-BR`、`ru`、`ar`、`hi`、`vi`、`th` 中的一个，一字不差：`EN` 和 `ko-KR` 都会被拒绝 |
 | `update_check_interval_hours` | 1 到 8760。0 是被拒绝而不是被当作关闭：0 会让计时器以能重新装填的速度不断发出请求，而对面是一个会计数的 API。要关闭请用 `update_check_enabled` |
 | `alert_after_sec` | 10 到 86400 |

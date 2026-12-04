@@ -9706,7 +9706,7 @@ function loggingForm(set) {
       settingsField(boundCountField("logging_file_max_size", t("settings.log-size.label"),
         set.logging_file_max_size, 1048576, t("settings.log-size.error")), t("settings.log-size.hint")),
       settingsField(countField("logging_file_max_backups", t("settings.log-backups.label"),
-        set.logging_file_max_backups), t("settings.next-start.hint")),
+        set.logging_file_max_backups), t("settings.log-backups.hint")),
       settingsField(boundCountField("logging_file_max_age", t("settings.log-age.label"),
         set.logging_file_max_age, 3650, t("settings.log-age.error")), t("settings.log-age.hint")),
       {

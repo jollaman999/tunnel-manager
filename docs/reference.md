@@ -1858,9 +1858,9 @@ A save is refused before it is stored when a value would not hold:
 | `security_key_file`, `logging_file_path` | Not empty, and a path under the directory the database file is in: an absolute path and one that climbs out with `..` are refused. Neither may name the database file, its `-wal`, `-shm` or `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, or the other one, with the case ignored, nor be a link to one of them, whether or not it is there yet. On Windows a `:` and a name that ends with a dot or a space are refused as well. See [Where the files go](#where-the-files-go) |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic` or `fatal` |
 | `logging_format` | `json` or `console` |
-| `logging_file_max_size` | 0 to 1048576 (MB). An earlier version held it to no ceiling, and one it stored above 1048576 is lowered to 1048576 at the next start, with a warning in the log that names the setting and both values. A settings import lowers one the same way and lists it in `items` |
-| `logging_file_max_backups` | Zero or more |
-| `logging_file_max_age` | 0 to 3650 (days), lowered at the next start and by a settings import the way `logging_file_max_size` is |
+| `logging_file_max_size` | 0 to 1048576 (MB), with `0` read as `100`. An earlier version held it to no ceiling, and one it stored above 1048576 is lowered to 1048576 at the next start, with a warning in the log that names the setting and both values. A settings import lowers one the same way and lists it in `items` |
+| `logging_file_max_backups` | Zero or more. `0` removes no rotated file for how many there are: all of them are kept, unless `logging_file_max_age` removes them for their age |
+| `logging_file_max_age` | 0 to 3650 (days). `0` removes no rotated file for its age. It is lowered at the next start and by a settings import the way `logging_file_max_size` is |
 | `ui_default_language` | Empty, or one of `en`, `ko`, `ja`, `zh`, `es`, `fr`, `de`, `pt-BR`, `ru`, `ar`, `hi`, `vi` and `th`, written exactly so: `EN` and `ko-KR` are refused |
 | `update_check_interval_hours` | 1 to 8760. Zero is refused rather than read as off, because a zero would be a timer rearming as fast as it can against an API that counts requests; `update_check_enabled` is what turns it off |
 | `alert_after_sec` | 10 to 86400 |

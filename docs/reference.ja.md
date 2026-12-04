@@ -1635,9 +1635,9 @@ Tunnel Manager サーバーが表示する言語であり、言語を選んだ�
 | `security_key_file`, `logging_file_path` | 空でなく、データベースファイルがあるディレクトリの下のパスであること。絶対パスと `..` で外へ出るパスは拒否されます。大文字と小文字を区別せず、データベースファイル、その `-wal`、`-shm`、`-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、またはもう一方を指すことも、それらのファイルがまだなくても、それらへのリンクであることもできません。Windows では `:` と、末尾が点か空白の名前も拒否されます。[ファイルが置かれる場所](#ファイルが置かれる場所)を参照してください |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic`, `fatal` のいずれか |
 | `logging_format` | `json` か `console` |
-| `logging_file_max_size` | 0 から 1048576 (MB)。以前のバージョンには上限がなく、そのとき 1048576 より大きく保存された値は次の起動で 1048576 に下げられ、設定の名前と前後の値が警告としてログに残る。設定のインポートも同じ値を同じように下げ、`items` に載せる |
-| `logging_file_max_backups` | 0 以上 |
-| `logging_file_max_age` | 0 から 3650 (日)。次の起動と設定のインポートで `logging_file_max_size` と同じように下げられる |
+| `logging_file_max_size` | 0 から 1048576 (MB)。`0` は `100` と読む。以前のバージョンには上限がなく、そのとき 1048576 より大きく保存された値は次の起動で 1048576 に下げられ、設定の名前と前後の値が警告としてログに残る。設定のインポートも同じ値を同じように下げ、`items` に載せる |
+| `logging_file_max_backups` | 0 以上。`0` なら数ではローテート済みのファイルを消さず、すべて残す。`logging_file_max_age` が日数で消すのはそのまま |
+| `logging_file_max_age` | 0 から 3650 (日)。`0` なら日数ではローテート済みのファイルを消さない。次の起動と設定のインポートで `logging_file_max_size` と同じように下げられる |
 | `ui_default_language` | 空か、`en`、`ko`、`ja`、`zh`、`es`、`fr`、`de`、`pt-BR`、`ru`、`ar`、`hi`、`vi`、`th` のどれかをそのまま書いたもの。`EN` や `ko-KR` は拒否されます |
 | `update_check_interval_hours` | 1 から 8760。0 は無効化ではなく拒否です。0 ならタイマーは張り直せる速さで要求を出し続け、相手は要求数を数える API です。止めるのは `update_check_enabled` です |
 | `alert_after_sec` | 10 から 86400 |

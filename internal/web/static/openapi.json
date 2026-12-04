@@ -4578,12 +4578,15 @@
                     "type": "boolean"
                 },
                 "logging_file_max_age": {
+                    "description": "LoggingFileMaxAge is how many days a rotated log file is kept. Zero\nremoves none of them for their age.",
                     "type": "integer"
                 },
                 "logging_file_max_backups": {
+                    "description": "LoggingFileMaxBackups is how many rotated log files are kept. Zero\nremoves none of them for how many there are, so every one is kept\nunless LoggingFileMaxAge removes it for its age.",
                     "type": "integer"
                 },
                 "logging_file_max_size": {
+                    "description": "LoggingFileMaxSize is the size in megabytes the log file is rotated at.\nZero is read as 100 by lumberjack, which does the rotating.",
                     "type": "integer"
                 },
                 "logging_file_path": {
@@ -5468,12 +5471,15 @@
                     "type": "boolean"
                 },
                 "logging_file_max_age": {
+                    "description": "LoggingFileMaxAge is how many days a rotated log file is kept. Zero\nremoves none of them for their age.",
                     "type": "integer"
                 },
                 "logging_file_max_backups": {
+                    "description": "LoggingFileMaxBackups is how many rotated log files are kept. Zero\nremoves none of them for how many there are, so every one is kept\nunless LoggingFileMaxAge removes it for its age.",
                     "type": "integer"
                 },
                 "logging_file_max_size": {
+                    "description": "LoggingFileMaxSize is the size in megabytes the log file is rotated at.\nZero is read as 100 by lumberjack, which does the rotating.",
                     "type": "integer"
                 },
                 "logging_file_path": {
