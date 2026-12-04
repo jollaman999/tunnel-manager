@@ -1256,6 +1256,82 @@ func localForwardsByHost(db *gorm.DB) (map[uint][]localForwardContent, error) {
 	return byHost, nil
 }
 
+// exportRows is what an export reads from the database: the Hosts, the
+// service ports, and the assignments, local forwards and jump routes of each
+// Host.
+type exportRows struct {
+	hosts    []models.Host
+	sps      []models.ServicePort
+	assigned map[uint][]assignmentContent
+	forwards map[uint][]localForwardContent
+	jumps    map[uint][]uint
+}
+
+// readExportRows reads the five tables an export is made from in one
+// transaction, so that they are read as they stood at one moment. Read one
+// after another, a change another request commits between two of the reads
+// lands half way in the file: a Host stored and put on a jump route after the
+// Hosts were read leaves a route naming a Host the file does not hold, and the
+// import refuses such a file.
+//
+// The transaction is let go before the secrets are opened and the file is
+// sealed. The pool holds a single connection (internal/database,
+// SetMaxOpenConns(1)), so every other request waits for as long as the
+// transaction is open, and sealing with the password of the file is the slow
+// part of an export by design.
+func (h *TransferHandler) readExportRows() (exportRows, *refusal) {
+	tx := h.hosts.db.Begin()
+
+	err := tx.Error
+	if err != nil {
+		h.hosts.logger.Error("failed to start the transaction", logid.DatabaseTransactionStartFailed.Field(), zap.Error(err))
+		return exportRows{}, refuse(http.StatusInternalServerError, errTransactionBeginFailed)
+	}
+	defer rollbackUnlessDone(tx)
+
+	var rows exportRows
+
+	err = tx.Order("id").Find(&rows.hosts).Error
+	if err != nil {
+		h.hosts.logger.Error("failed to read the Hosts for an export", logid.TransferHostsReadFailed.Field(), zap.Error(err))
+		return exportRows{}, refuse(http.StatusInternalServerError, errExportHostsReadFailed)
+	}
+
+	err = tx.Order("id").Find(&rows.sps).Error
+	if err != nil {
+		h.hosts.logger.Error("failed to read the service ports for an export",
+			logid.TransferServicePortsReadFailed.Field(),
+			zap.Error(err))
+		return exportRows{}, refuse(http.StatusInternalServerError, errExportServicePortsRead)
+	}
+
+	rows.assigned, err = assignedByHost(tx, rows.sps)
+	if err != nil {
+		h.hosts.logger.Error("failed to read the service port assignments for an export",
+			logid.TransferAssignmentsReadFailed.Field(),
+			zap.Error(err))
+		return exportRows{}, refuse(http.StatusInternalServerError, errExportAssignmentsRead)
+	}
+
+	rows.forwards, err = localForwardsByHost(tx)
+	if err != nil {
+		h.hosts.logger.Error("failed to read the local forwards for an export",
+			logid.TransferLocalForwardsReadFailed.Field(),
+			zap.Error(err))
+		return exportRows{}, refuse(http.StatusInternalServerError, errExportLocalForwardsRead)
+	}
+
+	rows.jumps, err = jumpsByHost(tx)
+	if err != nil {
+		h.hosts.logger.Error("failed to read the jump routes for an export",
+			logid.TransferJumpsReadFailed.Field(),
+			zap.Error(err))
+		return exportRows{}, refuse(http.StatusInternalServerError, errExportJumpsRead)
+	}
+
+	return rows, nil
+}
+
 // ExportTunnels hands out every Host and every service port, sealed with the
 // password in the body.
 //
@@ -1291,56 +1367,19 @@ func (h *TransferHandler) ExportTunnels(c *echo.Context) error {
 		return refused.answer(c)
 	}
 
-	var hosts []models.Host
-
-	err = h.hosts.db.Order("id").Find(&hosts).Error
-	if err != nil {
-		h.hosts.logger.Error("failed to read the Hosts for an export", logid.TransferHostsReadFailed.Field(), zap.Error(err))
-		return failure(c, http.StatusInternalServerError, errExportHostsReadFailed)
-	}
-
-	var sps []models.ServicePort
-
-	err = h.hosts.db.Order("id").Find(&sps).Error
-	if err != nil {
-		h.hosts.logger.Error("failed to read the service ports for an export",
-			logid.TransferServicePortsReadFailed.Field(),
-			zap.Error(err))
-		return failure(c, http.StatusInternalServerError, errExportServicePortsRead)
-	}
-
-	assigned, err := assignedByHost(h.hosts.db, sps)
-	if err != nil {
-		h.hosts.logger.Error("failed to read the service port assignments for an export",
-			logid.TransferAssignmentsReadFailed.Field(),
-			zap.Error(err))
-		return failure(c, http.StatusInternalServerError, errExportAssignmentsRead)
-	}
-
-	forwards, err := localForwardsByHost(h.hosts.db)
-	if err != nil {
-		h.hosts.logger.Error("failed to read the local forwards for an export",
-			logid.TransferLocalForwardsReadFailed.Field(),
-			zap.Error(err))
-		return failure(c, http.StatusInternalServerError, errExportLocalForwardsRead)
-	}
-
-	jumps, err := jumpsByHost(h.hosts.db)
-	if err != nil {
-		h.hosts.logger.Error("failed to read the jump routes for an export",
-			logid.TransferJumpsReadFailed.Field(),
-			zap.Error(err))
-		return failure(c, http.StatusInternalServerError, errExportJumpsRead)
+	rows, refused := h.readExportRows()
+	if refused != nil {
+		return refused.answer(c)
 	}
 
 	exportedForwards := 0
 
 	content := tunnelsContent{
-		Hosts:        make([]hostContent, 0, len(hosts)),
-		ServicePorts: make([]servicePortContent, 0, len(sps)),
+		Hosts:        make([]hostContent, 0, len(rows.hosts)),
+		ServicePorts: make([]servicePortContent, 0, len(rows.sps)),
 	}
 
-	for _, host := range hosts {
+	for _, host := range rows.hosts {
 		opened, err := h.unsealHost(host)
 		if err != nil {
 			// A secret that does not open with the key in use is the key file
@@ -1355,10 +1394,10 @@ func (h *TransferHandler) ExportTunnels(c *echo.Context) error {
 			return failure(c, http.StatusInternalServerError, errExportHostSecretsSealed, errorArgs{"host": host.Address})
 		}
 
-		opened.Assignments = assigned[host.ID]
-		opened.JumpHostIDs = jumps[host.ID]
+		opened.Assignments = rows.assigned[host.ID]
+		opened.JumpHostIDs = rows.jumps[host.ID]
 
-		opened.LocalForwards = forwards[host.ID]
+		opened.LocalForwards = rows.forwards[host.ID]
 		if opened.LocalForwards == nil {
 			opened.LocalForwards = []localForwardContent{}
 		}
@@ -1368,7 +1407,7 @@ func (h *TransferHandler) ExportTunnels(c *echo.Context) error {
 		content.Hosts = append(content.Hosts, opened)
 	}
 
-	for _, sp := range sps {
+	for _, sp := range rows.sps {
 		createdAt := sp.CreatedAt
 		updatedAt := sp.UpdatedAt
 
