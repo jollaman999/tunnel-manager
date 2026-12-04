@@ -10,6 +10,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"io"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -964,7 +965,10 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 	default:
 	}
 
-	opened, err := t.openForwards(client)
+	opened, err := t.askForForwards(client)
+	if errors.Is(err, errTunnelStopped) {
+		return err
+	}
 	if err != nil {
 		// The client is kept on the tunnel only once a forward is open, so on
 		// this way out nothing else would ever close it. Closing it closes
@@ -1060,6 +1064,66 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 	go t.recordListenAddresses(m, tunnel, client, boundPort)
 
 	return t.acceptForwards(m, tunnel, client, opened)
+}
+
+// askForForwards is openForwards with an end to the wait. The library waits on
+// the answer to each request with no bound and no way to stop waiting
+// (ssh/tcpip.go, Client.Listen), so a server that completes the handshake and
+// then answers neither yes nor no would hold the attempt, and the connection,
+// until TCP gives up. Nothing else can end it from outside: the client is kept
+// on the tunnel only once a forward is open, so Stop finds none to close, and
+// the monitor finds none to check.
+//
+// The wait ends on whichever comes first of the answer, a stop and the bound.
+// The bound is the timeout of the client configuration, the one the dial and
+// the handshake of the same connection are held to, because asking for the
+// port is the last step of making that connection and a server that answered
+// the handshake in time has no reason to take longer over a reply to one
+// request. A configuration with no timeout leaves the dial and the handshake
+// unbounded as well, and the request with them.
+//
+// Either way out other than the answer closes the client, which is what fails
+// the request that is still waiting, and the goroutine asking is waited for so
+// that it does not outlive the attempt. A stop is errTunnelStopped, so the
+// caller writes nothing to a row that is going away. The bound passing is a
+// timeout and wraps os.ErrDeadlineExceeded, so the row carries the code of a
+// timeout and not the one of a refused port: the server never refused it.
+func (t *SSHTunnel) askForForwards(client *ssh.Client) (*openForwards, error) {
+	type answer struct {
+		opened *openForwards
+		err    error
+	}
+
+	answered := make(chan answer, 1)
+	go func() {
+		opened, err := t.openForwards(client)
+		answered <- answer{opened: opened, err: err}
+	}()
+
+	timeout := t.Config.Timeout
+
+	var expired <-chan time.Time
+	if timeout > 0 {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		expired = timer.C
+	}
+
+	select {
+	case a := <-answered:
+		return a.opened, a.err
+	case <-t.done:
+		_ = client.Close()
+		<-answered
+
+		return nil, errTunnelStopped
+	case <-expired:
+		_ = client.Close()
+		<-answered
+
+		return nil, fmt.Errorf("the SSH server did not answer the request to open the forwarded port within %v: %w",
+			timeout, os.ErrDeadlineExceeded)
+	}
 }
 
 // openForwards asks the SSH server to open both addresses of the bind scope
