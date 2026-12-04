@@ -715,10 +715,14 @@ func hostKeyRefusal(err error) *HostKeyError {
 // reading a fingerprint once is cheap, while a trust fixed on the wrong key is
 // never noticed at all.
 //
-// Whatever was presented is written to the Host row so that there is something
+// A key that is refused is written to the Host row so that there is something
 // to show and to approve. It is written under PendingHostKey and never under
 // HostKey, because nothing this end sees makes a key the right one; the only
 // thing that does is a person who compared the fingerprint with the server.
+// It is written only while the row is still trusted on the key this handshake
+// was built on, since a row whose trust moved in the meantime has had its
+// question answered, and the tunnel built again on the new trust writes down
+// whatever it is shown then.
 //
 // What the trust is compared against is read here, where the tunnel is built,
 // and not in the callback. A key approved in the meantime changes the
@@ -743,7 +747,19 @@ func (m *Manager) hostKeyCallback(host *models.Host) ssh.HostKeyCallback {
 			refusal.Status = StatusHostKeyMismatch
 		}
 
-		err := m.db.Model(&models.Host{}).Where("id = ?", hostID).
+		// The key is written only while the row is still trusted on what this
+		// handshake was built on. An approval saved between the two moves the
+		// trust and empties the key waiting, and a key written after it would
+		// be the one just approved, waiting under the key it is trusted as.
+		// Such a row is left alone and the refusal still stands: this
+		// connection was made on the trust it had, and the change of trust is
+		// what makes the reconcile pass build the tunnel again, which checks
+		// the key against the new trust and writes down whatever it is shown
+		// then. The trust is read through COALESCE for the reason
+		// hostKeysWaiting in the api package gives: a row written before the
+		// column existed holds NULL, which equals nothing.
+		err := m.db.Model(&models.Host{}).
+			Where("id = ? AND COALESCE(host_key, '') = ?", hostID, trusted).
 			Update("pending_host_key", presented).Error
 		if err != nil {
 			// The connection is refused either way. A key that could not be
