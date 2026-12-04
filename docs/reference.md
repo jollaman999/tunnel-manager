@@ -4208,9 +4208,10 @@ The key is read from the file the **Encryption key file** setting names,
 startup creates a 32 byte key with permission `0600`; if it does, it is read as
 it is.
 
-> **Lose the key and no stored password can be read again.** There is nothing to
-> do about it but register every Host once more. Back the key file up together
-> with the database file, or the two will not match.
+> **Lose the key and no stored password or private key can be read again.** There
+> is nothing to do about it but register every Host once more, or import an export
+> taken before. Back the key file up together with the database file, or the two
+> will not match.
 
 If the key file can be read by the group or by others, the startup refuses to go
 on. Narrow it with `chmod 600` and start again. On Windows the ACL of the key
@@ -4220,12 +4221,21 @@ the log files and the directories this program makes for them. A key file or a
 key directory that is owned by another account is refused, since its owner can
 read it whatever its ACL says (see [Installing as a service](#installing-as-a-service)).
 
-If the key opens none of the stored passwords and at least one of them is marked
-as having been encrypted, the startup stops rather than serving an API that looks
-healthy while no Host can be connected to. If it opens some but not all, the ones
-it does not open are named in a warning, their tunnels are not built, and the
-stored values are left untouched: a password that does not open exists nowhere
-else and is gone once it is written over. Set those through the API again.
+The startup reads the password, the private key and the passphrase of every Host
+with the key. If the key opens none of them and at least one of them is marked as
+having been encrypted, the startup stops rather than serving an API that looks
+healthy while no Host can be connected to, and that goes for Hosts registered
+with a private key and no password as much as for those with a password. Put the
+key file they were stored with back in place. The API does not come up until it
+is, so with that file lost the way on is to move the database file aside, start
+afresh, and register the Hosts once more or import an export of them (see
+[Export and import](#export-and-import)): an export is sealed with a password of
+its own and not with this key. If the key opens some but not all, the Hosts it
+does not open are named in a warning, their tunnels are not built, and the stored
+values are left untouched: a value that does not open exists nowhere else and is
+gone once it is written over. Set those through the API again. While the service
+runs, such a value is named in the log the first time a tunnel needs it, and not
+again on every reconcile pass until it is replaced.
 
 The path in this setting is read against the directory the database file is in,
 so the default puts the key in `keys/` next to the database. It has to stay

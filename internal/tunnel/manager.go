@@ -166,6 +166,12 @@ type Manager struct {
 	// with it. What is kept and when it is read again is at signerCache.
 	signers signerCache
 
+	// undecryptable holds the sealed values of the Hosts that did not open
+	// with the encryption key in use and have been reported, so that each is
+	// reported once rather than on every pass. What is kept and when it is let
+	// go is at undecryptableValues.
+	undecryptable undecryptableValues
+
 	// startEndWait is how long a stop waits for the Starts of the tunnels it
 	// stopped (waitForStarts). It is StartEndWaitLimit, and a field so that a
 	// test can wait less.
@@ -259,6 +265,93 @@ func (c *signerCache) retain(hosts map[uint]*models.Host) {
 	}
 }
 
+// The sealed values of a Host, by the name a line about one of them gives it.
+const (
+	sealedPassword      = "password" // hook:allow
+	sealedPrivateKey    = "private key"
+	sealedKeyPassphrase = "key passphrase"
+)
+
+// sealedValueOf returns the value of the Host the name stands for, as the row
+// stores it.
+func sealedValueOf(host *models.Host, what string) string {
+	switch what {
+	case sealedPassword:
+		return host.Password
+	case sealedPrivateKey:
+		return host.PrivateKey
+	case sealedKeyPassphrase:
+		return host.KeyPassphrase
+	}
+
+	return ""
+}
+
+// undecryptableValues keeps, for every Host, the stored values of it that did
+// not open with the encryption key in use and have been reported.
+//
+// Opening such a value gives the same answer every time: the key is fixed for
+// the life of the process, and the value is what the row holds. Every pass
+// opens the credentials of a Host once for each of its tunnels and once more
+// for every route that passes through it, so without this one value that does
+// not open writes a line for each of them on every pass, which over a day is a
+// log filled with nothing new. Only that line is held back. Every try still
+// fails, and the line the failed try is reported on still says why.
+//
+// An entry is matched against the value as the row stores it, sealed, the way
+// signerCache matches its entries, so a value replaced by another that does
+// not open either is reported afresh. retain lets an entry go once the row no
+// longer holds that value, which is a Host removed or a value replaced, so
+// what is kept never outgrows the Hosts and a value that comes back after
+// another was stored in between is reported again.
+type undecryptableValues struct {
+	mu      sync.Mutex
+	entries map[undecryptableKey]string
+}
+
+type undecryptableKey struct {
+	hostID uint
+	what   string
+}
+
+// firstReport records that the stored value of the Host did not open, and
+// reports whether it is to be logged, which it is unless this same value was
+// recorded already.
+func (c *undecryptableValues) firstReport(hostID uint, what, stored string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	key := undecryptableKey{hostID: hostID, what: what}
+
+	recorded, ok := c.entries[key]
+	if ok && recorded == stored {
+		return false
+	}
+
+	if c.entries == nil {
+		c.entries = make(map[undecryptableKey]string)
+	}
+
+	c.entries[key] = stored
+
+	return true
+}
+
+// retain lets go of every entry whose value the Host no longer holds, or whose
+// Host is not among hosts any more. A reconcile pass calls it with the Hosts it
+// read.
+func (c *undecryptableValues) retain(hosts map[uint]*models.Host) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for key, stored := range c.entries {
+		host, ok := hosts[key.hostID]
+		if !ok || sealedValueOf(host, key.what) != stored {
+			delete(c.entries, key)
+		}
+	}
+}
+
 // desiredCounts is how many of each sort of forward should be running.
 type desiredCounts struct {
 	tunnels       int
@@ -324,12 +417,14 @@ func (m *Manager) hostPassword(host *models.Host) (string, error) {
 	}
 
 	if !errors.Is(err, crypto.ErrNotEncrypted) {
-		m.logger.Error("the stored password of the Host does not decrypt with the encryption key in use, "+
-			"leaving it as it is. Check that the configured key file is the one the password was stored with",
-			logid.TunnelHostPasswordUndecryptable.Field(),
-			zap.Uint("host_id", host.ID),
-			zap.String("host_ip", host.Address),
-			zap.Error(err))
+		if m.undecryptable.firstReport(host.ID, sealedPassword, host.Password) {
+			m.logger.Error("the stored password of the Host does not decrypt with the encryption key in use, "+
+				"leaving it as it is. Check that the configured key file is the one the password was stored with",
+				logid.TunnelHostPasswordUndecryptable.Field(),
+				zap.Uint("host_id", host.ID),
+				zap.String("host_ip", host.Address),
+				zap.Error(err))
+		}
 		return "", fmt.Errorf("failed to decrypt the stored password of the Host (host_id=%d): %w", host.ID, err)
 	}
 
@@ -403,12 +498,12 @@ func (m *Manager) hostCredentials(host *models.Host) (hostCreds, error) {
 		return hostCreds{}, err
 	}
 
-	privateKey, err := m.hostSealed(host, "private key", host.PrivateKey)
+	privateKey, err := m.hostSealed(host, sealedPrivateKey)
 	if err != nil {
 		return hostCreds{}, err
 	}
 
-	passphrase, err := m.hostSealed(host, "key passphrase", host.KeyPassphrase)
+	passphrase, err := m.hostSealed(host, sealedKeyPassphrase)
 	if err != nil {
 		return hostCreds{}, err
 	}
@@ -497,12 +592,12 @@ func (m *Manager) hostSigner(host *models.Host) (ssh.Signer, error) {
 	kept, ok := m.signers.lookup(host.ID, host.PrivateKey, host.KeyPassphrase)
 	signer, err := kept.signer, kept.err
 	if !ok {
-		keyPEM, sealErr := m.hostSealed(host, "private key", host.PrivateKey)
+		keyPEM, sealErr := m.hostSealed(host, sealedPrivateKey)
 		if sealErr != nil {
 			return nil, sealErr
 		}
 
-		passphrase, sealErr := m.hostSealed(host, "key passphrase", host.KeyPassphrase)
+		passphrase, sealErr := m.hostSealed(host, sealedKeyPassphrase)
 		if sealErr != nil {
 			return nil, sealErr
 		}
@@ -535,7 +630,12 @@ func (m *Manager) hostSigner(host *models.Host) (ssh.Signer, error) {
 // encryption key, and overwriting it would destroy the key it holds. A value
 // that was never sealed is one somebody put into the row by hand, and it is
 // used as it stands.
-func (m *Manager) hostSealed(host *models.Host, what string, stored string) (string, error) {
+//
+// A value that does not open is reported the first time it is met and not
+// again while the row holds it (undecryptableValues). The error is returned
+// every time.
+func (m *Manager) hostSealed(host *models.Host, what string) (string, error) {
+	stored := sealedValueOf(host, what)
 	if stored == "" {
 		return "", nil
 	}
@@ -549,13 +649,15 @@ func (m *Manager) hostSealed(host *models.Host, what string, stored string) (str
 		return stored, nil
 	}
 
-	m.logger.Error("the stored "+what+" of the Host does not decrypt with the encryption key in use, "+
-		"leaving it as it is. Check that the configured key file is the one it was stored with",
-		logid.TunnelHostSecretUndecryptable.Field(),
-		zap.String("secret", what),
-		zap.Uint("host_id", host.ID),
-		zap.String("host_ip", host.Address),
-		zap.Error(err))
+	if m.undecryptable.firstReport(host.ID, what, stored) {
+		m.logger.Error("the stored "+what+" of the Host does not decrypt with the encryption key in use, "+
+			"leaving it as it is. Check that the configured key file is the one it was stored with",
+			logid.TunnelHostSecretUndecryptable.Field(),
+			zap.String("secret", what),
+			zap.Uint("host_id", host.ID),
+			zap.String("host_ip", host.Address),
+			zap.Error(err))
+	}
 
 	return "", fmt.Errorf("failed to decrypt the stored %s of the Host (host_id=%d): %w", what, host.ID, err)
 }

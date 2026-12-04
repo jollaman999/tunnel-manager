@@ -686,8 +686,9 @@ func (w *logFileWriter) empty(path string) error {
 	return nil
 }
 
-// storedPasswordCheck holds what the stored passwords answered when they were
-// read with the encryption key in use.
+// storedPasswordCheck holds what the sealed values of the Hosts answered when
+// they were read with the encryption key in use. Each count is of Hosts: a Host
+// is counted under every answer one of its values gave.
 type storedPasswordCheck struct {
 	decrypted          int
 	notEncrypted       int
@@ -695,36 +696,65 @@ type storedPasswordCheck struct {
 	hostsThatDoNotOpen []uint
 }
 
-// checkStoredPasswords sorts the stored password of every Host into one that
-// opens with the key in use, one that was stored before passwords were
-// encrypted, and one that does not open. A value that does not open is counted
+// checkStoredPasswords sorts the sealed values of every Host into ones that
+// open with the key in use, ones that were stored before passwords were
+// encrypted, and ones that do not open. A value that does not open is counted
 // separately when it carries the marker that Encrypt writes, because only then
 // is it certain that it was encrypted at all.
+//
+// The values are the password, the private key and the passphrase of the key,
+// which are the three a Host row holds sealed with this key. A Host registered
+// with a key and no password holds nothing in the first, and read alone it
+// would leave an installation of such Hosts with nothing to check the key
+// against, so a key file lost with it would go unnoticed while no tunnel of it
+// could be built. An empty value is a Host that carries none and is passed
+// over.
 func checkStoredPasswords(hosts []models.Host, cipher *crypto.Cipher) storedPasswordCheck {
 	var check storedPasswordCheck
 
 	for _, host := range hosts {
-		_, err := cipher.Decrypt(host.Password)
-		switch {
-		case err == nil:
-			check.decrypted++
-		case errors.Is(err, crypto.ErrNotEncrypted):
-			check.notEncrypted++
-		default:
-			check.hostsThatDoNotOpen = append(check.hostsThatDoNotOpen, host.ID)
-			if crypto.IsEncrypted(host.Password) {
-				check.markedNotOpened++
+		var opened, notEncrypted, notOpened, markedNotOpened bool
+
+		for _, stored := range []string{host.Password, host.PrivateKey, host.KeyPassphrase} {
+			if stored == "" {
+				continue
 			}
+
+			_, err := cipher.Decrypt(stored)
+			switch {
+			case err == nil:
+				opened = true
+			case errors.Is(err, crypto.ErrNotEncrypted):
+				notEncrypted = true
+			default:
+				notOpened = true
+				if crypto.IsEncrypted(stored) {
+					markedNotOpened = true
+				}
+			}
+		}
+
+		if opened {
+			check.decrypted++
+		}
+		if notEncrypted {
+			check.notEncrypted++
+		}
+		if notOpened {
+			check.hostsThatDoNotOpen = append(check.hostsThatDoNotOpen, host.ID)
+		}
+		if markedNotOpened {
+			check.markedNotOpened++
 		}
 	}
 
 	return check
 }
 
-// keyIsWrong reports whether the key in use is not the one the stored passwords
+// keyIsWrong reports whether the key in use is not the one the stored values
 // were sealed with. A process holds a single key, so a wrong one fails every
-// Host at once, and one password that opens is proof that the key is the right
-// one.
+// Host at once, and one value that opens, whichever of the three it is, is
+// proof that the key is the right one.
 //
 // Only a value carrying the marker proves the opposite. The marker holds a ':',
 // which the base64 alphabet does not, so a marked value can be nothing but the
@@ -739,9 +769,15 @@ func (c storedPasswordCheck) keyIsWrong() bool {
 }
 
 // checkEncryptionKey stops the startup when the configured key file opens none
-// of the stored passwords. Every tunnel needs a password that opens, so keeping
-// the process up with the wrong key would serve an API that looks healthy while
-// no Host can be connected to.
+// of the stored passwords and private keys. Every tunnel needs a password or a
+// key that opens, so keeping the process up with the wrong key would serve an
+// API that looks healthy while no Host can be connected to.
+//
+// The way on that the refusal names is the key file and nothing served by this
+// process, since the refusal keeps the API from coming up. Without that file
+// the values cannot be read by anything, and what is left is a database file
+// started afresh, with the Hosts registered once more or imported from an
+// export, which is sealed with a password of its own and not with this key.
 func checkEncryptionKey(db *gorm.DB, cipher *crypto.Cipher, logger *zap.Logger, keyFile string) {
 	var hosts []models.Host
 
@@ -758,10 +794,11 @@ func checkEncryptionKey(db *gorm.DB, cipher *crypto.Cipher, logger *zap.Logger, 
 	check := checkStoredPasswords(hosts, cipher)
 
 	if check.keyIsWrong() {
-		logger.Fatal("the configured key file opens none of the stored passwords, so it is not the key "+
-			"they were encrypted with. Put the key file that the passwords were stored with back in place, "+
-			"or set the password of every Host again through the API. Starting against another key is "+
-			"refused because no tunnel could be built and no stored password could be read",
+		logger.Fatal("the configured key file opens none of the stored passwords and private keys, so it is "+
+			"not the key they were encrypted with. Put the key file that they were stored with back in place. "+
+			"Starting against another key is refused because no tunnel could be built and none of them could "+
+			"be read. Without that key file nothing can read them again: move the database file aside, start "+
+			"afresh and register the Hosts once more, or import an export of them",
 			logid.EncryptionKeyOpensNoStoredPassword.Field(),
 			zap.String("key_file", keyFile),
 			zap.Int("hosts", len(hosts)),
@@ -769,12 +806,13 @@ func checkEncryptionKey(db *gorm.DB, cipher *crypto.Cipher, logger *zap.Logger, 
 			zap.Uints("host_ids_that_do_not_open", check.hostsThatDoNotOpen))
 	}
 
-	// Whatever the reason a password does not open, the operator does the same
-	// thing about it, so it is one message and not one per reason.
+	// Whatever the reason a value does not open, and whichever of the three it
+	// is, the operator does the same thing about it, so it is one message and
+	// not one per reason.
 	if len(check.hostsThatDoNotOpen) > 0 {
-		logger.Warn("the stored password of these Hosts does not open with the encryption key in use, so no "+
-			"tunnel is built for them. Set their password again through the API. The stored value is left as "+
-			"it is, because a password that does not open exists nowhere else and is gone once it is written over",
+		logger.Warn("the stored password or private key of these Hosts does not open with the encryption key in "+
+			"use, so no tunnel is built for them. Set it again through the API. The stored value is left as it "+
+			"is, because a value that does not open exists nowhere else and is gone once it is written over",
 			logid.EncryptionStoredPasswordDoesNotOpen.Field(),
 			zap.String("key_file", keyFile),
 			zap.Int("hosts_that_do_not_open", len(check.hostsThatDoNotOpen)),
@@ -784,12 +822,13 @@ func checkEncryptionKey(db *gorm.DB, cipher *crypto.Cipher, logger *zap.Logger, 
 
 	switch {
 	case check.decrypted > 0:
-		logger.Info("the encryption key opens the stored passwords",
+		logger.Info("the encryption key opens the stored passwords and private keys",
 			logid.EncryptionKeyOpensStoredPasswords.Field(),
 			zap.String("key_file", keyFile),
 			zap.Int("hosts_that_open", check.decrypted))
 	case len(check.hostsThatDoNotOpen) == 0:
-		logger.Info("no stored password is encrypted, so there is nothing to check the encryption key against",
+		logger.Info("no stored password or private key is encrypted, so there is nothing to check the "+
+			"encryption key against",
 			logid.EncryptionNoStoredPasswordEncrypted.Field(),
 			zap.Int("hosts", len(hosts)))
 	}
@@ -2355,9 +2394,10 @@ func serve() bool {
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
 
-	// The stored passwords are read before any tunnel is built, so a key that
-	// opens none of them stops the startup here instead of letting every Host
-	// fail one SSH attempt at a time behind an API that answers normally.
+	// The stored passwords and private keys are read before any tunnel is
+	// built, so a key that opens none of them stops the startup here instead of
+	// letting every Host fail one SSH attempt at a time behind an API that
+	// answers normally.
 	checkEncryptionKey(db, cipher, logger, set.SecurityKeyFile)
 
 	// The account is set up before anything is served and before any tunnel is

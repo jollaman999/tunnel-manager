@@ -155,3 +155,119 @@ func TestCheckStoredPasswordsAcceptsTheKeyWhenNothingCarriesTheMarker(t *testing
 		t.Fatal("the key was reported as the wrong one although no stored password is marked as encrypted")
 	}
 }
+
+// TestCheckStoredPasswordsReportsAWrongKeyWhenNoPrivateKeyOpens covers an
+// installation whose Hosts carry a private key and no password. The key and its
+// passphrase are sealed with the same encryption key the password is, so a key
+// file that opens none of them is the wrong one in the same way, and a check
+// that read the password alone would find nothing to check and let it start.
+func TestCheckStoredPasswordsReportsAWrongKeyWhenNoPrivateKeyOpens(t *testing.T) {
+	stored := newTestCipher(t)
+	inUse := newTestCipher(t)
+
+	hosts := []models.Host{
+		{ID: 1, Address: "192.0.2.1", PrivateKey: encryptedWith(t, stored, "test-private-key")},
+		{
+			ID:            2,
+			Address:       "192.0.2.2",
+			PrivateKey:    encryptedWith(t, stored, "test-private-key-2"),
+			KeyPassphrase: encryptedWith(t, stored, "test-passphrase"),
+		},
+	}
+
+	check := checkStoredPasswords(hosts, inUse)
+
+	if check.decrypted != 0 {
+		t.Fatalf("%d Hosts opened with a key that sealed none of their values", check.decrypted)
+	}
+	if len(check.hostsThatDoNotOpen) != 2 {
+		t.Fatalf("the Hosts that do not open were reported as %v, want [1 2]", check.hostsThatDoNotOpen)
+	}
+	if check.markedNotOpened != 2 {
+		t.Fatalf("%d of the Hosts that do not open were reported as marked, want 2", check.markedNotOpened)
+	}
+	if !check.keyIsWrong() {
+		t.Fatal("a key that opens none of the sealed private keys was not reported as the wrong one")
+	}
+}
+
+// TestCheckStoredPasswordsReadsEverySealedValueOfAHost pins which values of a
+// Host the check reads: the password, the private key and the passphrase. A
+// value that opens is proof of the key whichever of the three it is, and one
+// that does not open puts its Host among those reported whichever it is.
+func TestCheckStoredPasswordsReadsEverySealedValueOfAHost(t *testing.T) {
+	inUse := newTestCipher(t)
+	other := newTestCipher(t)
+
+	cases := []struct {
+		name         string
+		host         models.Host
+		opens        bool
+		doesNotOpen  bool
+		markedFailed bool
+	}{
+		{
+			name:  "a private key that opens",
+			host:  models.Host{ID: 1, PrivateKey: encryptedWith(t, inUse, "test-private-key")},
+			opens: true,
+		},
+		{
+			name: "a passphrase that opens beside a key that opens",
+			host: models.Host{
+				ID:            1,
+				PrivateKey:    encryptedWith(t, inUse, "test-private-key"),
+				KeyPassphrase: encryptedWith(t, inUse, "test-passphrase"),
+			},
+			opens: true,
+		},
+		{
+			name: "a passphrase that does not open beside a key that opens",
+			host: models.Host{
+				ID:            1,
+				PrivateKey:    encryptedWith(t, inUse, "test-private-key"),
+				KeyPassphrase: encryptedWith(t, other, "test-passphrase"),
+			},
+			opens:        true,
+			doesNotOpen:  true,
+			markedFailed: true,
+		},
+		{
+			name: "a password that opens beside a private key that does not",
+			host: models.Host{
+				ID:         1,
+				Password:   encryptedWith(t, inUse, "test-password"),
+				PrivateKey: encryptedWith(t, other, "test-private-key"),
+			},
+			opens:        true,
+			doesNotOpen:  true,
+			markedFailed: true,
+		},
+		{
+			// A key put into the row by hand is used as it stands, so it is
+			// neither proof of the key nor a value that does not open.
+			name: "a private key stored in the clear",
+			host: models.Host{ID: 1, PrivateKey: "-----BEGIN TEST KEY-----\nnot base64\n-----END TEST KEY-----"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			check := checkStoredPasswords([]models.Host{tc.host}, inUse)
+
+			if (check.decrypted == 1) != tc.opens {
+				t.Errorf("%d Hosts were counted as opening, want opening %v", check.decrypted, tc.opens)
+			}
+			if (len(check.hostsThatDoNotOpen) == 1) != tc.doesNotOpen {
+				t.Errorf("the Hosts that do not open were reported as %v, want not opening %v",
+					check.hostsThatDoNotOpen, tc.doesNotOpen)
+			}
+			if (check.markedNotOpened == 1) != tc.markedFailed {
+				t.Errorf("%d Hosts were counted as holding a marked value that does not open, want %v",
+					check.markedNotOpened, tc.markedFailed)
+			}
+			if check.keyIsWrong() {
+				t.Fatal("the key was reported as the wrong one although it opens a value or none is marked")
+			}
+		})
+	}
+}

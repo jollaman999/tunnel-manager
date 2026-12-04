@@ -321,8 +321,10 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 	}
 
 	// The keys of Hosts that have been removed are let go here, since nothing
-	// connects with them any more.
+	// connects with them any more, and so is the record of a value that did
+	// not open once its Host is removed or the value replaced.
 	m.signers.retain(hostByID)
+	m.undecryptable.retain(hostByID)
 
 	desired, err := m.desiredTunnelsOf(hostByID)
 	if err != nil {
@@ -379,7 +381,8 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 		// A credential that does not decrypt, of the Host or of a Host its
 		// route passes through, says nothing about whether the settings
 		// changed, and a tunnel restarted on it could not be started again. It
-		// keeps running on what it has. hostCredentials logs why.
+		// keeps running on what it has. hostCredentials logs why, the first
+		// time the value is met.
 		creds, err := m.hostCredentials(want.host)
 		if err != nil || route.err != nil {
 			result.Failed++

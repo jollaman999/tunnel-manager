@@ -730,15 +730,18 @@ func TestTheLevelHandleChangesWhatIsWrittenWithoutARestart(t *testing.T) {
 }
 
 // The encryption key check reads the Hosts through gorm, which is served here
-// by a fake driver that answers every query with the stored passwords. Only the
-// id and the password are handed back, because that is all the check reads.
+// by a fake driver that answers every query with the stored passwords and
+// keys. Only the id and the three sealed values are handed back, because that
+// is all the check reads.
 
 type hostRows struct {
 	hosts []models.Host
 	next  int
 }
 
-func (r *hostRows) Columns() []string { return []string{"id", "password"} }
+func (r *hostRows) Columns() []string {
+	return []string{"id", "password", "private_key", "key_passphrase"}
+}
 
 func (r *hostRows) Close() error { return nil }
 
@@ -752,6 +755,8 @@ func (r *hostRows) Next(dest []driver.Value) error {
 
 	dest[0] = int64(host.ID)
 	dest[1] = host.Password
+	dest[2] = host.PrivateKey
+	dest[3] = host.KeyPassphrase
 
 	return nil
 }
@@ -870,6 +875,36 @@ func TestCheckEncryptionKeyStopsTheStartupWhenAMarkedPasswordDoesNotOpen(t *test
 	}
 }
 
+// TestCheckEncryptionKeyStopsTheStartupWhenAMarkedPrivateKeyDoesNotOpen is the
+// case above for an installation whose Hosts carry a private key and no
+// password, which is what a database moved or restored without its key file
+// and started on the key the startup then made looks like. Every tunnel of it
+// needs a key that opens just as much, so it is refused the same way, with the
+// same line.
+func TestCheckEncryptionKeyStopsTheStartupWhenAMarkedPrivateKeyDoesNotOpen(t *testing.T) {
+	stored := newTestCipher(t)
+	inUse := newTestCipher(t)
+
+	hosts := []models.Host{
+		{ID: 1, PrivateKey: encryptedWith(t, stored, "test-private-key")},
+		{
+			ID:            2,
+			PrivateKey:    encryptedWith(t, stored, "test-private-key-2"),
+			KeyPassphrase: encryptedWith(t, stored, "test-passphrase"),
+		},
+	}
+
+	stopped, logs := runCheckEncryptionKey(t, newHostDB(t, hosts, nil), inUse, "/keys/tunnel-manager.key")
+
+	if !stopped {
+		t.Fatalf("the startup went on although the key opens none of the sealed private keys, logged: %v",
+			logs.AllUntimed())
+	}
+	if !loggedAtLeast(logs, zapcore.FatalLevel, "opens none of the stored passwords") {
+		t.Fatalf("the reason the startup stopped was not logged, logged: %v", logs.AllUntimed())
+	}
+}
+
 // TestAPlaintextPasswordThatLooksEncodedDoesNotBlockTheStartup guards the
 // regression eaafaf9 fixed. A password stored before passwords were encrypted
 // carries no marker, and one that happens to be spelled in base64 characters
@@ -945,7 +980,7 @@ func TestCheckEncryptionKeyHasNothingToCheckWhenNoPasswordIsEncrypted(t *testing
 	if stopped {
 		t.Fatalf("the startup was stopped although no stored password is encrypted, logged: %v", logs.AllUntimed())
 	}
-	if !loggedAtLeast(logs, zapcore.InfoLevel, "no stored password is encrypted") {
+	if !loggedAtLeast(logs, zapcore.InfoLevel, "no stored password or private key is encrypted") {
 		t.Fatalf("a deployment that holds no encrypted password was not reported as such, logged: %v",
 			logs.AllUntimed())
 	}
