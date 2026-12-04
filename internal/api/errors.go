@@ -305,6 +305,7 @@ const (
 	errImportJumpsStoreFailed errorCode = "import.jumps.store_failed"
 
 	errUninstallPasswordWrong errorCode = "uninstall.password.wrong"
+	errUninstallRunning       errorCode = "uninstall.running"
 )
 
 // errorBody is the body of every answer that says no.
@@ -646,6 +647,7 @@ var errorMessages = map[errorCode]string{
 
 	// Removing the installation.
 	errUninstallPasswordWrong: "The password does not open this account",
+	errUninstallRunning:       "Another uninstall is already under way, so this one stopped nothing and removed nothing",
 }
 
 // failure writes a refusal.

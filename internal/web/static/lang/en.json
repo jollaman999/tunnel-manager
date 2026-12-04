@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} is not a scope. Use one of {scopes}",
   "error.token.scopes.empty.error": "Give the token at least one scope",
   "error.uninstall.password.wrong.error": "The password does not open this account",
+  "error.uninstall.running.error": "Another uninstall is already under way, so this one stopped nothing and removed nothing",
   "error.update.check_failed.error": "The newest release could not be read: {reason}",
   "error.update.install_failed.error": "The install could not be started: {reason}",
   "error.update.install_running.error": "An install is already running, and nothing else was started. This service is restarted at the end of it, so load the page again once it answers",

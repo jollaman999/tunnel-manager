@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} не является областью. Используйте одну из {scopes}",
   "error.token.scopes.empty.error": "Дайте токену хотя бы одну область",
   "error.uninstall.password.wrong.error": "Пароль не открывает эту учётную запись",
+  "error.uninstall.running.error": "Другое удаление установки уже идёт, поэтому этот запрос ничего не остановил и ничего не удалил",
   "error.update.check_failed.error": "Не удалось прочитать самый новый выпуск: {reason}",
   "error.update.install_failed.error": "Не удалось начать установку: {reason}",
   "error.update.install_running.error": "Установка уже идёт, поэтому ничего нового не запущено. В конце неё эта служба перезапускается; откройте страницу заново, когда она снова ответит",

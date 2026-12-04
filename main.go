@@ -2427,9 +2427,11 @@ func serve() bool {
 	// the time this is closed, and what follows is the same shutdown a signal
 	// runs, so the API is taken down in order and the logs are flushed.
 	//
-	// The close is guarded because a second uninstall would otherwise panic on
-	// a channel that is already closed. Nothing is left for it to do anyway:
-	// the first one closed the database, so it cannot even check a password.
+	// The handler lets one uninstall past its password and answers every other
+	// with a conflict, so this is closed once. The close is guarded all the
+	// same, so that a second call reaching it by some other way ends the
+	// process the once it was going to end anyway rather than panic on a
+	// channel that is already closed.
 	uninstalled := make(chan struct{})
 
 	var uninstallOnce sync.Once

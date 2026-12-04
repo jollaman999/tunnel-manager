@@ -2345,6 +2345,13 @@ touched. A session left open on an unattended screen is otherwise one press away
 from this, and a password is the one thing a passer-by cannot supply. A wrong one
 answers `401` and stops nothing.
 
+**One uninstall runs.** Of the calls whose password opens the account, the first
+goes on and every other one, sent beside it or in the seconds before the process
+ends, answers `409` with `error_code` `uninstall.running` and stops nothing. The
+place is taken only once the password has been checked, so a wrong password
+never holds it: the right one sent after it, or at the same moment, still goes
+through.
+
 The order matters and is fixed: the reconcile loop is stopped first, because it
 is what starts tunnels again; then the tunnels come down, so no listener is left
 behind on a remote host; then the database is closed and the files go; then the
@@ -2593,6 +2600,7 @@ What goes wrong, and what it looks like:
 | `400 The settings are refused: ...` | A setting broke one of the rules above. Nothing was stored. |
 | `400 The field ip was renamed to address. Send address instead` | The body still names a field by the name it had before v3.14.0 (`ip`, `service_ip` or `target_ip`), and `error_code` is `request.field_renamed`. Nothing was stored. |
 | `401 The password does not open this account` | The uninstall carried the wrong password. Nothing was stopped and nothing was removed. |
+| `409 Another uninstall is already under way...` | Another uninstall got past its password first, and `error_code` is `uninstall.running`. This one stopped nothing and removed nothing; the other one ends the process a few seconds later. |
 
 Every answer has the same shape: `{"success":true,"data":...}` or
 `{"success":false,"error":"..."}`. An answer that says no carries two fields

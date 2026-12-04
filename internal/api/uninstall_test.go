@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1117,5 +1118,231 @@ func TestUninstallRemovesWhatTheUpdatesLeft(t *testing.T) {
 	files := h.installedFiles()
 	if last := files[len(files)-1]; last.WhatCode != textUninstallLog {
 		t.Errorf("the last file removed is %s (%s), want the log file", last.Path, last.What)
+	}
+}
+
+// uninstallRounds is how many times the tests below send their calls at once.
+// A race between two calls is lost on some rounds and won on others, so one
+// round that passes says little; on the code these tests were written against,
+// twenty rounds out of twenty let both calls through.
+const uninstallRounds = 30
+
+// sendUninstallsAtOnce sends one uninstall per password at the same moment, on
+// one session, and returns the status and the error_code of each answer in the
+// order the passwords were handed in.
+func sendUninstallsAtOnce(h *UninstallHandler, passwords ...string) ([]int, []string) {
+	limiter := accountPasswordLimiter(NewAuthHandler(nil, zap.NewNop(), ""))
+	e := echo.New()
+
+	var next atomic.Int32
+
+	statuses := make([]int, len(passwords))
+	errorCodes := make([]string, len(passwords))
+
+	sendAtOnce(len(passwords), func() int {
+		i := int(next.Add(1)) - 1
+
+		req := httptest.NewRequest(http.MethodPost, "/api/uninstall",
+			strings.NewReader(`{"password":"`+passwords[i]+`"}`))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+		c.Set(contextUserIDKey, uint(1))
+		c.Set(contextPasswordLimiterKey, limiter)
+
+		err := h.Uninstall(c)
+		if err != nil {
+			return 0
+		}
+
+		var body errorBody
+
+		if rec.Code != http.StatusOK && json.Unmarshal(rec.Body.Bytes(), &body) == nil {
+			errorCodes[i] = string(body.Code)
+		}
+
+		statuses[i] = rec.Code
+
+		return rec.Code
+	})
+
+	return statuses, errorCodes
+}
+
+// countExits replaces the end of the process with a counter, so that a second
+// uninstall that got through shows up as a second exit rather than as a panic
+// on the channel the first one closed.
+func countExits(h *UninstallHandler) *atomic.Int32 {
+	var exits atomic.Int32
+
+	h.exit = func() {
+		exits.Add(1)
+	}
+
+	return &exits
+}
+
+// stepsTaken counts each step an uninstall took.
+func stepsTaken(steps *uninstallSteps) map[string]int {
+	names, _ := steps.taken()
+
+	counts := map[string]int{}
+
+	for _, name := range names {
+		counts[name]++
+	}
+
+	return counts
+}
+
+// TestUninstallsSentAtOnceRunOnce is two presses of the button, or a press and
+// a script, arriving together with the right password. One of them stops the
+// tunnels, closes the database and removes the files; the other is refused as
+// a conflict and touches nothing, so nothing is stopped twice, no file is
+// removed twice and the process is not ended twice.
+func TestUninstallsSentAtOnceRunOnce(t *testing.T) {
+	exitCounters := []*atomic.Int32{}
+	exitAfter := time.Duration(0)
+
+	for round := 1; round <= uninstallRounds; round++ {
+		inst := newInstallation(t)
+		h, steps, _, _ := newUninstallHandler(t, inst)
+		exitCounters = append(exitCounters, countExits(h))
+		exitAfter = h.exitAfter
+
+		codes, errorCodes := sendUninstallsAtOnce(h, uninstallPassword, uninstallPassword)
+
+		ran, refused := 0, 0
+
+		for i, code := range codes {
+			switch code {
+			case http.StatusOK:
+				ran++
+			case http.StatusConflict:
+				refused++
+
+				if errorCodes[i] != "uninstall.running" {
+					t.Errorf("round %d: a refused uninstall answered error_code %q, want %q",
+						round, errorCodes[i], "uninstall.running")
+				}
+			default:
+				t.Errorf("round %d: call %d answered %d, want %d or %d",
+					round, i+1, code, http.StatusOK, http.StatusConflict)
+			}
+		}
+
+		if ran != 1 || refused != 1 {
+			t.Errorf("round %d: two uninstalls sent at once answered %v, want one %d and one %d",
+				round, codes, http.StatusOK, http.StatusConflict)
+		}
+
+		taken := stepsTaken(steps)
+
+		for _, step := range []string{"begin", "reconcile", "tunnels", "close log", "service"} {
+			if taken[step] != 1 {
+				t.Errorf("round %d: two uninstalls sent at once took the step %q %d times, want once",
+					round, step, taken[step])
+			}
+		}
+	}
+
+	time.Sleep(4 * exitAfter)
+
+	for i, exits := range exitCounters {
+		if exits.Load() != 1 {
+			t.Errorf("round %d: the process was ended %d times, want once", i+1, exits.Load())
+		}
+	}
+}
+
+// TestAnUninstallAfterTheOneThatRanIsRefusedAsRunning is a second press in the
+// seconds the process stays up after the answer. The database is closed by
+// then, and the call is told that an uninstall is under way rather than that
+// the account could not be read.
+func TestAnUninstallAfterTheOneThatRanIsRefusedAsRunning(t *testing.T) {
+	inst := newInstallation(t)
+	h, steps, _, _ := newUninstallHandler(t, inst)
+	exits := countExits(h)
+
+	first := postUninstall(t, h, `{"password":"`+uninstallPassword+`"}`)
+	if first.Code != http.StatusOK {
+		t.Fatalf("the first POST /api/uninstall = %d (%s), want %d", first.Code, first.Body.String(),
+			http.StatusOK)
+	}
+
+	second := postUninstall(t, h, `{"password":"`+uninstallPassword+`"}`)
+	if second.Code != http.StatusConflict {
+		t.Fatalf("the second POST /api/uninstall = %d (%s), want %d", second.Code, second.Body.String(),
+			http.StatusConflict)
+	}
+
+	var body errorBody
+
+	err := json.Unmarshal(second.Body.Bytes(), &body)
+	if err != nil {
+		t.Fatalf("failed to read the answer %q: %v", second.Body.String(), err)
+	}
+
+	if body.Code != "uninstall.running" {
+		t.Fatalf("the second uninstall answered error_code %q, want %q", body.Code, "uninstall.running")
+	}
+
+	if taken := stepsTaken(steps)["tunnels"]; taken != 1 {
+		t.Fatalf("the tunnels were stopped %d times, want once", taken)
+	}
+
+	time.Sleep(4 * h.exitAfter)
+
+	if exits.Load() != 1 {
+		t.Fatalf("the process was ended %d times, want once", exits.Load())
+	}
+}
+
+// TestAWrongPasswordDoesNotHoldTheUninstallBack is the operator who mistypes
+// and then types the password right. The one place the uninstall goes on from
+// is taken only by a call whose password opened the account, so a wrong one,
+// before the right one or beside it, never leaves the right one refused.
+func TestAWrongPasswordDoesNotHoldTheUninstallBack(t *testing.T) {
+	inst := newInstallation(t)
+	h, steps, _, _ := newUninstallHandler(t, inst)
+	countExits(h)
+
+	wrong := postUninstall(t, h, `{"password":"not the password"}`) // hook:allow
+	if wrong.Code != http.StatusUnauthorized {
+		t.Fatalf("POST /api/uninstall with a wrong password = %d, want %d", wrong.Code,
+			http.StatusUnauthorized)
+	}
+
+	right := postUninstall(t, h, `{"password":"`+uninstallPassword+`"}`)
+	if right.Code != http.StatusOK {
+		t.Fatalf("POST /api/uninstall with the right password after a wrong one = %d (%s), want %d",
+			right.Code, right.Body.String(), http.StatusOK)
+	}
+
+	if taken := stepsTaken(steps)["tunnels"]; taken != 1 {
+		t.Fatalf("the tunnels were stopped %d times, want once", taken)
+	}
+
+	for round := 1; round <= uninstallRounds; round++ {
+		inst := newInstallation(t)
+		h, steps, _, _ := newUninstallHandler(t, inst)
+		countExits(h)
+
+		codes, _ := sendUninstallsAtOnce(h, "not the password", uninstallPassword) // hook:allow
+
+		if codes[1] != http.StatusOK {
+			t.Errorf("round %d: the right password sent beside a wrong one answered %d, want %d",
+				round, codes[1], http.StatusOK)
+		}
+
+		if codes[0] != http.StatusUnauthorized && codes[0] != http.StatusConflict {
+			t.Errorf("round %d: the wrong password sent beside the right one answered %d, want %d or %d",
+				round, codes[0], http.StatusUnauthorized, http.StatusConflict)
+		}
+
+		if taken := stepsTaken(steps)["tunnels"]; taken != 1 {
+			t.Errorf("round %d: the tunnels were stopped %d times, want once", round, taken)
+		}
 	}
 }

@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} 는 권한이 아닙니다. {scopes} 중에서 고르십시오",
   "error.token.scopes.empty.error": "권한을 하나 이상 주십시오",
   "error.uninstall.password.wrong.error": "비밀번호가 맞지 않습니다",
+  "error.uninstall.running.error": "이미 다른 제거가 진행 중이라 이번 요청은 아무것도 멈추거나 지우지 않았습니다",
   "error.update.check_failed.error": "최신 릴리즈를 읽지 못했습니다: {reason}",
   "error.update.install_failed.error": "설치를 시작하지 못했습니다: {reason}",
   "error.update.install_running.error": "이미 설치가 진행 중이라 새로 시작하지 않았습니다. 설치가 끝나면 이 서비스가 재기동되니, 다시 응답하면 페이지를 새로 여십시오",

@@ -2987,6 +2987,12 @@
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
+                    },
+                    "409": {
+                        "description": "Another uninstall got past its password first and is under way. This one stopped nothing and removed nothing",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
+                        }
                     }
                 }
             }
@@ -3544,7 +3550,8 @@
                 "import.jump.duplicate",
                 "import.jump.too_many",
                 "import.jumps.store_failed",
-                "uninstall.password.wrong"
+                "uninstall.password.wrong",
+                "uninstall.running"
             ],
             "x-enum-varnames": [
                 "errorCodeUnspecified",
@@ -3757,7 +3764,8 @@
                 "errImportJumpDuplicate",
                 "errImportJumpTooMany",
                 "errImportJumpsStoreFailed",
-                "errUninstallPasswordWrong"
+                "errUninstallPasswordWrong",
+                "errUninstallRunning"
             ]
         },
         "api.exportRequest": {

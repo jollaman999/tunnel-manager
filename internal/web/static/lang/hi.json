@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} कोई स्कोप नहीं है। {scopes} में से कोई एक इस्तेमाल करें",
   "error.token.scopes.empty.error": "टोकन को कम से कम एक स्कोप दें",
   "error.uninstall.password.wrong.error": "इस पासवर्ड से यह खाता नहीं खुलता",
+  "error.uninstall.running.error": "एक और अनइंस्टॉल पहले से चल रहा है, इसलिए इसने न कुछ रोका और न कुछ हटाया",
   "error.update.check_failed.error": "नवीनतम रिलीज़ पढ़ी नहीं जा सकी: {reason}",
   "error.update.install_failed.error": "इंस्टॉल शुरू नहीं किया जा सका: {reason}",
   "error.update.install_running.error": "एक इंस्टॉल पहले से चल रहा है, इसलिए कुछ और शुरू नहीं किया गया। उसके अंत में यह सेवा फिर से शुरू होती है, इसलिए जवाब मिलने लगे तो पेज फिर से खोलें",

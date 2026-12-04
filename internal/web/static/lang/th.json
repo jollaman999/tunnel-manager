@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} ไม่ใช่ขอบเขต ใช้หนึ่งใน {scopes}",
   "error.token.scopes.empty.error": "ให้ขอบเขตกับโทเค็นอย่างน้อยหนึ่งอัน",
   "error.uninstall.password.wrong.error": "รหัสผ่านนี้ไม่ตรงกับบัญชีนี้",
+  "error.uninstall.running.error": "มีการถอนการติดตั้งอีกรายการกำลังทำงานอยู่แล้ว ครั้งนี้จึงไม่ได้หยุดและไม่ได้ลบอะไรเลย",
   "error.update.check_failed.error": "อ่านรุ่นล่าสุดไม่ได้: {reason}",
   "error.update.install_failed.error": "เริ่มการติดตั้งไม่สำเร็จ: {reason}",
   "error.update.install_running.error": "มีการติดตั้งกำลังทำงานอยู่แล้ว จึงไม่ได้เริ่มอะไรเพิ่ม บริการนี้จะเริ่มใหม่เมื่อการติดตั้งจบ เมื่อบริการตอบกลับอีกครั้งให้โหลดหน้านี้ใหม่",

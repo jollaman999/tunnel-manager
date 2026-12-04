@@ -1766,6 +1766,11 @@ API 也按给出按钮的同一条件判断。如果上一次查看没有找到�
 离这件事只有一次点击的距离，而密码正是路过的人给不出的。密码不对返回 `401`，什么也
 不会被停止。
 
+**卸载只跑一次。** 在密码能打开账号的调用里，只有第一个会继续往下走；同时发来的，或者在进程
+结束前那几秒里发来的其余调用，返回 `409`，`error_code` 是 `uninstall.running`，什么也不会被
+停止。这个位置要等密码核对过后才占，所以错误的密码不会占住它：在它之后或同时发来的正确密码
+照样能走通。
+
 顺序是有讲究的，而且固定：先停止调谐循环，因为它是会重新启动隧道的那个；然后逐条断开隧道，
 这样远端主机上不会留下无人管理的监听；再关闭数据库、删除文件；再把服务从系统中删除；再写出响应；
 进程大约三秒后结束，好让浏览器有时间收到它。
@@ -1973,6 +1978,7 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 | `400 The settings are refused: ...` | 某项设置违反了上面的规则。没有保存任何内容。 |
 | `400 The field ip was renamed to address. Send address instead` | 请求体仍用 v3.14.0 之前的名字（`ip`、`service_ip` 或 `target_ip`）写字段，`error_code` 是 `request.field_renamed`。没有保存任何内容。 |
 | `401 The password does not open this account` | 卸载时密码错误。没有停止任何隧道，也没有删除任何文件。 |
+| `409 Another uninstall is already under way...` | 另一个卸载先通过了密码核对，正在进行，`error_code` 是 `uninstall.running`。这次调用没有停止任何隧道，也没有删除任何文件；进程会在几秒后由另一个卸载结束。 |
 
 每个响应的结构都一样：`{"success":true,"data":...}` 或 `{"success":false,"error":"..."}`。
 拒绝的响应还多两个字段：`error_code` 是这次拒绝的名字，`error_args` 包含填入那句话的值，

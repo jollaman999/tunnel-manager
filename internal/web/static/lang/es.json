@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} no es un ámbito. Use uno de {scopes}",
   "error.token.scopes.empty.error": "Dé al token al menos un ámbito",
   "error.uninstall.password.wrong.error": "La contraseña no coincide con la de esta cuenta",
+  "error.uninstall.running.error": "Ya hay otra desinstalación en curso, así que esta no detuvo nada ni eliminó nada",
   "error.update.check_failed.error": "No se pudo leer la versión publicada más reciente: {reason}",
   "error.update.install_failed.error": "No se pudo iniciar la instalación: {reason}",
   "error.update.install_running.error": "Ya hay una instalación en curso, así que no se inició nada más. Al terminar, este servicio se reinicia; vuelva a cargar la página cuando responda de nuevo",

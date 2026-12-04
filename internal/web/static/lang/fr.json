@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} n'est pas une portée. Utilisez l'une de {scopes}",
   "error.token.scopes.empty.error": "Donnez au jeton au moins une portée",
   "error.uninstall.password.wrong.error": "Le mot de passe ne correspond pas à ce compte",
+  "error.uninstall.running.error": "Une autre désinstallation est déjà en cours, celle-ci n'a donc rien arrêté ni rien supprimé",
   "error.update.check_failed.error": "La dernière version n'a pas pu être lue : {reason}",
   "error.update.install_failed.error": "L'installation n'a pas pu être lancée : {reason}",
   "error.update.install_running.error": "Une installation est déjà en cours, rien d'autre n'a donc été lancé. Ce service redémarre à la fin de celle-ci ; rechargez la page dès qu'il répond de nouveau",

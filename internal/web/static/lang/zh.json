@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} 不是权限范围。请使用 {scopes} 之一",
   "error.token.scopes.empty.error": "请至少给令牌一个权限范围",
   "error.uninstall.password.wrong.error": "密码与这个账号不匹配",
+  "error.uninstall.running.error": "已经有另一个卸载正在进行，因此这次没有停止任何东西，也没有删除任何东西",
   "error.update.check_failed.error": "无法读取最新发布：{reason}",
   "error.update.install_failed.error": "无法开始安装：{reason}",
   "error.update.install_running.error": "已经有一个安装正在进行，因此没有再启动新的安装。安装结束时这个服务会重启，等它重新响应后请重新打开页面",

@@ -1984,6 +1984,11 @@ Settings 화면의 서비스 탭에서 tunnel-manager 를 제거합니다. 터�
 비운 사이 열려 있는 화면이 한 번의 클릭으로 이 일을 하게 되고, 지나가는 사람이 댈 수 없는
 것이 비밀번호이기 때문입니다. 틀리면 `401` 을 주고 아무것도 멈추지 않습니다.
 
+**제거는 한 번만 돕니다.** 비밀번호가 맞은 요청 가운데 처음 것만 진행하고, 같은 때 보낸 것이나
+프로세스가 끝나기 전 몇 초 사이에 보낸 나머지는 `error_code` `uninstall.running` 과 함께 `409`
+를 받으며 아무것도 멈추지 않습니다. 이 자리는 비밀번호를 확인한 뒤에야 잡으므로 틀린 비밀번호가
+자리를 막는 일은 없습니다. 그 뒤에, 또는 같은 때 보낸 맞는 비밀번호는 그대로 진행됩니다.
+
 순서가 중요하고, 그 순서는 고정돼 있습니다. 조정 루프를 먼저 멈춥니다. 터널을 다시 시작하는
 것이 그것이기 때문입니다. 그다음 터널을 끊어서 원격 호스트에 리스너를 남기지 않고, 그다음
 데이터베이스를 닫고 파일을 지우고, 그다음 서비스를 이 시스템에서 지우고, 그다음 응답을 씁니다.
@@ -2210,6 +2215,7 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 | `400 The settings are refused: ...` | 설정이 위 규칙 중 하나를 어겼습니다. 아무것도 저장되지 않았습니다. |
 | `400 The field ip was renamed to address. Send address instead` | 본문이 v3.14.0 전의 이름(`ip`, `service_ip`, `target_ip`)으로 항목을 적었고, `error_code` 는 `request.field_renamed` 입니다. 아무것도 저장되지 않았습니다. |
 | `401 The password does not open this account` | 제거 요청의 비밀번호가 틀렸습니다. 아무것도 멈추지 않았고 아무것도 지워지지 않았습니다. |
+| `409 Another uninstall is already under way...` | 다른 제거 요청이 먼저 비밀번호를 통과해 진행 중이고, `error_code` 는 `uninstall.running` 입니다. 이 요청은 아무것도 멈추지 않았고 아무것도 지우지 않았습니다. 프로세스는 다른 요청이 몇 초 뒤에 끝냅니다. |
 
 모든 응답은 같은 모양입니다. `{"success":true,"data":...}` 또는
 `{"success":false,"error":"..."}` 입니다. 거부 응답에는 두 항목이 더 실립니다. `error_code` 는

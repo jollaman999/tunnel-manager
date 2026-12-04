@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/auth"
@@ -129,6 +130,14 @@ type UninstallHandler struct {
 	// exitAfter is the wait between the answer and exit. It is a field and not
 	// the constant itself so that a test does not have to sit through it.
 	exitAfter time.Duration
+	// begun is raised by the one uninstall whose password opened the account,
+	// right before it stops anything, and it is never lowered: that one stops
+	// the tunnels, closes the database and removes the files, and there is no
+	// installation left for a second one to work on. Every other call is
+	// answered with a conflict. It is taken only after the password, so a
+	// wrong password never holds the place, and the right one sent beside it
+	// or a moment after it still goes through.
+	begun atomic.Bool
 }
 
 func NewUninstallHandler(db *gorm.DB, logger *zap.Logger, manager tunnelStopper,
@@ -272,6 +281,7 @@ type uninstallResult struct {
 // @Param   body  body  api.uninstallRequest  true  "The account password"
 // @Success  200  {object}  models.Response{data=api.uninstallResult}
 // @Failure  401  {object}  api.errorBody  "The password does not open this account. Nothing was stopped and nothing was removed"
+// @Failure  409  {object}  api.errorBody  "Another uninstall got past its password first and is under way. This one stopped nothing and removed nothing"
 // @Router       /uninstall [post]
 func (h *UninstallHandler) Uninstall(c *echo.Context) error {
 	var req uninstallRequest
@@ -290,6 +300,13 @@ func (h *UninstallHandler) Uninstall(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errAccountReadFailed)
 	}
 
+	// An uninstall that is under way has closed the database or is about to,
+	// so a call behind it is told so before it reads anything. No password is
+	// checked for it, so nothing is counted against the limit either.
+	if h.begun.Load() {
+		return failure(c, http.StatusConflict, errUninstallRunning)
+	}
+
 	// The password is a guess at the same secret the login is a guess at, so it
 	// is counted on the same counters and refused once there have been too many
 	// of them. Of the calls that ask for the password again this is the one
@@ -306,6 +323,14 @@ func (h *UninstallHandler) Uninstall(c *echo.Context) error {
 
 	err = h.db.First(&user, userID).Error
 	if err != nil {
+		// A call that got past the check above while another one was on its
+		// way through its password can find the database already closed by
+		// that one. The read did not fail on its own then, and the answer is
+		// the conflict the check above would have given a moment later.
+		if h.begun.Load() {
+			return failure(c, http.StatusConflict, errUninstallRunning)
+		}
+
 		h.logger.Error("failed to read the account", logid.AccountReadFailed.Field(), zap.Error(err))
 		return failure(c, http.StatusInternalServerError, errAccountReadFailed)
 	}
@@ -324,6 +349,14 @@ func (h *UninstallHandler) Uninstall(c *echo.Context) error {
 	}
 
 	attempt.succeeded()
+
+	// Of the calls whose password opened the account, one goes on from here.
+	// The place is taken after the password, the way the update takes its
+	// own, so that a wrong password is told about the password and never holds
+	// back the right one.
+	if !h.begun.CompareAndSwap(false, true) {
+		return failure(c, http.StatusConflict, errUninstallRunning)
+	}
 
 	h.begin()
 

@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} ist kein Bereich. Verwenden Sie einen aus {scopes}",
   "error.token.scopes.empty.error": "Geben Sie dem Token mindestens einen Bereich",
   "error.uninstall.password.wrong.error": "Das Passwort öffnet dieses Konto nicht",
+  "error.uninstall.running.error": "Es läuft bereits eine andere Deinstallation, deshalb hat diese nichts angehalten und nichts entfernt",
   "error.update.check_failed.error": "Die neueste Veröffentlichung konnte nicht gelesen werden: {reason}",
   "error.update.install_failed.error": "Die Installation konnte nicht gestartet werden: {reason}",
   "error.update.install_running.error": "Es läuft bereits eine Installation, deshalb wurde nichts Weiteres gestartet. An ihrem Ende wird dieser Dienst neu gestartet; laden Sie die Seite neu, sobald er wieder antwortet",

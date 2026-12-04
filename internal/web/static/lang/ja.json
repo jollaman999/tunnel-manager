@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} はスコープではありません。{scopes} のいずれかを使ってください",
   "error.token.scopes.empty.error": "スコープを一つ以上与えてください",
   "error.uninstall.password.wrong.error": "このパスワードは、このアカウントのものと一致しません",
+  "error.uninstall.running.error": "すでに別のアンインストールが進行中のため、今回は何も停止せず、何も削除していません",
   "error.update.check_failed.error": "最新のリリースを読めませんでした: {reason}",
   "error.update.install_failed.error": "インストールを開始できませんでした: {reason}",
   "error.update.install_running.error": "すでにインストールが進行中のため、新たには何も始めていません。インストールの最後にこのサービスが再起動されるので、応答が戻ったらページを開き直してください",

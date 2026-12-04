@@ -417,6 +417,7 @@
   "error.token.scope.unknown.error": "{scope} không phải là phạm vi. Hãy dùng một trong {scopes}",
   "error.token.scopes.empty.error": "Hãy cho token ít nhất một phạm vi",
   "error.uninstall.password.wrong.error": "Mật khẩu không mở được tài khoản này",
+  "error.uninstall.running.error": "Đã có một lần gỡ cài đặt khác đang diễn ra nên lần này không dừng gì và không xoá gì",
   "error.update.check_failed.error": "Không đọc được bản phát hành mới nhất: {reason}",
   "error.update.install_failed.error": "Không bắt đầu được việc cài đặt: {reason}",
   "error.update.install_running.error": "Đã có một lần cài đặt đang chạy nên không bắt đầu thêm gì. Dịch vụ này được khởi động lại khi việc cài đặt kết thúc, hãy tải lại trang khi nó phản hồi trở lại",
