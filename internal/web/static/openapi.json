@@ -152,7 +152,7 @@
                         "CSRFToken": []
                     }
                 ],
-                "description": "Takes cert_pem and key_pem, stores them and serves them from the next connection on. cert_pem may be a chain, with the server certificate first and the intermediates behind it.",
+                "description": "Takes cert_pem and key_pem, stores them and serves them from the next connection on. cert_pem may be a chain, with the server certificate first and the intermediates behind it.\naccount_password is the password of the account, asked for again. Without it the request is refused with 400 under certificate.account_password.required, with one that does not open the account with 401 under certificate.account_password.wrong, and after too many of those with 429, on the counters the login uses.",
                 "consumes": [
                     "application/json"
                 ],
@@ -165,7 +165,7 @@
                 "summary": "Register a certificate of your own",
                 "parameters": [
                     {
-                        "description": "The certificate and its private key, as PEM",
+                        "description": "The certificate and its private key, as PEM, and the password of the account",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -194,13 +194,25 @@
                         }
                     },
                     "400": {
-                        "description": "The PEM could not be read, or the key does not match the certificate",
+                        "description": "The PEM could not be read, the key does not match the certificate, or account_password is empty",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "account_password does not open this account",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
                     },
                     "409": {
                         "description": "api_https_enabled is off, so no certificate is in use",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
+                        }
+                    },
+                    "429": {
+                        "description": "Too many passwords that do not open this account were tried. Retry-After says when to try again",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -1522,7 +1534,7 @@
                         "CSRFToken": []
                     }
                 ],
-                "description": "It stores them and puts none of them onto the running process, api_port and api_https_enabled included. GET /api/settings reports the difference in pending_restart until the next startup.\nA new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.\nA new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.",
+                "description": "It stores them and puts none of them onto the running process, api_port and api_https_enabled included. GET /api/settings reports the difference in pending_restart until the next startup.\nA new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.\nA new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.\naccount_password is the password of the account. It is asked for when the file leaves this installation less protected, by the rules PUT /settings asks it by, held against what is stored here; a file that does not is imported without it. Without it that import is refused with 400 under import.settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under import.account_password.wrong, and after too many of those with 429, on the counters the login uses.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1535,12 +1547,12 @@
                 "summary": "Store the settings an exported settings file holds",
                 "parameters": [
                     {
-                        "description": "The password and the file",
+                        "description": "The password and the file, and the password of the account",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/api.importRequest"
+                            "$ref": "#/definitions/api.importSettingsRequest"
                         }
                     }
                 ],
@@ -1564,7 +1576,13 @@
                         }
                     },
                     "400": {
-                        "description": "The file does not open, or its settings do not pass the rules of the Settings screen",
+                        "description": "The file does not open, its settings do not pass the rules of the Settings screen, or account_password is empty where it is asked for",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "account_password does not open this account",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -1585,6 +1603,12 @@
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "429": {
+                        "description": "Too many passwords that do not open this account were tried. Retry-After says when to try again",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
                         }
                     }
                 }
@@ -2389,7 +2413,7 @@
                         "CSRFToken": []
                     }
                 ],
-                "description": "Answers with what changed and whether a restart is needed. logging.level is the one setting this process takes on without being started again.\nA new api_port that a local forward opens as its local port is refused with 409; data then carries that local forward and suggested_port, a port neither a local forward, a SOCKS5 proxy nor the stored or asked for api_port holds, or 0 when there is none.\nA new api_port that the SOCKS5 proxy of a Host opens is refused with 409 under its own error_code; data then carries that Host in socks_host, local_forward left empty, and suggested_port.\nsmtp_password is write-only: a read says only smtp_password_set, an empty or missing one keeps the stored password, and smtp_password_clear removes it. While a password is stored, a body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password, or it is refused with 400 under settings.smtp_password.required; with smtp_auth none or smtp_password_clear the stored password is removed instead.\nalert_webhook_url is write-only in the same way: a read says only alert_webhook_url_set, an empty or missing one keeps the stored address, and alert_webhook_url_clear removes it. A new address and the clear in one body store the address.",
+                "description": "Answers with what changed and whether a restart is needed. logging.level is the one setting this process takes on without being started again.\nA new api_port that a local forward opens as its local port is refused with 409; data then carries that local forward and suggested_port, a port neither a local forward, a SOCKS5 proxy nor the stored or asked for api_port holds, or 0 when there is none.\nA new api_port that the SOCKS5 proxy of a Host opens is refused with 409 under its own error_code; data then carries that Host in socks_host, local_forward left empty, and suggested_port.\nsmtp_password is write-only: a read says only smtp_password_set, an empty or missing one keeps the stored password, and smtp_password_clear removes it. While a password is stored, a body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password, or it is refused with 400 under settings.smtp_password.required; with smtp_auth none or smtp_password_clear the stored password is removed instead.\nalert_webhook_url is write-only in the same way: a read says only alert_webhook_url_set, an empty or missing one keeps the stored address, and alert_webhook_url_clear removes it. A new address and the clear in one body store the address.\naccount_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), or update_auto_install from false to true. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2431,7 +2455,13 @@
                         }
                     },
                     "400": {
-                        "description": "A setting broke one of the rules. Nothing was stored",
+                        "description": "A setting broke one of the rules, or account_password is empty where it is asked for. Nothing was stored",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "account_password does not open this account",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -2452,6 +2482,12 @@
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "429": {
+                        "description": "Too many passwords that do not open this account were tried. Retry-After says when to try again",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
                         }
                     }
                 }
@@ -3240,6 +3276,9 @@
         "api.certificateInstall": {
             "type": "object",
             "properties": {
+                "account_password": {
+                    "type": "string"
+                },
                 "cert_pem": {
                     "type": "string"
                 },
@@ -3468,12 +3507,16 @@
                 "settings.alert_test.webhook_off",
                 "settings.alert_test.smtp_off",
                 "settings.alert_test.failed",
+                "settings.account_password.required",
+                "settings.account_password.wrong",
                 "certificate.https_off",
                 "certificate.served.read_failed",
                 "certificate.renew_failed",
                 "certificate.install.refused",
                 "certificate.store_failed",
                 "certificate.read_back_failed",
+                "certificate.account_password.required",
+                "certificate.account_password.wrong",
                 "logs.lines.not_a_number",
                 "logs.lines.below_one",
                 "logs.file.not_configured",
@@ -3537,6 +3580,7 @@
                 "import.settings.refused",
                 "import.settings.api_port.local_forward",
                 "import.settings.api_port.socks",
+                "import.settings.account_password.required",
                 "import.local_forward.refused",
                 "import.local_forward.duplicate",
                 "import.local_forward.number_invalid",
@@ -3682,12 +3726,16 @@
                 "errAlertTestWebhookOff",
                 "errAlertTestSMTPOff",
                 "errAlertTestFailed",
+                "errSettingsAccountPasswordRequired",
+                "errSettingsAccountPasswordWrong",
                 "errCertificateHTTPSOff",
                 "errCertificateServedUnread",
                 "errCertificateRenewFailed",
                 "errCertificateInstallRefused",
                 "errCertificateStoreFailed",
                 "errCertificateReadBackFailed",
+                "errCertificateAccountPasswordRequired",
+                "errCertificateAccountPasswordWrong",
                 "errLogsLinesNotANumber",
                 "errLogsLinesBelowOne",
                 "errLogsFileNotConfigured",
@@ -3751,6 +3799,7 @@
                 "errImportSettingsRefused",
                 "errImportSettingsAPIPortForward",
                 "errImportSettingsAPIPortSocks",
+                "errImportSettingsAccountPasswordRequired",
                 "errImportLocalForwardRefused",
                 "errImportLocalForwardDuplicate",
                 "errImportLocalForwardNumberInvalid",
@@ -4098,9 +4147,12 @@
                 }
             }
         },
-        "api.importRequest": {
+        "api.importSettingsRequest": {
             "type": "object",
             "properties": {
+                "account_password": {
+                    "type": "string"
+                },
                 "file": {
                     "type": "string"
                 },
@@ -5008,6 +5060,10 @@
         "api.updateSettingsRequest": {
             "type": "object",
             "properties": {
+                "account_password": {
+                    "description": "AccountPassword is the password of the account. It is no setting and is\nnever stored: it is asked for when the save leaves this installation\nless protected, which protectionLowered decides, and is not read\notherwise.",
+                    "type": "string"
+                },
                 "alert_after_sec": {
                     "type": "integer"
                 },

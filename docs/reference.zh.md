@@ -1082,6 +1082,14 @@ Settings 页面上按 PEM 显示它就是为了这个，那和服务器在握手
 
 被拒绝就什么都没保存，所以正在使用的还是原来那张。
 
+**每次都要求账号密码。** 持有这台服务器所用私钥的人，可以插在浏览器和这台服务器之间，读取并篡改
+往来的内容，会话 Cookie 和在页面上输入的每个密码都在其中。页面会弹出密码输入框，脚本则在
+`cert_pem`、`key_pem` 旁边用 `account_password` 发送。为空以 `400`
+（`certificate.account_password.required`）拒绝，打不开账号以 `401`
+（`certificate.account_password.wrong`）拒绝，这种情况太多则以 `429` 拒绝，用的是和登录相同的
+计数器。用令牌的请求也要发它。密码先于粘贴的内容核对，所以因密码被拒的应答不会透露证书的任何
+情况。下面的 **Make a new certificate** 不要求密码：它生成的密钥不会离开进程。
+
 ### 更换证书
 
 Settings 页面上的 **Make a new certificate** 会把正在使用的那张换成另一张自签证书。这和
@@ -1099,7 +1107,8 @@ Settings 页面上的 **Make a new certificate** 会把正在使用的那张换�
 ### 关闭 HTTPS
 
 Settings 页面上的 **Serve over HTTPS**，在 API 里是 `api_https_enabled`，决定这件事。和其他设置
-一样，它在下一次启动时才生效。
+一样，它在下一次启动时才生效。关闭它要求账号密码，打开则不要求，参见
+[要求账号密码的更改](#要求账号密码的更改)。
 
 关闭之后，那个端口只提供 HTTP。没有证书，也没有重定向，页面发送的一切都是明文，这个账号的
 密码和 Host 的 SSH 密码都在其中。关闭时，三个证书接口都返回 `409`，因为那时没有正在使用的
@@ -1488,6 +1497,40 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" "$BASE/api/settings"
 `pending_restart` 会列出 `api.port`，`running` 是实际在用的端口。如果 Docker 按端口号发布了
 端口，或者防火墙按端口号放行，改用的端口从外面可能访问不到，这时请腾出保存的端口再重启。
 
+### 要求账号密码的更改
+
+**会降低 Tunnel Manager 服务器保护的保存，会再要求一次账号密码**，和清空日志、导出要求的一样。
+属于这类的更改如下：
+
+| 设置 | 要求密码的更改 | 原因 |
+|------|----------------|------|
+| `api_https_enabled` | 从 `true` 改为 `false` | 在明文 HTTP 下，会话 Cookie 和页面上输入的每个密码都原样传输 |
+| `logging_level` | 改为记录更少的级别，顺序是 `debug`、`info`、`warn`、`error`、`dpanic`、`panic`、`fatal` | 少记的那些行，正是能看出一个会话做过什么的行 |
+| `logging_file_max_backups`、`logging_file_max_age` | 从 `0` 改为某个数，或改为更小的数 | `0` 不会按这一项删除任何东西，所以任何数都比它保留得少 |
+| `logging_file_max_size` | 在 `logging_file_max_backups` 不为 `0` 时改为更小的大小，`0` 按 `100` 计 | 文件个数有上限时，文件越小留下的行越少。没有个数上限时，不论大小所有文件都会留下 |
+| `update_auto_install` | 从 `false` 改为 `true` | 它会安装发布并重启服务，这正是 **Install** 要求密码的事 |
+
+**反方向的更改不要求密码**：打开 HTTPS、记录更多的级别、保留更多的个数或天数（包括 `0`），以及关闭
+自动安装。原样再发一遍已保存的值也不要求，所以把读到的内容原样发回的卡片，不弹输入框就能保存。更改
+比较的是请求到达时已保存的值，而不是页面读到的值。
+
+服务器回答需要密码时，页面会弹出输入框。脚本在同一个请求体里用 `account_password` 发送。不带它时
+以 `400`（`settings.account_password.required`）拒绝，并在 `error_args.settings` 里列出相关设置；
+打不开账号时以 `401`（`settings.account_password.wrong`）拒绝；这种情况太多则以 `429` 拒绝，用的是
+和登录相同的计数器。用令牌的请求也要发它。被拒的请求体什么都不保存，一起发来的其他设置也不保存。
+违反上面规则的值会先以那条规则的代码被拒。通过的保存会以 `settings.protection_lowered` 写进日志，
+而且写在它调高的级别生效之前。
+
+```bash
+curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
+  -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $CSRF" \
+  -d '{"api_https_enabled":false,"account_password":"<账号密码>"}'
+```
+
+设置导入也会和这里已保存的值比较，对同样的更改要求密码，参见[导出与导入](#导出与导入)。
+注册自己的证书每次都要求，参见[注册自己的证书](#注册自己的证书)。
+
 ### 告警
 
 **隧道、本地转发或 SOCKS5 代理在 `alert_after_sec`（默认 300 秒）内一直没有连接时发出告警，重新
@@ -1726,7 +1769,8 @@ API 也按给出按钮的同一条件判断。如果上一次查看没有找到�
 ### 不询问就安装
 
 `update_auto_install` 除非在此开启，否则一直关闭。开启后，被读作更新的发布会在无人按下任何按钮的
-情况下被安装。
+情况下被安装。开启它要求 **Install** 所要求的账号密码，参见
+[要求账号密码的更改](#要求账号密码的更改)。
 
 **它触发时做的事就是让服务停机。** 无论发布在几点出现，那时所有隧道都会断开并重新建立。这是否可以
 接受，取决于那些隧道上跑着什么、当时谁在依赖它们，而这是本程序无法判断的，也正是默认值把它留给运维
@@ -1735,7 +1779,7 @@ API 也按给出按钮的同一条件判断。如果上一次查看没有找到�
 上面所有条件同样适用：查看失败、无法比较的标签、并不更新的发布，都会被放过；tunnel-manager 不是注册服务的机器根本
 到不了这一步。
 
-**导出的配置会带上这个设置。** 从开启了它的 Tunnel Manager 服务器导出的文件，会在导入的地方同样把它开启。参见
+**导出的配置会带上这个设置。** 从开启了它的 Tunnel Manager 服务器导出的文件，会在导入的地方同样把它开启；那里原本关闭时，导入会要求账号密码。参见
 [导出与导入](#导出与导入)。
 
 ## 卸载
@@ -2015,7 +2059,7 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 | `operations` | `POST /api/restart`、`/api/update/check`、`/api/update/install`、`/api/uninstall`、`/api/logs/clear` |
 
 **`POST /api/import/settings` 同时需要 `transfer` 和 `settings`。** 文件用发送方自选的密码加密，
-且不要求输入账号密码，若只凭 `transfer` 就能调用，令牌就能导入自己制作的文件，改掉 `settings` 所保护的全部设置。
+且只有会降低 Tunnel Manager 服务器保护的文件才要求账号密码，若只凭 `transfer` 就能调用，令牌就能导入自己制作的文件，改掉 `settings` 所保护的其余全部设置。
 缺少其中任何一个的令牌会收到 `403`，其中写明缺少的权限范围。
 
 `GET` 和 `PUT /api/account`、`/api/token`、`POST /api/setup` 和 `POST /api/logout` 不对任何权限范围开放：
@@ -2742,7 +2786,7 @@ Host 的地址一样，比较时不区分大小写，也不管 IP 地址怎么�
 | `POST` | `/api/settings/alert/test-smtp` | 用同样的方式通过邮件发一条 `test` 告警 |
 | `GET` | `/api/certificate` | 正在使用的证书：指纹、主体、签发者、覆盖的名字、有效期和剩余天数 |
 | `POST` | `/api/certificate/renew` | 重新生成一张自签证书，从下一个连接起使用它 |
-| `PUT` | `/api/certificate` | 收 `cert_pem` 和 `key_pem`，保存并从下一个连接起使用它们 |
+| `PUT` | `/api/certificate` | 收 `cert_pem`、`key_pem` 和 `account_password`，保存并从下一个连接起使用它们 |
 | `GET` | `/api/restart` | 在这里重启会发生什么：服务多久之后停，以及它会不会自己回来 |
 | `POST` | `/api/restart` | 按顺序停止服务，在有 exec 的平台上原地重新运行程序 |
 | `POST` | `/api/uninstall` | 收 `password`，卸载 tunnel-manager 并结束进程 |
@@ -2779,7 +2823,7 @@ Host 的地址一样，比较时不区分大小写，也不管 IP 地址怎么�
 | `POST` | `/api/export/tunnels` | 收 `password` 和 `account_password`，把每台 Host（连同它的本地转发和跳板路线）和每个服务端口加密成一个文件返回 |
 | `POST` | `/api/import/tunnels` | 收 `password`、`file`、`account_password` 和 `dry_run`，用文件里的内容替换这里保存的隧道配置 |
 | `POST` | `/api/export/settings` | 收 `password` 和 `account_password`，把已保存的设置加密成一个文件返回 |
-| `POST` | `/api/import/settings` | 收 `password` 和 `file`，保存文件里的设置 |
+| `POST` | `/api/import/settings` | 收 `password` 和 `file`，文件会降低 Tunnel Manager 服务器的保护时还收 `account_password`，保存文件里的设置 |
 
 这四个接口把配置从一台 Tunnel Manager 服务器迁移到另一台。导出生成一个文件，导入接收一个文件，所以文件放在哪里、
 保留多久由你决定，两台 Tunnel Manager 服务器之间也不需要互相访问。
@@ -2787,7 +2831,11 @@ Host 的地址一样，比较时不区分大小写，也不管 IP 地址怎么�
 `password` 是文件的密码，`account_password` 是再问一次的账号密码。两个导出和隧道导入要收它，
 是因为导出以明文带出数据库加密保存的东西，而导入会替换信任 Host 所用的主机密钥，
 所以两者都不能只靠一个打开的会话或一个令牌。用令牌的请求也要发它。空的以 `400` 拒绝，打不开账号的
-以 `401` 拒绝，这种情况太多则以 `429` 拒绝，用的是和登录相同的计数器。设置导入不收它。
+以 `401` 拒绝，这种情况太多则以 `429` 拒绝，用的是和登录相同的计数器。设置导入只在文件会降低
+Tunnel Manager 服务器的保护时才收它，规则与保存时相同（参见[要求账号密码的更改](#要求账号密码的更改)），
+比较的是这里已保存的值：不带它时以 `import.settings.account_password.required` 拒绝，并在
+`error_args.settings` 里列出相关设置；打不开账号时以 `import.account_password.wrong` 拒绝。不会降低
+保护的文件，包括导回原服务器的文件，不带它就能导入。
 
 **导出生成的是一行文本。** 开头是 `tmpwenc:v1:` 这个标记，后面全是 base64，所以整个文件都是
 ASCII，粘到输入框、消息或者工单里也不会因为换行而损坏。里面包含派生密钥时用的参数、盐、

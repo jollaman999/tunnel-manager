@@ -448,8 +448,9 @@ func TestATokenIsRefusedAChangeItHasNoScopeFor(t *testing.T) {
 
 // TestImportingSettingsNeedsTheSettingsScopeAsWell holds the import of the
 // settings to both scopes it touches. The file is sealed with a password the
-// sender picks and the account password is not asked for, so a transfer token
-// alone would otherwise change every setting the settings scope guards.
+// sender picks and the account password is asked for only where the file
+// leaves this installation less protected, so a transfer token alone would
+// otherwise change every other setting the settings scope guards.
 func TestImportingSettingsNeedsTheSettingsScopeAsWell(t *testing.T) {
 	f := newTokenFixture(t)
 	cookies := f.signIn(t)

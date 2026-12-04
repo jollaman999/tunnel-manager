@@ -9010,7 +9010,7 @@ async function saveUpdateSettings(set, values) {
     update_auto_install: values.update_auto_install
   });
 
-  const data = await apiCall("PUT", "/api/settings", body);
+  const data = await putSettings(body);
 
   saySettingsSaved(data, "update.settings-saved.notice", "settings.saved-next-start.notice");
 
@@ -9966,7 +9966,7 @@ function alertSettingsBody(values) {
 }
 
 async function saveAlertSettings(values) {
-  const data = await apiCall("PUT", "/api/settings", alertSettingsBody(values));
+  const data = await putSettings(alertSettingsBody(values));
 
   saySettingsSaved(data, "alerts.saved.notice", "settings.saved-next-start.notice");
 
@@ -10133,6 +10133,116 @@ async function saveLogging(values) {
   return sendSettings(body);
 }
 
+// putSettings sends a save of the settings from any card of the Settings
+// screen.
+//
+// The server takes a save that leaves this installation less protected only
+// with the password of the account: HTTPS turned off, the log written at a
+// higher level or kept for less, and the install turned automatic. Which of
+// those a body does is decided against what is stored, which this screen may
+// have read a while ago, so the save is sent as it is and the box is put up
+// only when the server answers that it wants one. A card that sends back what
+// it read is never asked.
+async function putSettings(body) {
+  try {
+    return await apiCall("PUT", "/api/settings", body);
+  } catch (error) {
+    if (error instanceof Redirected || error.code !== settingsPasswordRequiredCode) {
+      throw error;
+    }
+
+    return protectionPasswordPanel(t("settings.protection-password.text"), error, function (password) {
+      return apiCall("PUT", "/api/settings", Object.assign({}, body, { account_password: password }));
+    });
+  }
+}
+
+// protectionPasswordPanel asks for the password of the account for a change
+// that leaves this installation less protected, and sends the change again
+// with it through send. A refusal of the password is shown inside the panel and
+// the panel stays up, for the reason hostMovePasswordPanel gives. Any other
+// refusal is about the change and not the box, so the panel is put away and
+// the refusal is handed to the caller, which answers it where it answers it
+// without the panel: a port taken by a local forward, a certificate that does
+// not go with its key. A panel put away without a send hands the refusal it was
+// opened on back to the caller, which shows it where the change was made:
+// nothing was changed.
+async function protectionPasswordPanel(text, refusal, send) {
+  const problem = element("p", "");
+
+  problem.className = "notice error";
+  problem.dataset.problem = "protection-password";
+  problem.hidden = true;
+
+  const password = accountPasswordField("protection-password", t("settings.protection-password.label"),
+    t("settings.protection-password.hint"));
+
+  let sent = false;
+  let answer = null;
+  let failure = null;
+
+  await openModal({
+    name: "protection-password",
+    title: t("settings.protection-password.title"),
+    body: [element("p", text), problem, password.row],
+    buttons: [
+      {
+        label: t("common.save.button"),
+        name: "save",
+        variant: "primary",
+        press: async function (button, close) {
+          if (password.input.value === "") {
+            password.input.classList.add("bad");
+            showPanelProblem(problem, t("settings.protection-password.error"));
+
+            return;
+          }
+
+          password.input.classList.remove("bad");
+          problem.hidden = true;
+          button.disabled = true;
+
+          try {
+            answer = await send(password.input.value);
+          } catch (error) {
+            if (error instanceof Redirected) {
+              close(null);
+
+              throw error;
+            }
+
+            if (error.status !== 401 && error.status !== 429) {
+              failure = error;
+              close(null);
+
+              return;
+            }
+
+            button.disabled = false;
+            showPanelProblem(problem, error.message);
+
+            return;
+          }
+
+          sent = true;
+          close("save");
+        }
+      },
+      { label: t("common.cancel.button"), name: "cancel" }
+    ]
+  });
+
+  if (failure !== null) {
+    throw failure;
+  }
+
+  if (!sent) {
+    throw refusal;
+  }
+
+  return answer;
+}
+
 // sendSettings stores what the form holds. A port a local forward opens is
 // answered with the panel that moves one of the two, and the body is sent
 // again once it has: with the port picked there for this server, or as it was
@@ -10141,7 +10251,7 @@ async function sendSettings(body) {
   let data;
 
   try {
-    data = await apiCall("PUT", "/api/settings", body);
+    data = await putSettings(body);
   } catch (error) {
     if ((error.code !== settingsAPIPortTakenCode && error.code !== settingsAPIPortSocksCode) ||
       error.data === null) {
@@ -10545,7 +10655,7 @@ async function saveHTTPS(enabled) {
   // Only this one setting is sent. The server binds what a request names onto
   // what is stored and leaves the rest alone, so nothing else on the screen is
   // written over by this press.
-  const data = await apiCall("PUT", "/api/settings", { api_https_enabled: enabled });
+  const data = await putSettings({ api_https_enabled: enabled });
 
   // Both sides of the answer say the same thing here. This setting is read when
   // the listener is opened and nowhere else, so a change to it is never in
@@ -10753,7 +10863,7 @@ async function installCertificate(values) {
   let answer;
 
   try {
-    answer = await apiCall("PUT", "/api/certificate", {
+    answer = await sendCertificate({
       cert_pem: values.cert_pem,
       key_pem: values.key_pem
     });
@@ -10777,6 +10887,25 @@ async function installCertificate(values) {
   });
 
   return drawSettings();
+}
+
+// sendCertificate sends a certificate of the operator's own. The server takes
+// it only with the password of the account, since whoever holds the key of the
+// certificate this server is served with can read what passes between a
+// browser and it, and the box is put up on the answer that asks for it, the
+// way a save of the settings puts it up.
+async function sendCertificate(body) {
+  try {
+    return await apiCall("PUT", "/api/certificate", body);
+  } catch (error) {
+    if (error instanceof Redirected || error.code !== certificatePasswordRequiredCode) {
+      throw error;
+    }
+
+    return protectionPasswordPanel(t("certificate.install-password.text"), error, function (password) {
+      return apiCall("PUT", "/api/certificate", Object.assign({}, body, { account_password: password }));
+    });
+  }
 }
 
 // accountCard changes the username, the password or both.
@@ -11845,7 +11974,7 @@ async function importSettings(values) {
   let answer;
 
   try {
-    answer = await apiCall("POST", "/api/import/settings", {
+    answer = await sendSettingsImport({
       file: values.file,
       password: values.password
     });
@@ -11886,6 +12015,26 @@ async function importSettings(values) {
   // comes back in the card at the top of this screen, where it is read against
   // what is running and where the restart that puts it into place is pressed.
   return drawSettings();
+}
+
+// sendSettingsImport sends an import of the settings. The server takes a file
+// that leaves this installation less protected only with the password of the
+// account, held against what is stored here, and the box is put up on the
+// answer that asks for it, the way a save of the settings puts it up. A file
+// that does not is imported without it, since it changes nothing a save would
+// ask the password for.
+async function sendSettingsImport(body) {
+  try {
+    return await apiCall("POST", "/api/import/settings", body);
+  } catch (error) {
+    if (error instanceof Redirected || error.code !== importSettingsPasswordRequiredCode) {
+      throw error;
+    }
+
+    return protectionPasswordPanel(t("transfer.import-settings-password.text"), error, function (password) {
+      return apiCall("POST", "/api/import/settings", Object.assign({}, body, { account_password: password }));
+    });
+  }
 }
 
 // settingsImportOutcome says what the import stored and, above all, that

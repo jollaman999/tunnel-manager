@@ -265,6 +265,11 @@ const (
 	SettingsDefaultPortHeldByForward ID = "settings.default_port_held_by_forward"
 	SettingsDefaultPortHeldBySocks   ID = "settings.default_port_held_by_socks"
 	SettingsSmtpPasswordSealFailed   ID = "settings.smtp_password_seal_failed"
+	// A save or an import that leaves this installation less protected, the
+	// one that went through with the password of the account and the one
+	// refused for a password that does not open it.
+	SettingsProtectionLowered          ID = "settings.protection_lowered"
+	SettingsUpdateAccountPasswordWrong ID = "settings.update_account_password_wrong"
 )
 
 // alert: telling somebody that a tunnel, a local forward or a SOCKS5 proxy
@@ -294,6 +299,9 @@ const (
 	CertificateNewUnparsable    ID = "certificate.new_unparsable"
 	CertificateReplaced         ID = "certificate.replaced"
 	CertificateNotUsableYet     ID = "certificate.not_usable_yet"
+	// A certificate of the operator's own, sent with a password that does
+	// not open the account.
+	CertificateInstallAccountPasswordWrong ID = "certificate.install_account_password_wrong"
 )
 
 // api_server: the server that answers the API and the web UI.
@@ -432,6 +440,9 @@ const (
 	// moved is the credentials of every Host, so the attempt is written down.
 	TransferExportAccountPasswordWrong ID = "transfer.export_account_password_wrong"
 	TransferImportAccountPasswordWrong ID = "transfer.import_account_password_wrong"
+	// An import of the settings that leaves this installation less protected,
+	// asked for with a password that does not open the account.
+	TransferSettingsImportAccountPasswordWrong ID = "transfer.settings_import_account_password_wrong"
 )
 
 // uninstall: the uninstall that stops the tunnels and removes what was installed.

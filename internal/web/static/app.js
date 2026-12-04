@@ -100,6 +100,8 @@ const exportAccountPasswordWrongCode = "export.account_password.wrong";
 const importAccountPasswordWrongCode = "import.account_password.wrong";
 const tokenAccountPasswordWrongCode = "token.account_password.wrong";
 const hostMovePasswordWrongCode = "host.update.account_password.wrong";
+const settingsPasswordWrongCode = "settings.account_password.wrong";
+const certificatePasswordWrongCode = "certificate.account_password.wrong";
 
 const passwordWrongCodes = [
   hostKeyPasswordWrongCode,
@@ -108,13 +110,23 @@ const passwordWrongCodes = [
   exportAccountPasswordWrongCode,
   importAccountPasswordWrongCode,
   tokenAccountPasswordWrongCode,
-  hostMovePasswordWrongCode
+  hostMovePasswordWrongCode,
+  settingsPasswordWrongCode,
+  certificatePasswordWrongCode
 ];
 
 // The refusal of a change that moves a Host which trusts no key yet and carries
 // a login, sent without the password of the account. The screens answer it by
 // putting up the box and sending the change again with what is typed in it.
 const hostMovePasswordRequiredCode = "host.update.account_password.required";
+
+// The refusals of a change that leaves this installation less protected, sent
+// without the password of the account: a save of the settings, an import of
+// them, and a certificate of the operator's own. They are answered the way the
+// one above is.
+const settingsPasswordRequiredCode = "settings.account_password.required";
+const importSettingsPasswordRequiredCode = "import.settings.account_password.required";
+const certificatePasswordRequiredCode = "certificate.account_password.required";
 
 // The refusal of an api_port that a local forward opens, from a save on the
 // Settings screen and from an import of settings. The screen answers either

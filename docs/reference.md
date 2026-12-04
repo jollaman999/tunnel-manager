@@ -1411,6 +1411,18 @@ served:
 
 A refusal stores nothing, so what is being served is still what was there.
 
+**It asks for the password of your account**, every time. Whoever holds the
+private key this server is served with can stand between a browser and it, and
+read and change what passes, the session cookie and every password typed into
+the screens among it. The screen puts up a box for it; a script sends it as
+`account_password` beside `cert_pem` and `key_pem`. An empty one is refused with
+`400` under `certificate.account_password.required`, one that does not open the
+account with `401` under `certificate.account_password.wrong`, and too many of
+those with `429`, on the counters the login uses. A token sends it too. The
+password is checked before what was pasted is read, so a refusal of it says
+nothing about the certificate. **Make a new certificate** below does not ask:
+the key it makes never leaves the process.
+
 ### Renewing the certificate
 
 **Make a new certificate** on the Settings screen replaces the one in use with
@@ -1436,6 +1448,9 @@ did not.
 
 **Serve over HTTPS** on the Settings screen, `api_https_enabled` in the API, is
 what decides it. Like the other settings it is taken up at the next start.
+Turning it off asks for the password of your account, see
+[Changes that ask for the password of the account](#changes-that-ask-for-the-password-of-the-account);
+turning it on does not.
 
 With it off the port speaks HTTP and nothing else. There is no certificate and no
 redirect, and everything the screens send travels as it was written, the password
@@ -1955,6 +1970,49 @@ then `pending_restart` lists `api.port` with the port in use as `running`. Where
 Docker publishes the port or a firewall opens it by number, the port picked
 instead may not be reachable from outside, so free the stored port and restart.
 
+### Changes that ask for the password of the account
+
+**A save that leaves the Tunnel Manager server less protected asks for the
+password of your account again**, the way emptying the log and the exports do.
+These are the changes that do:
+
+| Setting | The change that asks | Why |
+|---------|----------------------|-----|
+| `api_https_enabled` | `true` to `false` | Over plain HTTP the session cookie and every password typed into the screens travel as they were written |
+| `logging_level` | A level that writes fewer lines, in the order `debug`, `info`, `warn`, `error`, `dpanic`, `panic`, `fatal` | The lines left out are the ones that would show what a session did |
+| `logging_file_max_backups`, `logging_file_max_age` | `0` to a number, or a number to a smaller one | `0` deletes nothing on its own account, so any number keeps less than it does |
+| `logging_file_max_size` | A smaller size while `logging_file_max_backups` is not `0`, with `0` read as `100` | With a count of files, smaller files keep fewer lines. With no count every file is kept whatever its size |
+| `update_auto_install` | `false` to `true` | It installs a release and restarts the service, which **Install** asks the password for |
+
+**The other way round asks for nothing**: turning HTTPS on, a level that writes
+more, a count or an age that keeps more, `0` among them, and turning the
+install off. Neither does a value sent again as it is stored, so a card that
+sends back what it read is saved without the box. What a change is held
+against is what is stored when it arrives, not what the screen read.
+
+On the screen a box asks for the password when the server answers that it wants
+one. From a script, send it as `account_password` in the same body. Without it
+the save is refused with `400` under `settings.account_password.required`, with
+the settings it is about in `error_args.settings`; with one that does not open
+the account with `401` under `settings.account_password.wrong`; and after too
+many of those with `429`, on the counters the login uses. A token sends it too.
+Nothing of a refused body is stored, the other settings in it included. A value
+that breaks one of the rules above is refused under its own code first. A save
+that goes through is written to the log under `settings.protection_lowered`,
+before a level it raises takes hold.
+
+```bash
+curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
+  -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $CSRF" \
+  -d '{"api_https_enabled":false,"account_password":"<the password of your account>"}'
+```
+
+The settings import is held to the same changes against what is stored here,
+see [Export and import](#export-and-import). Registering a certificate of your
+own asks for it every time, see
+[Registering a certificate of your own](#registering-a-certificate-of-your-own).
+
 ### Alerts
 
 **An alert is sent when a tunnel, a local forward or a SOCKS5 proxy has been
@@ -2294,7 +2352,9 @@ and the log says so; a second `-install` is still refused by the lock itself.
 ### Installing without being asked
 
 `update_auto_install` is off unless it is turned on. With it on, a release that
-is read as newer is installed with nobody pressing anything.
+is read as newer is installed with nobody pressing anything. Turning it on asks
+for the password of your account, the one **Install** asks for, see
+[Changes that ask for the password of the account](#changes-that-ask-for-the-password-of-the-account).
 
 **What it does when it acts is take the service down.** Every tunnel comes down
 and is built again, at whatever hour the release appears. Whether that is
@@ -2307,7 +2367,8 @@ compared and a release that is not newer all leave it alone, and a machine
 where tunnel-manager is not a registered service never reaches it.
 
 **An exported configuration carries this setting.** A file exported from a
-Tunnel Manager server that has it on turns it on wherever the file is taken in; see
+Tunnel Manager server that has it on turns it on wherever the file is taken in,
+and the import asks for the password of the account where it is off; see
 [Export and import](#export-and-import).
 
 ## Uninstall
@@ -2644,9 +2705,10 @@ A token reaches only the routes of the scopes it was made with:
 | `operations` | `POST /api/restart`, `/api/update/check`, `/api/update/install`, `/api/uninstall`, `/api/logs/clear` |
 
 **`POST /api/import/settings` needs both `transfer` and `settings`.** The file is
-sealed with a password the sender picks and the account password is not asked
-for, so with `transfer` alone a token could change every setting `settings`
-guards by importing a file it made itself. A token that lacks either is answered
+sealed with a password the sender picks and the account password is asked for
+only where the file leaves the Tunnel Manager server less protected, so with
+`transfer` alone a token could change every other setting `settings` guards by
+importing a file it made itself. A token that lacks either is answered
 `403` with the scope it lacks.
 
 No scope opens `GET` and `PUT /api/account`, `/api/token`, `POST /api/setup` or
@@ -3516,7 +3578,7 @@ refused with `409` under `service_port.local_port.taken`, with `local_port` and
 | `POST` | `/api/settings/alert/test-smtp` | Sends a `test` alert by mail the same way |
 | `GET` | `/api/certificate` | The certificate being served: fingerprint, subject, issuer, the names it covers, the validity and the days left |
 | `POST` | `/api/certificate/renew` | Makes another self-signed certificate and serves it from the next connection on |
-| `PUT` | `/api/certificate` | Takes `cert_pem` and `key_pem`, stores them and serves them from the next connection on |
+| `PUT` | `/api/certificate` | Takes `cert_pem`, `key_pem` and `account_password`, stores them and serves them from the next connection on |
 | `GET` | `/api/restart` | What a restart would do here: how long before the service goes and whether it comes back on its own |
 | `POST` | `/api/restart` | Takes the service down in order and runs the program again in place of this process, where the platform has exec |
 | `POST` | `/api/uninstall` | Takes `password`, uninstalls tunnel-manager and ends the process |
@@ -3566,7 +3628,7 @@ shown as it was written.
 | `POST` | `/api/export/tunnels` | Takes `password` and `account_password`, answers with every Host, its local forwards and its jump route included, and every service port encrypted into one file |
 | `POST` | `/api/import/tunnels` | Takes `password`, `file`, `account_password` and `dry_run`, and replaces the tunnel configuration stored here with what the file holds |
 | `POST` | `/api/export/settings` | Takes `password` and `account_password`, answers with the stored settings encrypted into one file |
-| `POST` | `/api/import/settings` | Takes `password` and `file`, and stores the settings the file holds |
+| `POST` | `/api/import/settings` | Takes `password` and `file`, and `account_password` where the file leaves the Tunnel Manager server less protected, and stores the settings the file holds |
 
 These four carry a configuration from one Tunnel Manager server to another. An
 export hands out a file and an import takes one back, so you decide where the
@@ -3580,7 +3642,14 @@ encrypted, and an import replaces the host keys the Hosts are trusted with, so
 an open session or a token alone is not enough for either. A request with a
 token sends it too. An empty one is refused with `400`, one that does not open
 the account with `401`, and too many of those with `429`, the same counters the
-login uses. The import of the settings does not take it.
+login uses. The import of the settings takes it only where the file leaves the
+Tunnel Manager server less protected, by the changes a save asks it for (see
+[Changes that ask for the password of the account](#changes-that-ask-for-the-password-of-the-account)),
+held against what is stored here: without it under
+`import.settings.account_password.required`, with the settings in
+`error_args.settings`, and with one that does not open the account under
+`import.account_password.wrong`. A file that does not, an export taken back
+into the server it came from among them, is imported without it.
 
 **What an export hands out is one line of text.** It opens with the marker
 `tmpwenc:v1:` and everything after it is base64, so the whole file is ASCII and

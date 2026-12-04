@@ -1204,6 +1204,16 @@ openssl s_client -connect 127.0.0.1:8888 </dev/null 2>/dev/null \
 
 거부될 때는 아무것도 저장되지 않으므로, 제공 중인 인증서는 원래 있던 그대로입니다.
 
+**계정 비밀번호를 매번 묻습니다.** 이 서버가 쓰는 개인키를 가진 사람은 브라우저와 이 서버 사이에
+끼어들어 오가는 내용을 읽고 바꿀 수 있고, 세션 쿠키와 화면에 입력하는 모든 비밀번호도 그 안에
+있습니다. 화면은 비밀번호 입력 창을 띄우고, 스크립트는 `cert_pem`, `key_pem` 옆에
+`account_password` 로 보냅니다. 비어 있으면 `400` (`certificate.account_password.required`),
+계정이 열리지 않으면 `401` (`certificate.account_password.wrong`), 그런 시도가 너무 많으면 `429`
+로 거부하며, 로그인과 같은 카운터를 씁니다. 토큰으로 보내는 요청도 이것을 보냅니다. 비밀번호는
+붙여 넣은 내용보다 먼저 확인하므로, 비밀번호로 거부된 응답은 인증서에 대해 아무것도 알려주지
+않습니다. 아래 **Make a new certificate** 는 묻지 않습니다. 그것이 만드는 키는 프로세스 밖으로
+나가지 않기 때문입니다.
+
 ### 인증서 갱신
 
 설정 화면의 **Make a new certificate** 는 쓰고 있는 인증서를 새 자체 서명 인증서로
@@ -1225,7 +1235,8 @@ openssl s_client -connect 127.0.0.1:8888 </dev/null 2>/dev/null \
 ### HTTPS 끄기
 
 설정 화면의 **Serve over HTTPS**, API 로는 `api_https_enabled` 가 이를 정합니다. 다른
-설정과 마찬가지로 다음 기동부터 반영됩니다.
+설정과 마찬가지로 다음 기동부터 반영됩니다. 끌 때는 계정 비밀번호를 묻고 켤 때는 묻지
+않습니다. [계정 비밀번호를 묻는 변경](#계정-비밀번호를-묻는-변경) 을 보십시오.
 
 끄면 API 포트는 HTTP 만 받습니다. 인증서도 없고 리다이렉트도 없으며, 화면이 보내는 모든 것이
 평문 그대로 전송됩니다. 이 계정의 비밀번호와 Host 의 SSH 비밀번호도 그 안에 있습니다. 꺼져
@@ -1668,6 +1679,43 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" "$BASE/api/settings"
 해서 나옵니다. Docker 가 포트를 번호로 게시하거나 방화벽이 번호로 열어 둔 곳에서는 대신 연
 포트가 밖에서 닿지 않을 수 있으니, 저장된 포트를 비우고 재기동하세요.
 
+### 계정 비밀번호를 묻는 변경
+
+**Tunnel Manager 서버의 보호를 낮추는 저장은 계정 비밀번호를 다시 묻습니다.** 로그 비우기와
+내보내기가 묻는 것과 같습니다. 해당하는 변경은 다음과 같습니다.
+
+| 설정 | 묻는 변경 | 이유 |
+|------|-----------|------|
+| `api_https_enabled` | `true` 에서 `false` 로 | 평문 HTTP 에서는 세션 쿠키와 화면에 입력하는 모든 비밀번호가 쓴 그대로 전송됩니다 |
+| `logging_level` | 덜 기록하는 레벨로. 순서는 `debug`, `info`, `warn`, `error`, `dpanic`, `panic`, `fatal` | 빠지는 줄이 세션이 한 일을 보여 줄 줄입니다 |
+| `logging_file_max_backups`, `logging_file_max_age` | `0` 에서 숫자로, 또는 더 작은 숫자로 | `0` 은 그 기준으로는 아무것도 지우지 않으므로, 어떤 숫자든 그보다 덜 보관합니다 |
+| `logging_file_max_size` | `logging_file_max_backups` 가 `0` 이 아닐 때 더 작은 크기로. `0` 은 `100` 으로 읽습니다 | 파일 개수가 정해져 있으면 파일이 작을수록 남는 줄이 적습니다. 개수 제한이 없으면 크기와 상관없이 모든 파일이 남습니다 |
+| `update_auto_install` | `false` 에서 `true` 로 | 릴리즈를 설치하고 서비스를 재기동합니다. **Install** 이 비밀번호를 묻는 일입니다 |
+
+**반대 방향은 묻지 않습니다.** HTTPS 켜기, 더 기록하는 레벨, `0` 을 포함해 더 보관하는 개수나
+일수, 자동 설치 끄기가 그렇습니다. 저장된 값을 그대로 다시 보내는 것도 묻지 않으므로, 읽은 것을
+그대로 돌려보내는 카드는 입력 창 없이 저장됩니다. 변경은 화면이 읽은 값이 아니라 요청이 도착한 때
+저장돼 있는 값과 비교합니다.
+
+화면은 서버가 비밀번호를 요구한다고 답하면 입력 창을 띄웁니다. 스크립트는 같은 본문에
+`account_password` 로 보냅니다. 없으면 `400` (`settings.account_password.required`) 으로 거부하고
+해당 설정을 `error_args.settings` 에 담으며, 계정이 열리지 않으면 `401`
+(`settings.account_password.wrong`), 그런 시도가 너무 많으면 `429` 로 거부합니다. 로그인과 같은
+카운터를 씁니다. 토큰으로 보내는 요청도 이것을 보냅니다. 거부된 본문은 같이 보낸 다른 설정까지
+아무것도 저장되지 않습니다. 위 규칙을 어긴 값은 그 규칙의 코드로 먼저 거부됩니다. 통과한 저장은
+`settings.protection_lowered` 로 로그에 남고, 그 저장이 올린 레벨이 적용되기 전에 남습니다.
+
+```bash
+curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
+  -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $CSRF" \
+  -d '{"api_https_enabled":false,"account_password":"<계정 비밀번호>"}'
+```
+
+설정 가져오기도 여기 저장된 값과 비교해 같은 변경에 비밀번호를 묻습니다.
+[내보내기와 가져오기](#내보내기와-가져오기) 를 보십시오. 내 인증서 등록은 매번 묻습니다.
+[내 인증서 등록하기](#내-인증서-등록하기) 를 보십시오.
+
 ### 알림
 
 **터널, 로컬 포워딩, SOCKS5 프록시가 `alert_after_sec`(기본 300초) 동안 연결 없이 있으면 알림을
@@ -1941,7 +1989,8 @@ API 도 버튼이 나오는 조건을 그대로 봅니다. 마지막 확인에�
 ### 묻지 않고 설치
 
 `update_auto_install` 은 켜지 않으면 꺼져 있습니다. 켜면 새 것으로 읽힌 릴리즈를 아무도 누르지
-않아도 설치합니다.
+않아도 설치합니다. 켤 때는 **Install** 이 묻는 계정 비밀번호를 묻습니다.
+[계정 비밀번호를 묻는 변경](#계정-비밀번호를-묻는-변경) 을 보십시오.
 
 **동작하면 서비스가 내려갑니다.** 릴리즈가 나온 시각이 몇 시든 그때 터널이 전부 내려갔다 다시
 섭니다. 그래도 되는지는 그 터널 위로 무엇이 지나가고 그때 누가 그것에 기대고 있는지에 달렸는데,
@@ -1951,7 +2000,7 @@ API 도 버튼이 나오는 조건을 그대로 봅니다. 마지막 확인에�
 지나가고, 등록된 서비스로 돌지 않는 Tunnel Manager 서버는 여기까지 오지 않습니다.
 
 **내보낸 설정 파일이 이 설정을 싣습니다.** 이것이 켜진 Tunnel Manager 서버에서 내보낸 파일은 가져가는 곳에서도
-이것을 켭니다. [내보내기와 가져오기](#내보내기와-가져오기) 를 보십시오.
+이것을 켜고, 그곳에서 꺼져 있었다면 가져오기가 계정 비밀번호를 묻습니다. [내보내기와 가져오기](#내보내기와-가져오기) 를 보십시오.
 
 ## 제거
 
@@ -2255,8 +2304,9 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 | `operations` | `POST /api/restart`, `/api/update/check`, `/api/update/install`, `/api/uninstall`, `/api/logs/clear` |
 
 **`POST /api/import/settings` 는 `transfer` 와 `settings` 를 둘 다 요구합니다.** 파일은 보내는 쪽이
-고른 비밀번호로 잠기고 계정 비밀번호는 묻지 않으므로, `transfer` 만으로 열리면 토큰이 직접 만든 파일을
-가져와 `settings` 가 지키는 설정을 모두 바꿀 수 있습니다. 둘 중 하나가 없는 토큰은 빠진 권한을 담은
+고른 비밀번호로 잠기고 계정 비밀번호는 Tunnel Manager 서버의 보호를 낮추는 파일에만 묻으므로,
+`transfer` 만으로 열리면 토큰이 직접 만든 파일을 가져와 `settings` 가 지키는 나머지 설정을 모두 바꿀
+수 있습니다. 둘 중 하나가 없는 토큰은 빠진 권한을 담은
 `403` 을 받습니다.
 
 `GET` 과 `PUT /api/account`, `/api/token`, `POST /api/setup`, `POST /api/logout` 은 어떤 권한으로도
@@ -3035,7 +3085,7 @@ Host 에 걸리는 일괄을 대표할 수 있는 것은 두 낱말이 어느 �
 | `POST` | `/api/settings/alert/test-smtp` | 같은 방식으로 `test` 알림을 메일로 보냄 |
 | `GET` | `/api/certificate` | 지금 서비스 중인 인증서. 지문, subject, 발급자, 포함된 이름들, 유효기간, 남은 일수 |
 | `POST` | `/api/certificate/renew` | 자체 서명 인증서를 새로 만들어 다음 연결부터 서비스 |
-| `PUT` | `/api/certificate` | `cert_pem` 과 `key_pem` 을 받아 저장하고 다음 연결부터 서비스 |
+| `PUT` | `/api/certificate` | `cert_pem`, `key_pem`, `account_password` 를 받아 저장하고 다음 연결부터 서비스 |
 | `GET` | `/api/restart` | 재기동하면 무슨 일이 일어나는지. 몇 초 뒤에 종료하는지와 스스로 다시 시작되는지 |
 | `POST` | `/api/restart` | 서비스를 정상 종료하고, exec 가 있는 플랫폼에서는 이 프로세스 자리에서 프로그램을 다시 실행 |
 | `POST` | `/api/uninstall` | `password` 를 받아 설치를 지우고 프로세스를 끝냄 |
@@ -3076,7 +3126,7 @@ Host 에 걸리는 일괄을 대표할 수 있는 것은 두 낱말이 어느 �
 | `POST` | `/api/export/tunnels` | `password` 와 `account_password` 를 받아 Host 전부(그 로컬 포워딩과 점프 경로 포함)와 서비스 포트 전부를 암호화한 파일 하나로 응답 |
 | `POST` | `/api/import/tunnels` | `password`, `file`, `account_password`, `dry_run` 을 받아 여기 저장된 터널 설정을 파일에 든 것으로 바꿈 |
 | `POST` | `/api/export/settings` | `password` 와 `account_password` 를 받아 저장된 설정을 암호화한 파일 하나로 응답 |
-| `POST` | `/api/import/settings` | `password` 와 `file` 을 받아 파일에 든 설정을 저장 |
+| `POST` | `/api/import/settings` | `password` 와 `file`, 파일이 Tunnel Manager 서버의 보호를 낮추면 `account_password` 도 받아 파일에 든 설정을 저장 |
 
 이 넷은 설정을 한 설치에서 다른 설치로 옮깁니다. 내보내기는 파일을 생성하고 가져오기는 그 파일을
 받으므로, 파일을 어디에 얼마나 두는지는 운영자가 정하고 두 설치가 서로 통신할 필요가
@@ -3087,7 +3137,12 @@ Host 에 걸리는 일괄을 대표할 수 있는 것은 두 낱말이 어느 �
 평문으로 담고, 가져오기는 Host 를 믿는 기준인 호스트 키를 바꾸기 때문입니다. 그래서
 둘 다 열린 세션이나 토큰만으로는 부족합니다. 토큰으로 보내는 요청도 이것을 보냅니다. 비어
 있으면 `400`, 계정이 열리지 않으면 `401`, 그런 시도가 너무 많으면 `429` 로 거부하며, 로그인과
-같은 카운터를 씁니다. 설정 가져오기는 이것을 받지 않습니다.
+같은 카운터를 씁니다. 설정 가져오기는 파일이 Tunnel Manager 서버의 보호를 낮출 때만 이것을 받습니다.
+저장할 때 묻는 변경과 같고([계정 비밀번호를 묻는 변경](#계정-비밀번호를-묻는-변경)), 여기 저장된
+값과 비교합니다. 없으면 `import.settings.account_password.required` 로 거부하고 해당 설정을
+`error_args.settings` 에 담으며, 계정이 열리지 않으면 `import.account_password.wrong` 으로
+거부합니다. 그렇지 않은 파일은, 내보낸 서버로 다시 가져오는 파일도 포함해, 이것 없이
+가져옵니다.
 
 **내보내기가 생성하는 것은 한 줄짜리 텍스트입니다.** `tmpwenc:v1:` 이라는 표시로 시작하고 그
 뒤는 전부 base64 라서, 파일 전체가 ASCII 이고 입력칸이나 메시지, 티켓에 붙여 넣어도 줄바꿈

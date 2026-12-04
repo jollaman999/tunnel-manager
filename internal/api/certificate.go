@@ -121,9 +121,16 @@ type certificateReplaced struct {
 // certificateInstall is the body of the manual registration. The two are sent
 // as separate fields rather than as one blob, because they are two files on the
 // operator's disk and because a refusal can then name which of them is wrong.
+//
+// AccountPassword is the password of the account, asked for again. Whoever
+// holds the private key a server is served with can stand between a browser
+// and that server, read the session cookie and every password typed into the
+// screens, and change what either side sends. A session left open on a screen,
+// or a token, is not to be all it takes to hand that key to this server.
 type certificateInstall struct {
-	CertPEM string `json:"cert_pem"`
-	KeyPEM  string `json:"key_pem"`
+	CertPEM         string `json:"cert_pem"`
+	KeyPEM          string `json:"key_pem"`
+	AccountPassword string `json:"account_password"`
 }
 
 // GetCertificate answers with the certificate this process is serving with.
@@ -193,14 +200,17 @@ func (h *CertificateHandler) RenewCertificate(c *echo.Context) error {
 //
 // @Summary      Register a certificate of your own
 // @Description  Takes cert_pem and key_pem, stores them and serves them from the next connection on. cert_pem may be a chain, with the server certificate first and the intermediates behind it.
+// @Description  account_password is the password of the account, asked for again. Without it the request is refused with 400 under certificate.account_password.required, with one that does not open the account with 401 under certificate.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         certificate
 // @Accept   json
 // @Produce  json
 // @Security  CSRFToken
-// @Param   body  body  api.certificateInstall  true  "The certificate and its private key, as PEM"
+// @Param   body  body  api.certificateInstall  true  "The certificate and its private key, as PEM, and the password of the account"
 // @Success  200  {object}  models.Response{data=api.certificateReplaced}
-// @Failure  400  {object}  api.errorBody  "The PEM could not be read, or the key does not match the certificate"
+// @Failure  400  {object}  api.errorBody  "The PEM could not be read, the key does not match the certificate, or account_password is empty"
+// @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  409  {object}  api.errorBody  "api_https_enabled is off, so no certificate is in use"
+// @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
 // @Router       /certificate [put]
 func (h *CertificateHandler) InstallCertificate(c *echo.Context) error {
 	previous := h.holder.Current()
@@ -213,6 +223,28 @@ func (h *CertificateHandler) InstallCertificate(c *echo.Context) error {
 	err := c.Bind(&body)
 	if err != nil {
 		return unreadableBody(err).answer(c)
+	}
+
+	// The password is checked before the lock is taken, so that a wrong one,
+	// and the bcrypt behind it, holds up no other replacement, and before what
+	// was pasted is read, so that a caller who has not shown it learns nothing
+	// of what this server makes of a certificate. An empty box is refused
+	// ahead of the check, so that a press with nothing typed is not counted as
+	// a guess.
+	if body.AccountPassword == "" {
+		return failure(c, http.StatusBadRequest, errCertificateAccountPasswordRequired)
+	}
+
+	refused := accountPasswordRefused(c, h.db, h.logger, body.AccountPassword, errCertificateAccountPasswordWrong)
+	if refused != nil {
+		if refused.code == errCertificateAccountPasswordWrong {
+			h.logger.Warn("a certificate of the operator's own was sent with a password that does not "+
+				"open the account. Nothing was stored",
+				logid.CertificateInstallAccountPasswordWrong.Field(),
+				zap.String("client", c.RealIP()))
+		}
+
+		return refused.answer(c)
 	}
 
 	// The lock is taken once the body is read, so that a client that sends it

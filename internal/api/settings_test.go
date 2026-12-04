@@ -430,6 +430,9 @@ func TestSaveReportsWhatWaitsForARestart(t *testing.T) {
 // own. The update loop reads them on every pass, so a save that called any of
 // them waiting would leave the Update tab saying the next start is owed for
 // a change that is already in place.
+//
+// Turning the install on asks for the password of the account, so the body of
+// that one carries it.
 func TestTheUpdateSettingsTakeHoldWithoutARestart(t *testing.T) {
 	cases := []struct {
 		name string
@@ -437,15 +440,15 @@ func TestTheUpdateSettingsTakeHoldWithoutARestart(t *testing.T) {
 	}{
 		{"update.check_enabled", `{"update_check_enabled":false}`},
 		{"update.check_interval_hours", `{"update_check_interval_hours":6}`},
-		{"update.auto_install", `{"update_auto_install":true}`},
+		{"update.auto_install", `{"update_auto_install":true,"account_password":"` + testPassword + `"}`}, // hook:allow
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			db := newSettingsDB(t)
+			db := protectionSettingsDB(t)
 			h, _, _, _ := newSettingsHandler(t, db)
 
-			rec := settingsRequest(t, h, tc.body)
+			rec := protectedSave(t, h, tc.body)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d, body: %s", rec.Code, http.StatusOK, rec.Body.String())
 			}
@@ -850,6 +853,7 @@ var writeOnlyFields = map[string]bool{
 	"smtp_password_clear":     true,
 	"alert_webhook_url":       true,
 	"alert_webhook_url_clear": true,
+	"account_password":        true,
 }
 
 // requestFields is every field a save may name, read off updateSettingsRequest
@@ -861,9 +865,10 @@ var writeOnlyFields = map[string]bool{
 // The password of the mail server, the webhook address and the flags that
 // clear them are left out. The password is sealed before it is stored, the
 // address is kept out of the JSON of the stored settings the way the password
-// is, and the flags are no setting at all, so a comparison of what was sent
-// with what was stored says nothing about them. The tests of the password and
-// of the webhook address are what covers them.
+// is, and the flags and the password of the account are no setting at all, so
+// a comparison of what was sent with what was stored says nothing about them.
+// The tests of the two passwords and of the webhook address are what covers
+// them.
 func requestFields() map[string]bool {
 	names := map[string]bool{}
 
@@ -980,8 +985,11 @@ func anotherSet() settings.Settings {
 // between a body and the stored settings, so a field it names and does not copy
 // over is a box on the screen that is typed in, answered as saved and never
 // stored, which nothing else here would notice.
+//
+// The set turns HTTPS off, writes the log at a higher level, keeps less of it
+// and turns the install on, so the body carries the password of the account.
 func TestSaveTakesEveryFieldTheRequestNames(t *testing.T) {
-	db := newSettingsDB(t)
+	db := protectionSettingsDB(t)
 	h, _, _, _ := newSettingsHandler(t, db)
 
 	defaults := settings.Defaults()
@@ -1008,12 +1016,14 @@ func TestSaveTakesEveryFieldTheRequestNames(t *testing.T) {
 		body[name] = field.Interface()
 	}
 
+	body["account_password"] = testPassword
+
 	sent, err := json.Marshal(body)
 	if err != nil {
 		t.Fatalf("failed to build the body: %v", err)
 	}
 
-	rec := settingsRequest(t, h, string(sent))
+	rec := protectedSave(t, h, string(sent))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d, body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}

@@ -212,12 +212,18 @@ const (
 	errAlertTestSMTPOff             errorCode = "settings.alert_test.smtp_off"
 	errAlertTestFailed              errorCode = "settings.alert_test.failed"
 
+	errSettingsAccountPasswordRequired errorCode = "settings.account_password.required"
+	errSettingsAccountPasswordWrong    errorCode = "settings.account_password.wrong"
+
 	errCertificateHTTPSOff       errorCode = "certificate.https_off"
 	errCertificateServedUnread   errorCode = "certificate.served.read_failed"
 	errCertificateRenewFailed    errorCode = "certificate.renew_failed"
 	errCertificateInstallRefused errorCode = "certificate.install.refused"
 	errCertificateStoreFailed    errorCode = "certificate.store_failed"
 	errCertificateReadBackFailed errorCode = "certificate.read_back_failed"
+
+	errCertificateAccountPasswordRequired errorCode = "certificate.account_password.required"
+	errCertificateAccountPasswordWrong    errorCode = "certificate.account_password.wrong"
 
 	errLogsLinesNotANumber   errorCode = "logs.lines.not_a_number"
 	errLogsLinesBelowOne     errorCode = "logs.lines.below_one"
@@ -287,6 +293,8 @@ const (
 	errImportSettingsRefused              errorCode = "import.settings.refused"
 	errImportSettingsAPIPortForward       errorCode = "import.settings.api_port.local_forward"
 	errImportSettingsAPIPortSocks         errorCode = "import.settings.api_port.socks"
+
+	errImportSettingsAccountPasswordRequired errorCode = "import.settings.account_password.required"
 
 	errImportLocalForwardRefused       errorCode = "import.local_forward.refused"
 	errImportLocalForwardDuplicate     errorCode = "import.local_forward.duplicate"
@@ -540,6 +548,11 @@ var errorMessages = map[errorCode]string{
 	errAlertTestSMTPOff:    "No mail server is set, so there is nothing to send a test alert through",
 	errAlertTestFailed:     "The test alert was not delivered: {reason}",
 
+	// A save that leaves this installation less protected: see
+	// protectionLowered. {settings} names the settings that do.
+	errSettingsAccountPasswordRequired: "The settings were not stored: {settings} would leave the Tunnel Manager server less protected, which asks for the password of your account. Send account_password",
+	errSettingsAccountPasswordWrong:    "That is not the password of this account. The settings were not stored",
+
 	// The TLS certificate this installation serves with.
 	errCertificateHTTPSOff:       "No certificate is in use, because HTTPS is turned off. Turn on \"Serve over HTTPS\" and start tunnel-manager again",
 	errCertificateServedUnread:   "Failed to read the certificate being served",
@@ -547,6 +560,9 @@ var errorMessages = map[errorCode]string{
 	errCertificateInstallRefused: "The certificate was not stored: {reason}",
 	errCertificateStoreFailed:    "Failed to store the certificate. Nothing was changed",
 	errCertificateReadBackFailed: "Failed to read the new certificate back",
+
+	errCertificateAccountPasswordRequired: "Enter the password of your account to register a certificate. Whoever holds the private key this server is served with can read and change what passes between a browser and this server",
+	errCertificateAccountPasswordWrong:    "That is not the password of this account. The certificate was not stored",
 
 	// The log screen.
 	errLogsLinesNotANumber:   "lines has to be a whole number",
@@ -599,6 +615,10 @@ var errorMessages = map[errorCode]string{
 	// can write.
 	errImportFileNewerFormatBy: "The file is in format version {version} and this version of tunnel-manager reads up to {supported}. It was written by a newer version ({exported_by})",
 	errImportFileEmpty:         "The file carries no content",
+
+	// The import of the settings asks for it only where the file leaves this
+	// installation less protected, which is what {settings} names.
+	errImportSettingsAccountPasswordRequired: "Nothing was imported: {settings} in the file would leave the Tunnel Manager server less protected, which asks for the password of your account. Send account_password",
 
 	// Writing what the file holds.
 	errImportOverwriteRemoved:             "Nothing was imported. The field overwrite is no longer read: an import replaces the whole tunnel configuration stored here with what the file holds. Send the request without it, and with dry_run set to true first to see what would be replaced",

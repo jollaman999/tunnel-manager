@@ -56,6 +56,9 @@ func newCertificateDB(t *testing.T) *gorm.DB {
 		t.Fatalf("failed to migrate the database: %v", err)
 	}
 
+	// The account is there because a registration asks for its password.
+	addTestAccount(t, db)
+
 	return db
 }
 
@@ -129,6 +132,8 @@ func certificateCall(h *CertificateHandler, method string,
 
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
+
+	leaveSessionOnContext(c, 1)
 
 	var err error
 
@@ -364,7 +369,7 @@ func TestAReplacementNamesWhatItSays(t *testing.T) {
 	})
 
 	rec = certificateRequest(t, h, http.MethodPut,
-		`{"cert_pem":`+quote(early.certPEM)+`,"key_pem":`+quote(early.keyPEM)+`}`)
+		`{"cert_pem":`+quote(early.certPEM)+`,"key_pem":`+quote(early.keyPEM)+installPassword()+`}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the install answered %d, want 200. Body: %s", rec.Code, rec.Body.String())
 	}
@@ -483,18 +488,18 @@ func TestInstallSaysWhatIsWrongWithWhatWasSent(t *testing.T) {
 	}{
 		{
 			name: "a key that belongs to another certificate",
-			body: `{"cert_pem":` + quote(good.certPEM) + `,"key_pem":` + quote(other.keyPEM) + `}`,
+			body: `{"cert_pem":` + quote(good.certPEM) + `,"key_pem":` + quote(other.keyPEM) + installPassword() + `}`,
 			says: "do not go together",
 		},
 		{
 			name: "something that is not PEM at all",
-			body: `{"cert_pem":"nonsense","key_pem":"nonsense"}`,
+			body: `{"cert_pem":"nonsense","key_pem":"nonsense"` + installPassword() + `}`,
 			says: "not PEM",
 		},
 		{
 			name: "a certificate that has expired",
 			body: `{"cert_pem":` + quote(expired.certPEM) + `,"key_pem":` +
-				quote(expired.keyPEM) + `}`,
+				quote(expired.keyPEM) + installPassword() + `}`,
 			says: "expired on",
 		},
 	}
@@ -733,7 +738,13 @@ func pairFrom(t *testing.T, template *x509.Certificate) testPair {
 
 // installBody is the request the screen sends.
 func installBody(pair testPair) string {
-	return `{"cert_pem":` + quote(pair.certPEM) + `,"key_pem":` + quote(pair.keyPEM) + `}`
+	return `{"cert_pem":` + quote(pair.certPEM) + `,"key_pem":` + quote(pair.keyPEM) + installPassword() + `}`
+}
+
+// installPassword is the password of the account as a registration carries it,
+// written to follow the last field of a body.
+func installPassword() string {
+	return `,"account_password":` + quote(testPassword)
 }
 
 // quote puts a PEM block into a JSON string, newlines and all.

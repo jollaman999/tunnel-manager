@@ -245,6 +245,12 @@ type updateSettingsRequest struct {
 	SMTPFrom          *string `json:"smtp_from"`
 	SMTPTo            *string `json:"smtp_to"`
 	SMTPSkipVerify    *bool   `json:"smtp_skip_verify"`
+
+	// AccountPassword is the password of the account. It is no setting and is
+	// never stored: it is asked for when the save leaves this installation
+	// less protected, which protectionLowered decides, and is not read
+	// otherwise.
+	AccountPassword string `json:"account_password"`
 }
 
 // apply puts what the body named onto the stored settings and leaves the rest
@@ -373,6 +379,110 @@ func (r *updateSettingsRequest) applyPassword(s *settings.Settings, cipher *cryp
 	}
 
 	return nil
+}
+
+// namesProtection says whether the body names one of the settings
+// protectionLowered reads. A body that names none of them cannot lower the
+// protection, so the save reads nothing ahead of its transaction for it.
+func (r *updateSettingsRequest) namesProtection() bool {
+	return r.APIHTTPSEnabled != nil || r.LoggingLevel != nil || r.LoggingFileMaxSize != nil ||
+		r.LoggingFileMaxBackups != nil || r.LoggingFileMaxAge != nil || r.UpdateAutoInstall != nil
+}
+
+// lumberjackDefaultMaxSizeMB is the size a log file is rotated at when the
+// stored size is 0. The startup hands the stored size to lumberjack as it is,
+// and lumberjack reads 0 as this.
+const lumberjackDefaultMaxSizeMB = 100
+
+// protectionLowered names each setting a change from before to after leaves
+// this installation less protected by, under the name the change is reported
+// by, or nothing when after is protected as well as before.
+//
+// These are the settings that do what the calls asking for the password of the
+// account do, without it. Serving over plain HTTP hands the session cookie and
+// every password typed into the screens to whoever is on the path. A log
+// written at a higher level leaves out the lines that would show what a
+// session did, and a log kept for fewer files, fewer days or smaller files
+// throws away the lines that already did, which is what emptying the log asks
+// the password for. An install that runs on its own installs and restarts the
+// way the update asks the password for.
+//
+// Only a change in that direction is named. Turning HTTPS on, writing more of
+// the log, keeping more of it and turning the install off are not, and neither
+// is a value sent again as it is stored, so that a screen that sends its whole
+// card back is not asked for the password over the boxes nobody touched.
+//
+// A 0 is read the way lumberjack reads it: a count or an age of 0 removes
+// nothing on its own account, so 0 to any number keeps less, and any number to
+// 0 keeps more. A size of 0 is lumberjackDefaultMaxSizeMB. The size is named
+// only while a count of files bounds the log, since with no count it changes
+// how the lines are split up and not how many of them are kept.
+func protectionLowered(before *settings.Settings, after *settings.Settings) []string {
+	var lowered []string
+
+	if before.APIHTTPSEnabled && !after.APIHTTPSEnabled {
+		lowered = append(lowered, "api.https_enabled")
+	}
+
+	if logLevelRaised(before.LoggingLevel, after.LoggingLevel) {
+		lowered = append(lowered, "logging.level")
+	}
+
+	if fewerKept(before.LoggingFileMaxBackups, after.LoggingFileMaxBackups) {
+		lowered = append(lowered, "logging.file.max_backups")
+	}
+
+	if fewerKept(before.LoggingFileMaxAge, after.LoggingFileMaxAge) {
+		lowered = append(lowered, "logging.file.max_age")
+	}
+
+	if after.LoggingFileMaxBackups > 0 &&
+		logFileSizeMB(after.LoggingFileMaxSize) < logFileSizeMB(before.LoggingFileMaxSize) {
+		lowered = append(lowered, "logging.file.max_size")
+	}
+
+	if !before.UpdateAutoInstall && after.UpdateAutoInstall {
+		lowered = append(lowered, "update.auto_install")
+	}
+
+	return lowered
+}
+
+// logLevelRaised says whether after writes fewer lines than before. A level
+// the logger does not know is no level to compare: the rules refuse it on the
+// way in, and a stored one is what setLogLevel reports.
+func logLevelRaised(before string, after string) bool {
+	from, err := zapcore.ParseLevel(before)
+	if err != nil {
+		return false
+	}
+
+	to, err := zapcore.ParseLevel(after)
+	if err != nil {
+		return false
+	}
+
+	return to > from
+}
+
+// fewerKept says whether a bound on the rotated log files, a count or a number
+// of days, keeps less after than before, where 0 is no bound at all.
+func fewerKept(before int, after int) bool {
+	if after <= 0 {
+		return false
+	}
+
+	return before <= 0 || after < before
+}
+
+// logFileSizeMB is the size a log file is rotated at, as lumberjack reads the
+// stored one.
+func logFileSizeMB(stored int) int {
+	if stored == 0 {
+		return lumberjackDefaultMaxSizeMB
+	}
+
+	return stored
 }
 
 // passwordChanged says whether the body asked for the stored password to be
@@ -643,14 +753,17 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Description  A new api_port that the SOCKS5 proxy of a Host opens is refused with 409 under its own error_code; data then carries that Host in socks_host, local_forward left empty, and suggested_port.
 // @Description  smtp_password is write-only: a read says only smtp_password_set, an empty or missing one keeps the stored password, and smtp_password_clear removes it. While a password is stored, a body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password, or it is refused with 400 under settings.smtp_password.required; with smtp_auth none or smtp_password_clear the stored password is removed instead.
 // @Description  alert_webhook_url is write-only in the same way: a read says only alert_webhook_url_set, an empty or missing one keeps the stored address, and alert_webhook_url_clear removes it. A new address and the clear in one body store the address.
+// @Description  account_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), or update_auto_install from false to true. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         settings
 // @Accept   json
 // @Produce  json
 // @Security  CSRFToken
 // @Param   body  body  api.updateSettingsRequest  true  "The settings as they should stand"
 // @Success  200  {object}  models.Response{data=api.settingsSaved}
-// @Failure  400  {object}  api.errorBody  "A setting broke one of the rules. Nothing was stored"
+// @Failure  400  {object}  api.errorBody  "A setting broke one of the rules, or account_password is empty where it is asked for. Nothing was stored"
+// @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "api_port is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored"
+// @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
 // @Router       /settings [put]
 func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 	// The body is read into a request of its own and put onto what is stored,
@@ -664,6 +777,23 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 	err := c.Bind(&req)
 	if err != nil {
 		return unreadableBody(err).answer(c)
+	}
+
+	// The password of the account is checked here, before the transaction is
+	// opened, for the reason UpdateHost checks its own there: the pool holds a
+	// single connection and accountPasswordRefused reads the account through
+	// the default handle. The set read for it is read for no other reason than
+	// to find out whether the password has to be asked for; what is stored is
+	// decided on the set read again inside the transaction.
+	passwordWasChecked := false
+
+	if req.namesProtection() {
+		var refused *refusal
+
+		passwordWasChecked, refused = h.protectionPasswordRefused(c, &req)
+		if refused != nil {
+			return refused.answer(c)
+		}
 	}
 
 	// The stored set is read inside the transaction the write goes into, and
@@ -713,6 +843,17 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 		return refused.answer(c)
 	}
 
+	// The set the password was decided on was read before the transaction, and
+	// a save that landed in between can have turned a change that lowered
+	// nothing then into one that lowers something now. It is refused under the
+	// code of a missing password, because that is what the client has to do
+	// about it: send one.
+	lowered := protectionLowered(&before, &updated)
+	if len(lowered) > 0 && !passwordWasChecked {
+		return refuse(http.StatusBadRequest, errSettingsAccountPasswordRequired,
+			errorArgs{"settings": strings.Join(lowered, ", ")}).answer(c)
+	}
+
 	// Sealed after the rules are run, so that a set that is refused never
 	// has a password sealed for it.
 	err = req.applyPassword(&updated, h.cipher)
@@ -751,6 +892,16 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errTransactionCommitFailed)
 	}
 
+	// Written before the changes are put into place, so that a level raised by
+	// this very save does not keep the line out of the log, for the reason the
+	// line of ClearLogs goes in before the file is emptied.
+	if len(lowered) > 0 {
+		h.logger.Warn("settings that leave this installation less protected were stored with the "+
+			"password of the account",
+			logid.SettingsProtectionLowered.Field(),
+			zap.Strings("settings", lowered))
+	}
+
 	changes := h.applyChanges(&before, &updated)
 
 	// A password replaced by another is written as the same mask on both
@@ -781,6 +932,62 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 			RestartRequired: restart,
 		},
 	})
+}
+
+// protectionPasswordRefused reads the stored settings and, where the save
+// lowers the protection the way protectionLowered describes, checks the password
+// of the account the save carries. It answers whether the password was checked,
+// and what to refuse the save with, or nil to go on.
+//
+// It reads through the default handle and is not to be called from inside a
+// transaction, for the reason accountPasswordRefused gives.
+func (h *SettingsHandler) protectionPasswordRefused(c *echo.Context, req *updateSettingsRequest) (bool, *refusal) {
+	stored, err := settings.LoadOpened(h.db, h.cipher)
+	if err != nil {
+		h.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
+		return false, refuse(http.StatusInternalServerError, errSettingsReadFailed)
+	}
+
+	updated := *stored
+	req.apply(&updated)
+
+	// A set the rules refuse is left to the refusal inside the transaction, so
+	// that a value that is wrong is answered as wrong and not as a password
+	// that is missing. Nothing of such a set is stored either way.
+	if updated.Validate() != nil {
+		return false, nil
+	}
+
+	lowered := protectionLowered(stored, &updated)
+	if len(lowered) == 0 {
+		return false, nil
+	}
+
+	// An empty box is refused ahead of the check, so that a save with nothing
+	// typed is not counted as a guess, and under a code of its own, which is
+	// what the screen opens the box on.
+	if req.AccountPassword == "" {
+		return false, refuse(http.StatusBadRequest, errSettingsAccountPasswordRequired,
+			errorArgs{"settings": strings.Join(lowered, ", ")})
+	}
+
+	refused := accountPasswordRefused(c, h.db, h.logger, req.AccountPassword, errSettingsAccountPasswordWrong)
+	if refused != nil {
+		// Written down for the reason the refused emptying of the log is: what
+		// the save would have done is what somebody working through a session
+		// that is not theirs would want done, and it leaves nothing else
+		// behind. The password that was sent is on no line of it.
+		if refused.code == errSettingsAccountPasswordWrong {
+			h.logger.Warn("a save of the settings that leaves this installation less protected was "+
+				"refused: the password does not open the account",
+				logid.SettingsUpdateAccountPasswordWrong.Field(),
+				zap.Strings("settings", lowered))
+		}
+
+		return false, refused
+	}
+
+	return true, nil
 }
 
 // appliedNowSettings is every setting this process puts into place as it is

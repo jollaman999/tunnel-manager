@@ -531,8 +531,8 @@ type importRequest struct {
 // import is given, and the password of the account. The import puts the host
 // keys of the file in place of the ones trusted here, which is what the
 // approval on the Status screen asks the password for, so the import asks for
-// it too. The import of the settings is left without it and takes
-// importRequest.
+// it too. The import of the settings asks for it only where the file leaves
+// this installation less protected, and takes importSettingsRequest.
 //
 // DryRun asks for the file to be opened and checked and nothing written, so
 // that a screen can say what the import would replace before it is made.
@@ -544,6 +544,20 @@ type importTunnelsRequest struct {
 	importRequest
 	AccountPassword string `json:"account_password"`
 	DryRun          bool   `json:"dry_run"`
+}
+
+// importSettingsRequest is what the import of the settings is given: what
+// every import is given, and the password of the account. The password is read
+// only where the file leaves this installation less protected, the way a save
+// on the Settings screen reads it, since a settings file is sealed with a
+// password whoever made it picked and is no harder to make by hand than the
+// body of that save. It is not asked for otherwise: a file that leaves the
+// protection where it is, or raises it, changes nothing a session could not
+// change on the Settings screen without the password, and an export taken back
+// into the server it came from is the commonest file of all.
+type importSettingsRequest struct {
+	importRequest
+	AccountPassword string `json:"account_password"`
 }
 
 // exportedTunnels is the answer to an export of the tunnel configuration. The
@@ -2469,17 +2483,20 @@ func (h *TransferHandler) ExportSettings(c *echo.Context) error {
 // @Description  It stores them and puts none of them onto the running process, api_port and api_https_enabled included. GET /api/settings reports the difference in pending_restart until the next startup.
 // @Description  A new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.
 // @Description  A new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.
+// @Description  account_password is the password of the account. It is asked for when the file leaves this installation less protected, by the rules PUT /settings asks it by, held against what is stored here; a file that does not is imported without it. Without it that import is refused with 400 under import.settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under import.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         export and import
 // @Accept   json
 // @Produce  json
 // @Security  CSRFToken
-// @Param   body  body  api.importRequest  true  "The password and the file"
+// @Param   body  body  api.importSettingsRequest  true  "The password and the file, and the password of the account"
 // @Success  200  {object}  models.Response{data=api.importedSettings}
-// @Failure  400  {object}  api.errorBody  "The file does not open, or its settings do not pass the rules of the Settings screen"
+// @Failure  400  {object}  api.errorBody  "The file does not open, its settings do not pass the rules of the Settings screen, or account_password is empty where it is asked for"
+// @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "The api_port of the file is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored"
+// @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
 // @Router       /import/settings [post]
 func (h *TransferHandler) ImportSettings(c *echo.Context) error {
-	var req importRequest
+	var req importSettingsRequest
 
 	err := c.Bind(&req)
 	if err != nil {
@@ -2487,6 +2504,13 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 	}
 
 	file, refused := h.open(req.File, req.Password, transferKindSettings)
+	if refused != nil {
+		return refused.answer(c)
+	}
+
+	// Checked before the transaction, for the reason UpdateSettings checks its
+	// own there, and decided again inside it on the set read through it.
+	passwordWasChecked, refused := h.importProtectionPasswordRefused(c, req.AccountPassword, file)
 	if refused != nil {
 		return refused.answer(c)
 	}
@@ -2563,6 +2587,14 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 		return settingRefused(err, errImportSettingsRefused).answer(c)
 	}
 
+	// The set the password was decided on was read before the transaction, for
+	// the reason UpdateSettings decides it again here.
+	lessProtected := protectionLowered(&before, &updated)
+	if len(lessProtected) > 0 && !passwordWasChecked {
+		return refuse(http.StatusBadRequest, errImportSettingsAccountPasswordRequired,
+			errorArgs{"settings": strings.Join(lessProtected, ", ")}).answer(c)
+	}
+
 	// The password the file carries is sealed with the key of this
 	// installation, the way an imported Host has its password sealed.
 	if content.SMTPPassword != nil {
@@ -2623,6 +2655,13 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 			logid.DatabaseTransactionCommitFailed.Field(),
 			zap.Error(err))
 		return failure(c, http.StatusInternalServerError, errTransactionCommitFailed)
+	}
+
+	if len(lessProtected) > 0 {
+		h.hosts.logger.Warn("settings that leave this installation less protected were imported with "+
+			"the password of the account",
+			logid.SettingsProtectionLowered.Field(),
+			zap.Strings("settings", lessProtected))
 	}
 
 	diff := settings.Diff(&before, &updated)
@@ -2694,4 +2733,69 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 			RestartRequired: len(changes) > 0,
 		},
 	})
+}
+
+// importProtectionPasswordRefused reads the stored settings and, where the file
+// leaves this installation less protected the way protectionLowered describes,
+// checks the password of the account the import carries. It answers whether the
+// password was checked, and what to refuse the import with, or nil to go on.
+//
+// The file is put onto the stored set the way ImportSettings puts it, with the
+// paths, the intervals and the log limits repaired the way it repairs them,
+// since that is what would be stored. A file whose content does not read, or
+// whose settings the rules refuse, is left to ImportSettings, which answers it
+// under its own code.
+//
+// It reads through the default handle and is not to be called from inside a
+// transaction, for the reason accountPasswordRefused gives.
+func (h *TransferHandler) importProtectionPasswordRefused(c *echo.Context, password string,
+	file *transferFile) (bool, *refusal) {
+	stored, err := settings.LoadOpened(h.hosts.db, h.hosts.cipher)
+	if err != nil {
+		h.hosts.logger.Error("failed to read the settings for an import",
+			logid.TransferSettingsReadForImportFailed.Field(),
+			zap.Error(err))
+		return false, refuse(http.StatusInternalServerError, errSettingsReadFailed)
+	}
+
+	content := settingsOf(stored)
+
+	err = json.Unmarshal(file.Content, &content)
+	if err != nil {
+		return false, nil
+	}
+
+	updated := *stored
+	content.applyTo(&updated)
+	dropPathsOutsideTheInstallation(&updated)
+	settings.LowerIntervals(&updated)
+	settings.LowerLogLimits(&updated)
+
+	if updated.Validate() != nil {
+		return false, nil
+	}
+
+	lowered := protectionLowered(stored, &updated)
+	if len(lowered) == 0 {
+		return false, nil
+	}
+
+	if password == "" {
+		return false, refuse(http.StatusBadRequest, errImportSettingsAccountPasswordRequired,
+			errorArgs{"settings": strings.Join(lowered, ", ")})
+	}
+
+	refused := accountPasswordRefused(c, h.hosts.db, h.hosts.logger, password, errImportAccountPasswordWrong)
+	if refused != nil {
+		if refused.code == errImportAccountPasswordWrong {
+			h.hosts.logger.Warn("an import of the settings that leaves this installation less protected "+
+				"was asked for with a password that does not open the account. Nothing was written",
+				logid.TransferSettingsImportAccountPasswordWrong.Field(),
+				zap.Strings("settings", lowered))
+		}
+
+		return false, refused
+	}
+
+	return true, nil
 }

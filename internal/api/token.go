@@ -109,9 +109,14 @@ const (
 // tokenRouteScopes is the scopes each route needs, keyed by the method and the
 // route as echo names it. A token has to carry every scope its route names.
 // Most routes name one. The import of the settings names two, transfer and
-// settings: it is sealed with a password the sender picks and the account
-// password is not asked for, so with transfer alone a token that cannot change
-// one setting could change all of them by importing a file it made itself.
+// settings: it is sealed with a password the sender picks, so with transfer
+// alone a token that cannot change one setting could change all of them by
+// importing a file it made itself. The account password does not stand in for
+// the scope, because it is asked for only where the file leaves this
+// installation less protected (protectionLowered), the way a save of the
+// settings asks for it. Those saves and imports, and the registration of a
+// certificate, ask a token for the account password as they ask a session, so
+// the scope opens the route and the password still stands in front of them.
 //
 // A route that is in none of the three tables is refused to a token, so a
 // route added later is closed to tokens until it is written in here.
