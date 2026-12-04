@@ -274,6 +274,7 @@ func newUpdateCountingDB(t *testing.T, updates *int) *gorm.DB {
 
 	err := db.Callback().Update().Replace("gorm:update", func(tx *gorm.DB) {
 		*updates++
+		tx.RowsAffected = 1
 	})
 	if err != nil {
 		t.Fatalf("failed to replace the update callback: %v", err)
@@ -427,6 +428,142 @@ func TestHostPasswordMarksTheStoredValueWithoutMarker(t *testing.T) {
 	decrypted, err := cipher.Decrypt(host.Password)
 	if err != nil || decrypted != "s3cr3t" {
 		t.Fatalf("the marked value does not decrypt to the original password: %v", err)
+	}
+}
+
+// newStoredHostDB returns a database with a hosts table holding one Host whose
+// password is stored as password, along with that Host as it was read.
+func newStoredHostDB(t *testing.T, password string) (*gorm.DB, models.Host) {
+	t.Helper()
+
+	db := newSingleConnDB(t)
+
+	err := db.AutoMigrate(&models.Host{})
+	if err != nil {
+		t.Fatalf("failed to migrate: %v", err)
+	}
+
+	host := models.Host{Address: "127.0.0.1", Port: 22, User: "user", Password: password, Enabled: true}
+
+	err = db.Create(&host).Error
+	if err != nil {
+		t.Fatalf("failed to create the Host: %v", err)
+	}
+
+	var read models.Host
+
+	err = db.First(&read, host.ID).Error
+	if err != nil {
+		t.Fatalf("failed to read the Host: %v", err)
+	}
+
+	return db, read
+}
+
+// storedPassword returns the password column of the Host row as it is stored.
+func storedPassword(t *testing.T, db *gorm.DB, hostID uint) string {
+	t.Helper()
+
+	var host models.Host
+
+	err := db.First(&host, hostID).Error
+	if err != nil {
+		t.Fatalf("failed to read the Host back: %v", err)
+	}
+
+	return host.Password
+}
+
+func TestHostPasswordStoresTheReadPasswordEncrypted(t *testing.T) {
+	cipher := newTestCipher(t)
+
+	for _, tc := range []struct {
+		name   string
+		stored string
+	}{
+		{"plaintext", "s3cr3t"},
+		{"the format without a marker", unmarkedCipherText(t, cipher, "s3cr3t")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, host := newStoredHostDB(t, tc.stored)
+
+			m, err := NewManager(db, zap.NewNop(), cipher, 1)
+			if err != nil {
+				t.Fatalf("failed to create manager: %v", err)
+			}
+
+			got, err := m.hostPassword(&host)
+			if err != nil {
+				t.Fatalf("hostPassword returned an error: %v", err)
+			}
+			if got != "s3cr3t" {
+				t.Fatal("hostPassword did not return the stored password")
+			}
+
+			stored := storedPassword(t, db, host.ID)
+			if !crypto.IsEncrypted(stored) {
+				t.Fatal("the stored password was not replaced with an encrypted one")
+			}
+			if stored != host.Password {
+				t.Fatal("the Host in memory does not hold the value that was stored")
+			}
+
+			decrypted, err := cipher.Decrypt(stored)
+			if err != nil || decrypted != "s3cr3t" {
+				t.Fatalf("the stored password does not decrypt to the original one: %v", err)
+			}
+		})
+	}
+}
+
+func TestHostPasswordKeepsAPasswordChangedAfterTheHostWasRead(t *testing.T) {
+	cipher := newTestCipher(t)
+
+	for _, tc := range []struct {
+		name   string
+		stored string
+	}{
+		{"plaintext", "s3cr3t"},
+		{"the format without a marker", unmarkedCipherText(t, cipher, "s3cr3t")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, host := newStoredHostDB(t, tc.stored)
+
+			m, err := NewManager(db, zap.NewNop(), cipher, 1)
+			if err != nil {
+				t.Fatalf("failed to create manager: %v", err)
+			}
+
+			// The Host is edited between the read the pass made and the write
+			// that stores the read password encrypted.
+			changed, err := cipher.Encrypt("n3w-s3cr3t")
+			if err != nil {
+				t.Fatalf("failed to encrypt: %v", err)
+			}
+
+			err = db.Model(&models.Host{}).Where("id = ?", host.ID).Update("password", changed).Error
+			if err != nil {
+				t.Fatalf("failed to change the password: %v", err)
+			}
+
+			got, err := m.hostPassword(&host)
+			if err != nil {
+				t.Fatalf("hostPassword returned an error: %v", err)
+			}
+			if got != "s3cr3t" {
+				t.Fatal("hostPassword did not return the password the Host was read with")
+			}
+
+			stored := storedPassword(t, db, host.ID)
+			if stored != changed {
+				decrypted, err := cipher.Decrypt(stored)
+				t.Fatalf("the password changed after the Host was read was overwritten "+
+					"(the row opens to the old one: %v, %v)", decrypted == "s3cr3t", err)
+			}
+			if host.Password != tc.stored {
+				t.Fatal("the Host in memory was given a value that was never stored")
+			}
+		})
 	}
 }
 

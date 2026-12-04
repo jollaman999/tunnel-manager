@@ -342,6 +342,14 @@ func (m *Manager) hostPassword(host *models.Host) (string, error) {
 // storeEncryptedPassword writes the encrypted form of password to the Host row.
 // Failing to store it does not keep the password from being used, so it is only
 // logged.
+//
+// The row is written only while it still holds the value host was read with.
+// The pass that read it runs outside any transaction, so the Host can be
+// edited, or removed, between that read and this write, and writing then would
+// put the password that was replaced back over the one that replaced it. A row
+// that changed is left alone, and so is host: it keeps the value it was read
+// with, the password returned is the one this pass was built on, and the next
+// pass reads the new one and finds the connection settings changed.
 func (m *Manager) storeEncryptedPassword(host *models.Host, password string) {
 	encrypted, err := m.cipher.Encrypt(password)
 	if err != nil {
@@ -353,13 +361,19 @@ func (m *Manager) storeEncryptedPassword(host *models.Host, password string) {
 		return
 	}
 
-	err = m.db.Model(&models.Host{}).Where("id = ?", host.ID).Update("password", encrypted).Error
+	result := m.db.Model(&models.Host{}).
+		Where("id = ? AND password = ?", host.ID, host.Password).
+		Update("password", encrypted)
+	err = result.Error
 	if err != nil {
 		m.logger.Warn("failed to store the encrypted password of the Host",
 			logid.TunnelHostPasswordStoreFailed.Field(),
 			zap.Uint("host_id", host.ID),
 			zap.String("host_ip", host.Address),
 			zap.Error(err))
+		return
+	}
+	if result.RowsAffected == 0 {
 		return
 	}
 

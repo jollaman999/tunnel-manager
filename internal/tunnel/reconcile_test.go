@@ -44,7 +44,9 @@ func newWritableStubDB(t *testing.T, hosts []models.Host, sps []models.ServicePo
 		t.Fatalf("failed to replace the create callback: %v", err)
 	}
 
-	err = db.Callback().Update().Replace("gorm:update", func(tx *gorm.DB) {})
+	err = db.Callback().Update().Replace("gorm:update", func(tx *gorm.DB) {
+		tx.RowsAffected = 1
+	})
 	if err != nil {
 		t.Fatalf("failed to replace the update callback: %v", err)
 	}
