@@ -4088,12 +4088,19 @@ is `connected` and `unreachable` carries nothing: the port is open here and the
 Host closes every connection that arrives at it.
 
 The reading is taken when the forward connects, and again on every interval
-of the monitoring while the connection stands, so a target that comes up after
-the forward connected, or goes away later, is read as it is within one
-interval. A client of the forward also sets it at once: carried to the target,
-it reads `reachable`, and turned away, `unreachable`. The warning in the log is
-written when the reading turns to `unreachable`, not on every interval it
-stays there. A connection that stands puts it back to `unknown` until that
+of the monitoring while the connection stands and the reading is not
+`reachable`, so a target that comes up after the forward connected is read as
+reachable within one interval. A client of the forward also sets it at once:
+carried to the target, it reads `reachable`, and turned away, `unreachable`.
+A target that reads `reachable` is not dialled on the interval, so one that
+goes away later is read as gone when the next client is turned away, and until
+a client tries it the forward goes on reading `reachable`. Each of those dials
+would be a connection the target accepts and sees closed before anything is
+sent, and a service that counts such connections against the address they come
+from, as MariaDB does under `max_connect_errors`, blocks the Host after enough
+of them. The warning in the log is written when the reading turns to
+`unreachable`, not on every interval it stays there. A connection that stands
+puts it back to `unknown` until that
 connection has been measured, so `unknown` is a forward that has just connected
 and not one that was measured. A forward that dropped and is being tried again
 carries what its last connection measured until the next one stands. A forward

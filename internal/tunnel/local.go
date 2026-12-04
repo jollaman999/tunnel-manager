@@ -65,7 +65,8 @@ type LocalForwardState struct {
 	// or turned away, found of the target over the connection that stands, in
 	// the words a tunnel writes to models.Tunnel.ForwardReach. It is "unknown"
 	// from the moment a connection stands until the probe of that connection
-	// answers, and it is measured again on every interval of the monitor.
+	// answers, and it is measured again on every interval of the monitor
+	// while it is not reachable.
 	ForwardReach string `json:"forward_reach"`
 	// OpenReach is which of the two addresses of the bind scope the listen
 	// pair of the connection that stands opened on this machine, in the words
@@ -358,13 +359,16 @@ func (f *localTunnel) establish() error {
 		state.ForwardReach = forwardReachUnknown
 	})
 
-	// Measured as soon as the connection stands, and again by the monitor on
-	// every interval and by every connection a client makes: a target is not
-	// bound to the connection, and one that was not up yet when the forward
-	// connected, as a container that starts after the service does at boot,
-	// or one that went away later, would otherwise keep a reading that is no
-	// longer true until the forward reconnected. It is not measured per status
-	// read, which would be one connection to the target per forward per reader.
+	// Measured as soon as the connection stands, again by every connection a
+	// client makes, and again by the monitor on every interval the reading is
+	// not reachable: a target is not bound to the connection, and one that was
+	// not up yet when the forward connected, as a container that starts after
+	// the service does at boot, would otherwise keep a reading that is no
+	// longer true until the forward reconnected. A reachable target is not
+	// dialled by the monitor, for the reason measureAgain gives, and one that
+	// went away is read as gone by the next client it turns away. It is not
+	// measured per status read, which would be one connection to the target
+	// per forward per reader.
 	go f.recordForwardReach(client)
 
 	// refused is the half of the pair that did not open, and is nil when both
@@ -629,17 +633,33 @@ func (f *localTunnel) noteForwardReach(measured *ssh.Client, reach string, warn 
 // monitor checks the SSH connection every interval the way
 // SSHTunnel.monitorConnection does, and closes one that no longer answers:
 // establish sees the connection end and takes the forward down to be connected
-// again. A connection that answers has its target measured again, see
-// measureAgain.
+// again. A connection that answers has its target measured again while the
+// reading is not reachable, see measureAgain.
 func (f *localTunnel) monitor(stop <-chan struct{}) {
 	watchSSHConnection(stop, f.interval, f.currentClient, f.logger, f.fields, f.measureAgain)
 }
 
-// measureAgain starts a probe of the target over client unless the one it
-// started last is still waiting. A target that answers nothing holds a probe
-// for forwardProbeTimeout, which may be longer than the interval, and a second
-// dial into the same silence would tell nothing the first does not.
+// measureAgain starts a probe of the target over client while the reading is
+// anything but reachable, unless the one it started last is still waiting.
+//
+// A reading of reachable is left to the clients of the forward. Every probe is
+// a connection the target accepts and sees closed before a byte is sent, and a
+// service that counts those against the address they came from, as MariaDB
+// does with its host cache, blocks the Host after a hundred or so, which at
+// one per interval is minutes, while the reading would go on saying reachable.
+// A client that is turned away sets the reading to unreachable at once, see
+// forward, so a target that went away is read as gone on the next connection
+// anyone makes to it, and from then on the monitor dials it again on every
+// interval to see it come back.
+//
+// A target that answers nothing holds a probe for forwardProbeTimeout, which
+// may be longer than the interval, and a second dial into the same silence
+// would tell nothing the first does not.
 func (f *localTunnel) measureAgain(client *ssh.Client) {
+	if f.snapshot().ForwardReach == forwardReachable {
+		return
+	}
+
 	if !f.probing.CompareAndSwap(false, true) {
 		return
 	}

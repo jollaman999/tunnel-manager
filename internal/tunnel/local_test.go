@@ -627,9 +627,10 @@ func TestALocalForwardMeasuresWhetherTheTargetAnswers(t *testing.T) {
 
 			// Nothing has connected to the local port in this test, so what
 			// the Host was asked to dial is the probe and nothing else, once
-			// on connecting and again on every interval of the monitor since.
-			// That is the measurement being what it says it is: the target as
-			// the Host sees it, not as this machine does.
+			// on connecting and, for a target that is not there, again on
+			// every interval of the monitor since. That is the measurement
+			// being what it says it is: the target as the Host sees it, not
+			// as this machine does.
 			want := net.JoinHostPort(tc.targetIP, strconv.Itoa(tc.targetPort))
 			dialed := f.server.targets()
 
