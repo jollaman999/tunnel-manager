@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/jollaman999/tunnel-manager/internal/alert"
 	"github.com/jollaman999/tunnel-manager/internal/crypto"
@@ -43,6 +44,19 @@ type SettingsHandler struct {
 	// half of "debug" an operator usually turns it on for.
 	logLevel  zap.AtomicLevel
 	gormLevel databaseLogLevel
+	// applying is held by a save from its commit until what it stored is put
+	// onto the running process (commitAndApply). Two saves commit one after
+	// the other, because the pool holds a single connection, but each puts
+	// its level in place only after it has committed, and a save that
+	// committed first and put its level in place last would leave the process
+	// writing at a level the database no longer holds. Nothing would report
+	// that, since a read leaves the settings put into place at once out of
+	// pending_restart.
+	//
+	// It is taken only once the transaction is ready to commit, and not
+	// around the check of the account password, so that a save waits here
+	// for nothing slower than the commit and the setting of a level.
+	applying sync.Mutex
 	// startup is the set of settings this process read as it came up. It is
 	// held rather than dropped so that a read can say which stored settings
 	// this process is not running on. Nothing else holds that: the answer to a
@@ -886,23 +900,11 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errSettingsStoreFailed)
 	}
 
-	err = tx.Commit().Error
+	changes, err := h.commitAndApply(tx, lowered, &before, &updated)
 	if err != nil {
 		h.logger.Error("failed to commit the transaction", logid.DatabaseTransactionCommitFailed.Field(), zap.Error(err))
 		return failure(c, http.StatusInternalServerError, errTransactionCommitFailed)
 	}
-
-	// Written before the changes are put into place, so that a level raised by
-	// this very save does not keep the line out of the log, for the reason the
-	// line of ClearLogs goes in before the file is emptied.
-	if len(lowered) > 0 {
-		h.logger.Warn("settings that leave this installation less protected were stored with the "+
-			"password of the account",
-			logid.SettingsProtectionLowered.Field(),
-			zap.Strings("settings", lowered))
-	}
-
-	changes := h.applyChanges(&before, &updated)
 
 	// A password replaced by another is written as the same mask on both
 	// sides, so the list above does not see it. The save says so itself,
@@ -932,6 +934,36 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 			RestartRequired: restart,
 		},
 	})
+}
+
+// commitAndApply commits the save and puts what it stored onto the running
+// process, under applying, so that two saves are put into place in the order
+// they committed. It answers with every change and what became of it, or with
+// the error the commit failed on, in which case nothing was put into place.
+//
+// Nothing under the lock reads the database: a save that waits on it does so
+// inside its own transaction, holding the one connection the pool has.
+func (h *SettingsHandler) commitAndApply(tx *gorm.DB, lowered []string, before *settings.Settings,
+	after *settings.Settings) ([]settingsChange, error) {
+	h.applying.Lock()
+	defer h.applying.Unlock()
+
+	err := tx.Commit().Error
+	if err != nil {
+		return nil, err
+	}
+
+	// Written before the changes are put into place, so that a level raised by
+	// this very save does not keep the line out of the log, for the reason the
+	// line of ClearLogs goes in before the file is emptied.
+	if len(lowered) > 0 {
+		h.logger.Warn("settings that leave this installation less protected were stored with the "+
+			"password of the account",
+			logid.SettingsProtectionLowered.Field(),
+			zap.Strings("settings", lowered))
+	}
+
+	return h.applyChanges(before, after), nil
 }
 
 // protectionPasswordRefused reads the stored settings and, where the save

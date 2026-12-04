@@ -3,10 +3,14 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/settings"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 // TestUpdateSettingsKeepsBothOfTwoSavesThatMeet covers two saves of different
@@ -71,4 +75,119 @@ func TestUpdateSettingsKeepsBothOfTwoSavesThatMeet(t *testing.T) {
 				round, stored.MonitoringIntervalSec, stored.ReconcileIntervalSec, monitoring, reconcile)
 		}
 	}
+}
+
+// TestUpdateSettingsPutsALevelInPlaceInTheOrderItCommitted holds a save that
+// has committed at the point before its level is put into place, which is
+// where a second save that lands leaves the first one running last. The
+// first save leaves the log saying less, so it carries the password of the
+// account and writes the line that says so between its commit and the level;
+// the line is where it is held. The second save says more again, and is let go
+// while the first one is held.
+//
+// The first save is held until the second has answered, or for long enough
+// that a second save that cannot answer while the first is held is plainly
+// waiting on it.
+func TestUpdateSettingsPutsALevelInPlaceInTheOrderItCommitted(t *testing.T) {
+	db := protectionSettingsDB(t)
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("failed to reach the connection pool: %v", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+
+	h, level, _, _ := newSettingsHandler(t, db)
+	gormLevel := &lockedGormLevel{}
+	h.gormLevel = gormLevel
+
+	storeSettings(t, db, h, func(s *settings.Settings) { s.LoggingLevel = "debug" })
+	level.SetLevel(zapcore.DebugLevel)
+
+	held := make(chan struct{})
+	secondDone := make(chan struct{})
+
+	var once sync.Once
+
+	h.logger = h.logger.WithOptions(zap.Hooks(func(entry zapcore.Entry) error {
+		if !strings.HasPrefix(entry.Message, "settings that leave this installation less protected were stored") {
+			return nil
+		}
+
+		once.Do(func() {
+			close(held)
+
+			select {
+			case <-secondDone:
+			case <-time.After(2 * time.Second):
+			}
+		})
+
+		return nil
+	}))
+
+	firstCode := make(chan int, 1)
+
+	go func() {
+		body := carryingAccountPassword(t, `{"logging_level":"error"}`, testPassword)
+		firstCode <- protectedSave(t, h, body).Code
+	}()
+
+	select {
+	case <-held:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the first save never reached the line it writes after its commit")
+	}
+
+	secondCode := make(chan int, 1)
+
+	go func() {
+		defer close(secondDone)
+
+		secondCode <- settingsRequest(t, h, `{"logging_level":"warn"}`).Code
+	}()
+
+	if code := <-firstCode; code != http.StatusOK {
+		t.Fatalf("the save of error answered %d", code)
+	}
+
+	if code := <-secondCode; code != http.StatusOK {
+		t.Fatalf("the save of warn answered %d", code)
+	}
+
+	stored, err := settings.Load(db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	if stored.LoggingLevel != "warn" {
+		t.Fatalf("stored %s, want warn: the save that went second did not commit second", stored.LoggingLevel)
+	}
+
+	if level.Level().String() != stored.LoggingLevel || gormLevel.last() != stored.LoggingLevel {
+		t.Errorf("the loggers run at %s and gorm at %s, while %s is stored: the save that committed first put its level in place last",
+			level.Level(), gormLevel.last(), stored.LoggingLevel)
+	}
+}
+
+// lockedGormLevel is recordedGormLevel for saves that run at once. It is held
+// apart because two saves can reach it from two goroutines, and the test reads
+// it from a third.
+type lockedGormLevel struct {
+	mu    sync.Mutex
+	level string
+}
+
+func (r *lockedGormLevel) Set(level string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.level = level
+}
+
+func (r *lockedGormLevel) last() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.level
 }
