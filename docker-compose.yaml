@@ -37,6 +37,17 @@ services:
     environment:
       - TZ=Asia/Seoul
     restart: always
+    # Docker keeps what the program prints to the console, and with no ceiling
+    # unless one is set here. That holds the log, which the log file under
+    # ./_data also has, and a line for every request served, which is nowhere
+    # else and grows while the Status or Logs screen is open, since both ask
+    # again every 5 seconds. It is held to the sizes the log file rotates at by
+    # default: pieces of 100 MB, and five of them.
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "5"
     networks:
       - tunnel-network
 

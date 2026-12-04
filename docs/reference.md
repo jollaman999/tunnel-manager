@@ -981,6 +981,11 @@ The image starts the binary with `-db /data/tunnel-manager.db`, and the compose
 file binds `/data` to `./_data` on the host. That is what keeps the database,
 the key and the logs when the container is replaced.
 
+Docker keeps what the program prints to the console: the log, which the log
+file has as well, and a line for every request served, which is kept nowhere
+else. `logging` in the compose file holds it to five pieces of 100 MB, the sizes
+the log file rotates at by default, so that it does not grow without end.
+
 The program in the container runs as uid `10888`, gid `10888`, and not as root.
 Each start, before the program runs, the image changes the owner of `./_data`,
 and of whatever in it is not already owned by `10888:10888`, to that uid and
