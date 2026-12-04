@@ -1074,20 +1074,35 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 // on the tunnel only once a forward is open, so Stop finds none to close, and
 // the monitor finds none to check.
 //
-// The wait ends on whichever comes first of the answer, a stop and the bound.
-// The bound is the timeout of the client configuration, the one the dial and
-// the handshake of the same connection are held to, because asking for the
-// port is the last step of making that connection and a server that answered
-// the handshake in time has no reason to take longer over a reply to one
-// request. A configuration with no timeout leaves the dial and the handshake
-// unbounded as well, and the request with them.
+// The wait ends on whichever comes first of the answer and the bound. The bound
+// is the timeout of the client configuration, the one the dial and the
+// handshake of the same connection are held to, because asking for the port is
+// the last step of making that connection and a server that answered the
+// handshake in time has no reason to take longer over a reply to one request.
+//
+// A stop does not end the wait while there is a bound. Closing the connection
+// while the server is still working on the request leaves the server to open
+// the port and let go of it after the connection is gone, on its own time,
+// and a start of the same tunnel waits only for this one to end
+// (Manager.waitForStarts) before it asks for the same port, which it can then
+// find still held. Waiting for the answer has the server done with the request
+// while the connection stands, and the caller then closes the connection, as
+// it does for any stop that came while the forwards were being opened. The
+// stop waits for that at most the bound, which is shorter than the limit a
+// stop waits for a Start.
+//
+// A configuration with no timeout leaves the dial and the handshake unbounded
+// as well, and the request with them. There a stop does end the wait, since
+// nothing else would: a server that never answers would otherwise hold the
+// Start, and the stop waiting for it, for as long as TCP keeps the connection.
 //
 // Either way out other than the answer closes the client, which is what fails
 // the request that is still waiting, and the goroutine asking is waited for so
-// that it does not outlive the attempt. A stop is errTunnelStopped, so the
-// caller writes nothing to a row that is going away. The bound passing is a
-// timeout and wraps os.ErrDeadlineExceeded, so the row carries the code of a
-// timeout and not the one of a refused port: the server never refused it.
+// that it does not outlive the attempt. A stop, or the bound passing after a
+// stop, is errTunnelStopped, so the caller writes nothing to a row that is
+// going away. The bound passing otherwise is a timeout and wraps
+// os.ErrDeadlineExceeded, so the row carries the code of a timeout and not the
+// one of a refused port: the server never refused it.
 func (t *SSHTunnel) askForForwards(client *ssh.Client) (*openForwards, error) {
 	type answer struct {
 		opened *openForwards
@@ -1103,16 +1118,19 @@ func (t *SSHTunnel) askForForwards(client *ssh.Client) (*openForwards, error) {
 	timeout := t.Config.Timeout
 
 	var expired <-chan time.Time
+	var stopped <-chan bool
 	if timeout > 0 {
 		timer := time.NewTimer(timeout)
 		defer timer.Stop()
 		expired = timer.C
+	} else {
+		stopped = t.done
 	}
 
 	select {
 	case a := <-answered:
 		return a.opened, a.err
-	case <-t.done:
+	case <-stopped:
 		_ = client.Close()
 		<-answered
 
@@ -1120,6 +1138,12 @@ func (t *SSHTunnel) askForForwards(client *ssh.Client) (*openForwards, error) {
 	case <-expired:
 		_ = client.Close()
 		<-answered
+
+		select {
+		case <-t.done:
+			return nil, errTunnelStopped
+		default:
+		}
 
 		return nil, fmt.Errorf("the SSH server did not answer the request to open the forwarded port within %v: %w",
 			timeout, os.ErrDeadlineExceeded)

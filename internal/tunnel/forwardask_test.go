@@ -129,18 +129,60 @@ func connectionEnded(serverConn *ssh.ServerConn, timeout time.Duration) bool {
 	}
 }
 
-// TestStopEndsAStartWaitingOnTheForwardRequest stops a tunnel while its SSH
-// server sits on the request for the forwarded port. Stop finds no client to
-// close at that point, since the client is kept on the tunnel only once a
-// forward is open, so the wait has to end on the stop itself: Start returns and
-// the connection is closed, rather than both staying until the server answers
-// or TCP gives up. The dial bound is set far past the wait of the test, so it
-// is the stop that ends the request and not the bound.
-func TestStopEndsAStartWaitingOnTheForwardRequest(t *testing.T) {
+// TestStopLeavesTheForwardRequestToItsBound stops a tunnel while its SSH server
+// sits on the request for the forwarded port. The stop does not close the
+// connection under the request: a server still working on the request when the
+// connection closes opens and lets go of the port on its own time after, and a
+// start of the same tunnel that follows the stop would ask for it while it is
+// still held. The request is waited on to its bound instead, and Start returns
+// and the connection is closed once the bound has passed, not before it and not
+// long after it.
+func TestStopLeavesTheForwardRequestToItsBound(t *testing.T) {
 	m := newSSHTestManager(t, 1)
 	serverAddr, asked := startSilentForwardSSHServer(t)
 	tun, tunnel := newSSHTestTunnel(t, serverAddr)
-	tun.Config.Timeout = time.Minute
+	tun.Config.Timeout = 500 * time.Millisecond
+
+	began := time.Now()
+
+	returned := make(chan struct{})
+	go func() {
+		tun.Start(m, tunnel)
+		close(returned)
+	}()
+
+	serverConn := waitForwardAsked(t, asked)
+
+	_ = tun.Stop(m)
+
+	if !connectionEnded(serverConn, tun.Config.Timeout+3*time.Second) {
+		t.Fatalf("the connection that asked for the forwarded port is still open %v after Stop, "+
+			"past the bound of %v", tun.Config.Timeout+3*time.Second, tun.Config.Timeout)
+	}
+
+	took := time.Since(began)
+	if took < tun.Config.Timeout {
+		t.Fatalf("the connection was closed %v after Start began, before the bound of %v: "+
+			"the stop cut the request short", took, tun.Config.Timeout)
+	}
+
+	select {
+	case <-returned:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Start did not return after the bound of the forward request passed")
+	}
+}
+
+// TestStopEndsAnUnboundedWaitOnTheForwardRequest stops a tunnel with no timeout
+// while its SSH server sits on the request for the forwarded port. With no
+// bound nothing but the stop would end the wait, so the stop does: Start
+// returns and the connection is closed, rather than both staying until the
+// server answers or TCP gives up.
+func TestStopEndsAnUnboundedWaitOnTheForwardRequest(t *testing.T) {
+	m := newSSHTestManager(t, 1)
+	serverAddr, asked := startSilentForwardSSHServer(t)
+	tun, tunnel := newSSHTestTunnel(t, serverAddr)
+	tun.Config.Timeout = 0
 
 	returned := make(chan struct{})
 	go func() {
@@ -161,6 +203,63 @@ func TestStopEndsAStartWaitingOnTheForwardRequest(t *testing.T) {
 
 	if !connectionEnded(serverConn, 3*time.Second) {
 		t.Fatal("the connection that asked for the forwarded port is still open after Stop")
+	}
+}
+
+// TestStopTunnelOfAStartWaitingOnTheForwardRequestEndsOnTheBound stops, through
+// the manager, a tunnel whose SSH server sits on the request for the forwarded
+// port. StopTunnel waits for the Start of the tunnel, and that Start ends on
+// the bound of the request, so StopTunnel returns about the bound after it
+// began rather than taking the whole limit it waits for a Start.
+func TestStopTunnelOfAStartWaitingOnTheForwardRequestEndsOnTheBound(t *testing.T) {
+	m := newSSHTestManager(t, 1)
+	serverAddr, asked := startSilentForwardSSHServer(t)
+	tun, tunnel := newSSHTestTunnel(t, serverAddr)
+	tun.Config.Timeout = 500 * time.Millisecond
+
+	within := tun.Config.Timeout + 3*time.Second
+	if m.startEndWait <= within {
+		t.Fatalf("the manager waits %v for a Start, which is not past %v: "+
+			"the test could not tell the bound from the limit", m.startEndWait, within)
+	}
+
+	m.mu.Lock()
+	m.tunnels[tunnelKey(1, 1)] = tun
+	m.mu.Unlock()
+
+	returned := make(chan struct{})
+	go func() {
+		tun.Start(m, tunnel)
+		close(returned)
+	}()
+
+	serverConn := waitForwardAsked(t, asked)
+
+	stopped := make(chan struct{})
+	began := time.Now()
+	go func() {
+		// The test database fails every statement, so the error of deleting
+		// the row is what comes back and says nothing about the wait.
+		_ = m.StopTunnel(1, 1)
+		close(stopped)
+	}()
+
+	select {
+	case <-stopped:
+	case <-time.After(within):
+		t.Fatalf("StopTunnel did not return %v after it began, with the forward request bound to %v",
+			within, tun.Config.Timeout)
+	}
+	took := time.Since(began)
+
+	select {
+	case <-returned:
+	default:
+		t.Fatalf("StopTunnel returned after %v while Start was still running", took)
+	}
+
+	if !connectionEnded(serverConn, 3*time.Second) {
+		t.Fatal("the connection that asked for the forwarded port is still open after StopTunnel")
 	}
 }
 
