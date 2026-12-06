@@ -1,3 +1,29 @@
+# v5.3.0
+
+## Add/fix features:
+
+- **A busy local forward or SOCKS5 proxy opens more SSH connections.** An OpenSSH server works each connection on one core, so the transfers sharing one forward topped out together near what one core encrypts. A local forward and a SOCKS5 proxy now start on one connection and open another, up to `forward_max_ssh_connections` (default 4, 1 to 8, on the General tab of Settings), when one connection carries two transfers that each moved more than 1 MB in the last second. New connections go to the least busy one, and an added connection is closed after a minute without any. Eight transfers through one forward to OpenSSH 10.6 went from about 1.1 GB/s to between 1.4 and 1.8 GB/s on a loopback test. One transfer is no faster than before, and a service port is unchanged.
+- **A certificate whose private key is locked with a passphrase can be registered.** The certificate form has a box for the passphrase of the private key, and `PUT /api/certificate` takes `key_passphrase`. PKCS#8 keys locked with PBKDF2 and AES (what OpenSSL 3 writes by default) and old-style AES-locked RSA and EC keys are opened; the key is stored opened and sealed as before, and the passphrase is not stored. Other locks are refused with the `openssl pkey` line that takes the lock off.
+- **A slow link carrying a bulk transfer no longer has its connection dropped as dead.** The keepalive and its reply queue behind the forwarded data, so a live server could miss the wait and the connection was closed under the transfer. The wait now goes on while the server keeps sending, and a link that goes silent is still given up on in time.
+- **A transfer whose SSH connection drops under it ends with a reset.** It used to end as if the far side had closed in order, so a client could keep part of a file as if it were all of it. An orderly end is passed on at once, as before.
+- **A restart over a slow or busy link finds its ports free.** A stopped tunnel now cancels its forwarded ports and waits for the answers before it closes the connection, and the tunnels one pass stops are waited for together.
+- **Jump routes:** reconnecting a jump host reconnects the Hosts reached through it as well; a jump host that stops answering in the middle of a handshake no longer holds the attempt past its time limit; and moving a Host (address, port or jump route) takes away a host key that was waiting for approval from where it was before.
+- **A target that is reachable is left to the clients of the local forward.** v5.2.1 dialled it on every monitoring interval; a service that counts connections closed before anything is sent, such as MariaDB with its host cache, could block the Host for it. The monitor now dials the target only while it does not read reachable.
+- **Changes that leave the server less protected ask for the account password**: turning HTTPS off, writing the log at a level that writes less, keeping fewer or smaller rotated logs, turning the automatic install on, registering or renewing the certificate, writing the log to another file, and clearing, moving or delaying the alerts, on a save and on an import of the settings.
+- **One uninstall runs at a time.** A second one, sent together with it or in the seconds before the process ends, is answered 409 `uninstall.running`.
+- **A key file that opens none of the stored private keys stops the start**, the way a key that opens none of the stored passwords did.
+- The wait for the SSH server to open a forwarded port is bounded by the connection timeout. An export reads all its tables at one moment. Two settings saves, a host key that was refused and a stored password that is sealed no longer step on one another. A failed read of the alert settings is logged once rather than every five seconds.
+- The Docker Compose file keeps the console output to the sizes of the log file. The settings say what 0 means for the size, count and age of rotated logs.
+
+## Notes:
+
+- **`POST /api/certificate/renew` takes `{"account_password": ...}`.** A script that renewed with no body gets 400 `certificate.renew.account_password.required`. The settings changes listed above get 400 `settings.account_password.required` without it.
+- **Stopping a connected tunnel can take up to 10 seconds** on a Host that answers neither the cancel of its forwarded ports nor anything else, the time a connection attempt is given.
+- **Each added SSH connection is another login on the Host**, and on every jump host on its route. Set `forward_max_ssh_connections` to 1 to keep one connection per forward.
+- **The garbage collector runs at 200 percent with a 1 GiB memory limit** unless `GOGC` is set in the environment of the process. It takes less CPU while a transfer runs and holds a few more megabytes.
+- The keepalive failure in the log reads `no reply to the keepalive and nothing received within ...`. The answer of a reconnect counts the forwards of the Hosts reached through the Host.
+- golang.org/x/crypto 0.60.0.
+
 # v5.2.1
 
 ## Add/fix features:
