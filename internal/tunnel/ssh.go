@@ -1323,7 +1323,7 @@ func (t *SSHTunnel) cancelForwards(client *ssh.Client, opened *openForwards) {
 // first leaves the Host to let go of the port on its own time, and a Host that
 // is told of the end late, as one is when the connection has data queued
 // ahead of the end, still holds the port when the restarted tunnel asks for
-// it. Doing it on this goroutine leaves Stop as quick as it was, so a pass or
+// it. Doing it on this goroutine keeps Stop quick, so a pass or
 // a shutdown that stops many tunnels has their cancels waited for together,
 // in the wait for their Starts (Manager.waitForStarts), and not one after the
 // other.

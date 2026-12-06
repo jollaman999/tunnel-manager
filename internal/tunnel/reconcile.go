@@ -252,26 +252,56 @@ func (m *Manager) runningTunnelFingerprints() map[string]connFingerprint {
 	return running
 }
 
-// restartTunnel stops a running tunnel and starts it again, which is what a
+// tunnelRestart is a running tunnel a pass restarts, with the jump route it is
+// started again on.
+type tunnelRestart struct {
+	want  desiredTunnel
+	jumps []jumpHop
+}
+
+// restartTunnels stops running tunnels and starts them again, which is what a
 // change to the connection settings needs: the settings are read when the
 // tunnel is built, so an existing one keeps using the old ones. A stop that
 // fails leaves the tunnel as it is, and a start that fails leaves nothing
 // running under the key. Either way the next pass sees the difference again
-// and tries again. The stop waits for the old Start out of wait, the one wait
-// of the pass, before the tunnel is started again, and a pass whose loop was
-// stopped in the meantime does not start it again: the tunnels are being
-// stopped for good.
-func (m *Manager) restartTunnel(ctx context.Context, want desiredTunnel, jumps []jumpHop, wait *stopWait) error {
-	err := m.stopTunnel(want.host.ID, want.sp.ID, wait)
-	if err != nil && !errors.Is(err, ErrTunnelNotExist) {
-		return err
+// and tries again. They are all stopped first and their old Starts waited for
+// together, out of wait, the one wait of the pass (stopTunnels), before any of
+// them is started again, and a pass whose loop was stopped in the meantime
+// starts none of them again: the tunnels are being stopped for good.
+func (m *Manager) restartTunnels(ctx context.Context, restarts []tunnelRestart, wait *stopWait,
+	result *ReconcileResult) {
+	if len(restarts) == 0 {
+		return
 	}
 
-	if ctx.Err() != nil {
-		return ctx.Err()
+	refs := make([]tunnelRef, len(restarts))
+	for i, r := range restarts {
+		refs[i] = tunnelRef{hostID: r.want.host.ID, spID: r.want.sp.ID}
 	}
 
-	return m.StartTunnel(want.host, want.sp, want.bindScope, jumps)
+	errs := m.stopTunnels(refs, wait)
+
+	for i, r := range restarts {
+		if ctx.Err() != nil {
+			return
+		}
+
+		err := errs[i]
+		if err == nil || errors.Is(err, ErrTunnelNotExist) {
+			err = m.StartTunnel(r.want.host, r.want.sp, r.want.bindScope, r.jumps)
+		}
+		if err != nil {
+			m.logger.Error("failed to restart a tunnel whose connection settings changed",
+				logid.TunnelRestartFailed.Field(),
+				zap.Error(err),
+				zap.Uint("host_id", r.want.host.ID),
+				zap.Uint("sp_id", r.want.sp.ID))
+			result.Failed++
+			continue
+		}
+
+		result.Restarted++
+	}
 }
 
 // Reconcile brings the running tunnels in line with the ones that should be
@@ -311,7 +341,10 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 
 	// Every tunnel the pass stops waits for its Start out of this one wait, so
 	// a pass that meets several tunnels still connecting is held up by the
-	// limit once and not once for each of them.
+	// limit once and not once for each of them. The tunnels stopped for one
+	// reason, a reconnect, a change of settings or no longer being wanted, are
+	// all stopped before their Starts are waited for (stopTunnels), so the
+	// cancels of their forwards run together.
 	wait := m.newStopWait()
 	wait.cancel = ctx.Done()
 
@@ -351,6 +384,8 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 	m.dropReconnecting(&result, wait)
 
 	running := m.runningTunnelFingerprints()
+
+	var restarts []tunnelRestart
 
 	for key, want := range desired {
 		if ctx.Err() != nil {
@@ -393,22 +428,15 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 			continue
 		}
 
-		err = m.restartTunnel(ctx, want, route.hops, wait)
-		if ctx.Err() != nil {
-			return result, nil
-		}
-		if err != nil {
-			m.logger.Error("failed to restart a tunnel whose connection settings changed",
-				logid.TunnelRestartFailed.Field(),
-				zap.Error(err),
-				zap.Uint("host_id", want.host.ID),
-				zap.Uint("sp_id", want.sp.ID))
-			result.Failed++
-			continue
-		}
-
-		result.Restarted++
+		restarts = append(restarts, tunnelRestart{want: want, jumps: route.hops})
 	}
+
+	m.restartTunnels(ctx, restarts, wait, &result)
+	if len(restarts) > 0 && ctx.Err() != nil {
+		return result, nil
+	}
+
+	var leftover []tunnelRef
 
 	for key := range running {
 		_, want := desired[key]
@@ -425,7 +453,10 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 			continue
 		}
 
-		err := m.stopTunnel(hostID, spID, wait)
+		leftover = append(leftover, tunnelRef{hostID: hostID, spID: spID})
+	}
+
+	for i, err := range m.stopTunnels(leftover, wait) {
 		if err != nil {
 			if errors.Is(err, ErrTunnelNotExist) {
 				// Already gone, which is what this pass wanted.
@@ -435,8 +466,8 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 			m.logger.Error("failed to stop tunnel",
 				logid.TunnelStopFailed.Field(),
 				zap.Error(err),
-				zap.Uint("host_id", hostID),
-				zap.Uint("sp_id", spID))
+				zap.Uint("host_id", leftover[i].hostID),
+				zap.Uint("sp_id", leftover[i].spID))
 			result.Failed++
 			continue
 		}

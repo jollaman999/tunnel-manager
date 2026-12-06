@@ -82,27 +82,32 @@ func (m *Manager) takeReconnects() map[uint]bool {
 //
 // A stop that fails leaves that forward running on its old connection, which
 // is logged; the Host is not asked about again, since the request was served
-// as far as it could be. The tunnels wait for their Starts out of wait, the one
-// wait of the pass.
+// as far as it could be. The tunnels are all stopped before their Starts are
+// waited for, together and out of wait, the one wait of the pass
+// (stopTunnels).
 func (m *Manager) dropReconnecting(result *ReconcileResult, wait *stopWait) {
 	hosts := m.takeReconnects()
 	if len(hosts) == 0 {
 		return
 	}
 
+	var refs []tunnelRef
 	for _, key := range m.runningTunnelKeys() {
 		hostID, spID, ok := parseTunnelKey(key)
 		if !ok || !hosts[hostID] {
 			continue
 		}
 
-		err := m.stopTunnel(hostID, spID, wait)
+		refs = append(refs, tunnelRef{hostID: hostID, spID: spID})
+	}
+
+	for i, err := range m.stopTunnels(refs, wait) {
 		if err != nil && !errors.Is(err, ErrTunnelNotExist) {
 			m.logger.Error("failed to stop a tunnel to reconnect it",
 				logid.TunnelStopFailed.Field(),
 				zap.Error(err),
-				zap.Uint("host_id", hostID),
-				zap.Uint("sp_id", spID))
+				zap.Uint("host_id", refs[i].hostID),
+				zap.Uint("sp_id", refs[i].spID))
 			result.Failed++
 		}
 	}

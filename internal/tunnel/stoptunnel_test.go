@@ -671,6 +671,85 @@ func TestAStopOfAConnectedTunnelHoldsTheCancelToTheBound(t *testing.T) {
 	}
 }
 
+// TestAPassWaitsForTheCancelsOfTheTunnelsItStopsTogether is a pass that stops
+// several connected tunnels of a Host that is slow to answer a
+// cancel-tcpip-forward, for each of the three reasons a pass stops a tunnel.
+// Every Start cancels its forwards before it ends, and the pass waits for the
+// Starts out of one limit. They have to be stopped first and waited for
+// together, or the tunnels stopped last find the limit spent on the cancels of
+// the ones before them, and go on without waiting while their ports are still
+// held on the Host.
+func TestAPassWaitsForTheCancelsOfTheTunnelsItStopsTogether(t *testing.T) {
+	const tunnels = 4
+
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, f *jumpFixture)
+	}{
+		{"asked to reconnect", func(t *testing.T, f *jumpFixture) {
+			f.m.RequestReconnect(1)
+		}},
+		{"settings changed", func(t *testing.T, f *jumpFixture) {
+			err := f.db.Model(&models.ServicePort{}).Where("1 = 1").Update("service_address", "127.0.0.2").Error
+			if err != nil {
+				t.Fatalf("failed to change the service ports: %v", err)
+			}
+		}},
+		{"no longer wanted", func(t *testing.T, f *jumpFixture) {
+			err := f.db.Where("host_id = ?", 1).Delete(&models.HostServicePort{}).Error
+			if err != nil {
+				t.Fatalf("failed to take the assignments away: %v", err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newJumpFixture(t, nil)
+			f.route(t)
+
+			core, logs := observer.New(zapcore.WarnLevel)
+			f.m.logger = zap.New(core)
+
+			for id := uint(1); id <= tunnels; id++ {
+				err := f.db.Create(&models.ServicePort{ID: id, ServiceAddress: "127.0.0.1", ServicePort: int(id),
+					LocalPort: freeDualStackPort(t)}).Error
+				if err != nil {
+					t.Fatalf("failed to store service port %d: %v", id, err)
+				}
+
+				err = f.db.Create(&models.HostServicePort{HostID: 1, SPID: id, BindScope: models.BindScopeLoopback,
+					Enabled: true}).Error
+				if err != nil {
+					t.Fatalf("failed to store the assignment of service port %d: %v", id, err)
+				}
+			}
+
+			f.reconcile(t)
+
+			waitFor(t, localTestTimeout, "every tunnel to connect", func() bool {
+				var connected int64
+				err := f.db.Model(&models.Tunnel{}).Where("status = ?", "connected").Count(&connected).Error
+				return err == nil && connected == tunnels
+			})
+
+			// Each tunnel cancels two forwards, one after the other, so each
+			// Start takes about twice the delay to end. All of them together
+			// fit the limit, and one after the other they do not.
+			const delay = 300 * time.Millisecond
+			f.target.cancelDelay.Store(int64(delay))
+			f.m.startEndWait = 1500 * time.Millisecond
+
+			tc.change(t, f)
+			f.reconcile(t)
+
+			if timedOut := logs.FilterField(logid.TunnelStopWaitTimedOut.Field()).Len(); timedOut != 0 {
+				t.Fatalf("%d of the %d tunnels the pass stopped were not waited for, with a limit of %v "+
+					"and a cancel that takes %v: the pass waited for them one after the other",
+					timedOut, tunnels, f.m.startEndWait, 2*delay)
+			}
+		})
+	}
+}
+
 // TestStopsWaitForTheirStartsAgainstOneLimit is the wait of a stop of several
 // tunnels, which is what the shutdown does. It is one limit for all of them
 // rather than one each, or a shutdown would take the limit once for every

@@ -1369,6 +1369,52 @@ func (m *Manager) stopTunnel(hostID uint, spID uint, wait *stopWait) error {
 	return nil
 }
 
+// tunnelRef names one tunnel by the Host and the service port it runs under.
+type tunnelRef struct {
+	hostID uint
+	spID   uint
+}
+
+// stopTunnels is stopTunnel for several tunnels of one reconcile pass. Every
+// one of them is stopped first, and their Starts are then waited for together
+// out of wait and let go after, the way StopAllTunnels does it. What stopping
+// each returned comes back in the order given, as stopTunnel returns it.
+//
+// A Start whose tunnel is connected cancels its forwarded ports before it ends,
+// which takes up to the timeout of the client configuration on a Host that is
+// slow to answer the cancel (cancelForwards). Waiting for each Start before
+// the next tunnel is stopped would have the cancels run one after the other,
+// so the one wait of a pass would be spent on the first few of them, and the
+// rest would be let go, and started again, while the Host still held their
+// ports.
+func (m *Manager) stopTunnels(refs []tunnelRef, wait *stopWait) []error {
+	errs := make([]error, len(refs))
+	stopped := make([]*stoppingTunnel, 0, len(refs))
+
+	for i, ref := range refs {
+		s, err := m.takeTunnel(ref.hostID, ref.spID)
+		if err != nil {
+			errs[i] = err
+			continue
+		}
+
+		stopped = append(stopped, s)
+
+		err = s.tunnel.Stop(m)
+		if err != nil {
+			errs[i] = fmt.Errorf("failed to stop tunnel: %w", err)
+		}
+	}
+
+	m.waitForStarts(stopped, wait)
+
+	for _, s := range stopped {
+		m.letGo(s)
+	}
+
+	return errs
+}
+
 // StartEndWaitLimit is how long a stop waits for the Start of the tunnel to
 // return, and how long a reconcile pass and StopAllTunnels wait for all the
 // Starts of the tunnels they stop. One attempt to connect to a Host gives up
