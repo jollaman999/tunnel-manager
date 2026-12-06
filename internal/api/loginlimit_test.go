@@ -306,7 +306,7 @@ func TestASuccessfulLoginForgetsTheFailuresBeforeIt(t *testing.T) {
 // and all of them would be checked; counted as they are let through, no more
 // than the limit reach the password and the rest are refused as held.
 func TestWrongLoginsSentAtOnceAreCountedAsTheyAreLetThrough(t *testing.T) {
-	e, h := newTestServer(t, newTestAccount(t, false))
+	e, h := newTestServer(t, newSlowTestAccount(t, false))
 
 	const (
 		guesser = "198.51.100.21"
@@ -671,7 +671,16 @@ const clearLogsPath = "/api/logs/clear"
 func newPasswordCheckServer(t *testing.T) (*echo.Echo, *AuthHandler, string) {
 	t.Helper()
 
-	db := newAccountStubDB(t, newTestAccount(t, false))
+	return newPasswordCheckServerFor(t, newTestAccount(t, false))
+}
+
+// newPasswordCheckServerFor is newPasswordCheckServer against user, which is
+// how the tests that send their passwords all at once have them compared
+// against a hash made at the default cost (newSlowTestAccount).
+func newPasswordCheckServerFor(t *testing.T, user models.User) (*echo.Echo, *AuthHandler, string) {
+	t.Helper()
+
+	db := newAccountStubDB(t, user)
 	logPath := writeLog(t, `{"level":"info","msg":"something happened"}`)
 
 	e := echo.New()
@@ -1035,7 +1044,7 @@ func checkedAtOnce(t *testing.T, limiter *loginLimiter, call string, codes []int
 // once bcrypt has answered, every one of those would find the counter where
 // the first did and every one would reach the compare.
 func TestWrongPasswordsSentAtOnceOnACallThatAsksAgainAreCountedAsTheyAreLetThrough(t *testing.T) {
-	e, h, logPath := newPasswordCheckServer(t)
+	e, h, logPath := newPasswordCheckServerFor(t, newSlowTestAccount(t, false))
 
 	const guesser = "198.51.100.36"
 
@@ -1062,7 +1071,7 @@ func TestWrongPasswordsSentAtOnceOnACallThatAsksAgainAreCountedAsTheyAreLetThrou
 // stands rather than through accountPasswordRefused and so reserves its place
 // on its own.
 func TestWrongPasswordsSentAtOnceOnTheAccountChangeAreCountedAsTheyAreLetThrough(t *testing.T) {
-	e, h, _ := newPasswordCheckServer(t)
+	e, h, _ := newPasswordCheckServerFor(t, newSlowTestAccount(t, false))
 
 	const guesser = "198.51.100.37"
 

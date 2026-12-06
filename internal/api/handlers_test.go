@@ -3644,12 +3644,16 @@ func TestListsAnswerTenRowsWithoutBeingAsked(t *testing.T) {
 
 // TestListsAnswerTheSizeThatWasAskedFor pins that every size that is offered is
 // served, and served in full.
+//
+// The rows are stored once for every case, since the three lists only read
+// them: writing three hundred rows to SQLite is most of what a case costs, and
+// under the race detector doing it once per case took a minute.
 func TestListsAnswerTheSizeThatWasAskedFor(t *testing.T) {
+	db, manager := newListRows(t, 100)
+
 	for _, endpoint := range listEndpoints {
 		for _, size := range []int{20, 30, 50, 100} {
 			t.Run(fmt.Sprintf("%s of %d", endpoint.name, size), func(t *testing.T) {
-				db, manager := newListRows(t, 100)
-
 				query := fmt.Sprintf("size=%d", size)
 				ids, total, page, answered := pageOf(t, answerOf(t, db, manager, endpoint, query), endpoint)
 
@@ -3674,14 +3678,17 @@ func TestListsAnswerTheSizeThatWasAskedFor(t *testing.T) {
 // refused rather than served. A size a request can pick freely is a way to ask
 // for every row in one answer, which is what the paging is here to prevent, and
 // a size that is quietly rounded would hand back a page nobody asked for.
+//
+// The rows are stored once for every case, for the reason
+// TestListsAnswerTheSizeThatWasAskedFor gives.
 func TestListsRefuseASizeTheyDoNotServe(t *testing.T) {
 	sizes := []string{"7", "1000", "0", "-10", "ten", ""}
+
+	db, manager := newListRows(t, 25)
 
 	for _, endpoint := range listEndpoints {
 		for _, size := range sizes {
 			t.Run(fmt.Sprintf("%s of %q", endpoint.name, size), func(t *testing.T) {
-				db, manager := newListRows(t, 25)
-
 				rec := answerOf(t, db, manager, endpoint, "size="+size)
 
 				// An empty size is the one that is not refused: a query string

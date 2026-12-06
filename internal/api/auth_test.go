@@ -24,6 +24,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 )
@@ -61,9 +62,29 @@ func newAccountStubDB(t *testing.T, user models.User) *gorm.DB {
 	return db
 }
 
-// newTestAccount returns the account row a test logs in against, with the
-// password hashed the way the startup hashes it.
+// newTestAccount returns the account row a test logs in against. The password
+// is hashed afresh on every call, so that two accounts made here never share a
+// hash, and at the lowest cost bcrypt takes, because the tests of the login
+// limit have dozens of passwords each compared against it: at the default cost
+// one compare takes more than half a second under the race detector, and those
+// tests alone would add minutes to a run of this package with it.
 func newTestAccount(t *testing.T, setupRequired bool) models.User {
+	t.Helper()
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(testPassword), bcrypt.MinCost)
+	if err != nil {
+		t.Fatalf("failed to hash the password: %v", err)
+	}
+
+	return testAccountOf(string(hash), setupRequired)
+}
+
+// newSlowTestAccount is newTestAccount with the password hashed the way the
+// startup hashes it. It is for the tests that send wrong passwords all at once
+// and hold that they are counted as they are let through: they rely on the
+// first few still being in bcrypt when the rest ask the limiter, which a
+// compare at the lowest cost is over too soon to promise.
+func newSlowTestAccount(t *testing.T, setupRequired bool) models.User {
 	t.Helper()
 
 	hash, err := auth.HashPassword(testPassword)
@@ -71,6 +92,12 @@ func newTestAccount(t *testing.T, setupRequired bool) models.User {
 		t.Fatalf("failed to hash the password: %v", err)
 	}
 
+	return testAccountOf(hash, setupRequired)
+}
+
+// testAccountOf is the account row newTestAccount and newSlowTestAccount
+// return, around the hash each of them made.
+func testAccountOf(hash string, setupRequired bool) models.User {
 	user := models.User{ID: 1, PasswordHash: hash, SetupRequired: setupRequired}
 	if !setupRequired {
 		user.Username = testUsername
