@@ -41,7 +41,9 @@ import (
 // the ports of a connection that ended once lingerAfterEnd has passed after
 // the end, which is what a Host does that is told of the end late. With
 // ignoreCancels set it counts every cancel-tcpip-forward and answers none,
-// which is a server that went quiet after it opened the port.
+// which is a server that went quiet after it opened the port. With cancelDelay
+// set it takes that long over each cancel-tcpip-forward before it closes the
+// port and answers, which is a Host on a slow link that answers late.
 type jumpTestServer struct {
 	addr string
 	key  ssh.PublicKey
@@ -50,6 +52,7 @@ type jumpTestServer struct {
 	denyForwardConns atomic.Int64
 	lingerAfterEnd   atomic.Int64
 	ignoreCancels    atomic.Bool
+	cancelDelay      atomic.Int64
 	cancels          atomic.Int64
 
 	mu     sync.Mutex
@@ -239,6 +242,7 @@ func (s *jumpTestServer) serve(conn net.Conn, config *ssh.ServerConfig) {
 				if s.ignoreCancels.Load() {
 					continue
 				}
+				time.Sleep(time.Duration(s.cancelDelay.Load()))
 
 				var cancelled struct {
 					Addr string

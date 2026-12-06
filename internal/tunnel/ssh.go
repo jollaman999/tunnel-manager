@@ -1007,13 +1007,13 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 	}
 	defer opened.close()
 
-	// Stop closes the client it finds here, and one that came while the
+	// Stop takes the client it finds here, and one that came while the
 	// connection was being made found none. Checked under the same lock, so
-	// either Stop sees this client and closes it, or this sees that Stop has
-	// been and closes it itself. Otherwise nothing would close it: the
-	// forwarded ports would stay open on the Host, carrying traffic for a
-	// tunnel that is no longer there, and the wait for them below would never
-	// end.
+	// either Stop takes this client and the stop is seen where the forwards
+	// are carried (acceptForwards), or this sees that Stop has been and lets
+	// go of the forwards and the connection itself. Either way the forwards
+	// are cancelled before the connection is closed (cancelForwards), and a
+	// stopped tunnel is never left holding a client.
 	t.clientMu.Lock()
 	select {
 	case <-t.done:
@@ -1070,9 +1070,10 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 // the answer to each request with no bound and no way to stop waiting
 // (ssh/tcpip.go, Client.Listen), so a server that completes the handshake and
 // then answers neither yes nor no would hold the attempt, and the connection,
-// until TCP gives up. Nothing else can end it from outside: the client is kept
-// on the tunnel only once a forward is open, so Stop finds none to close, and
-// the monitor finds none to check.
+// until TCP gives up. Nothing else can end it from outside: Stop closes no
+// connection and leaves that to the Start, which is the one waiting here, and
+// the client is kept on the tunnel only once a forward is open, so the monitor
+// finds none to check.
 //
 // The wait ends on whichever comes first of the answer and the bound. The bound
 // is the timeout of the client configuration, the one the dial and the
@@ -1315,6 +1316,17 @@ func (t *SSHTunnel) cancelForwards(client *ssh.Client, opened *openForwards) {
 // second ends with it: closing a forward ends its accept with io.EOF
 // (x/crypto/ssh, forwardList.remove closing the channel tcpListener.Accept
 // reads).
+//
+// A stop is taken here and not in Stop. The forwards are cancelled and the
+// connection closed after them (cancelForwards), for the reason a stop that
+// came while they were being opened has them cancelled: closing the connection
+// first leaves the Host to let go of the port on its own time, and a Host that
+// is told of the end late, as one is when the connection has data queued
+// ahead of the end, still holds the port when the restarted tunnel asks for
+// it. Doing it on this goroutine leaves Stop as quick as it was, so a pass or
+// a shutdown that stops many tunnels has their cancels waited for together,
+// in the wait for their Starts (Manager.waitForStarts), and not one after the
+// other.
 func (t *SSHTunnel) acceptForwards(m *Manager, tunnel *models.Tunnel, client *ssh.Client, opened *openForwards) error {
 	listeners := opened.listeners()
 
@@ -1333,7 +1345,13 @@ func (t *SSHTunnel) acceptForwards(m *Manager, tunnel *models.Tunnel, client *ss
 		}(listener)
 	}
 
-	err := <-ends
+	var err error
+	select {
+	case err = <-ends:
+	case <-t.done:
+		t.cancelForwards(client, opened)
+		err = <-ends
+	}
 
 	opened.close()
 	accepting.Wait()
@@ -1360,15 +1378,19 @@ func (t *SSHTunnel) acceptForwards(m *Manager, tunnel *models.Tunnel, client *ss
 	// connection the Start loop establishes next.
 	//
 	// A client that is no longer the current one was dropped by reconnect,
-	// which already reported the tunnel as reconnecting, and reporting it
-	// here again would count one drop twice.
+	// which already reported the tunnel as reconnecting, or taken by Stop,
+	// which deleted the row, and reporting it here again would count one drop
+	// twice. It is closed all the same: Stop leaves closing it to this
+	// goroutine, and a stop seen after the first forward had ended on its own
+	// went past the cancel above.
 	t.clientMu.Lock()
 	current := t.client == client
 	if current {
-		_ = t.client.Close()
 		t.client = nil
 	}
 	t.clientMu.Unlock()
+
+	_ = client.Close()
 
 	if current {
 		t.markReconnecting(m, tunnel)
@@ -1636,11 +1658,12 @@ func (t *SSHTunnel) Stop(m *Manager) error {
 
 	close(t.done)
 
+	// The client is taken and not closed. The Start that holds it cancels its
+	// forwards and then closes it when it sees the stop (acceptForwards), and
+	// taking it keeps the monitor from closing it under that cancel, since
+	// reconnect leaves alone a client that is no longer the current one.
 	t.clientMu.Lock()
-	if t.client != nil {
-		_ = t.client.Close()
-		t.client = nil
-	}
+	t.client = nil
 	t.clientMu.Unlock()
 
 	err := m.db.Where("host_id = ? and sp_id = ?", t.HostID, t.SPID).

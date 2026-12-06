@@ -558,7 +558,7 @@ func TestADeniedRemotePortIsRetriedAtTheInterval(t *testing.T) {
 
 // TestAStopWhileTheForwardsAreAskedForEndsTheTunnel stops a tunnel after it
 // connected and before the Host answered for its forwarded ports. Stop finds no
-// client to close then, and the one that connection makes must still be
+// client on the tunnel then, and the one that connection makes must still be
 // closed and Start must still return, or the ports stay open on the Host for a
 // tunnel that was stopped.
 func TestAStopWhileTheForwardsAreAskedForEndsTheTunnel(t *testing.T) {

@@ -1486,14 +1486,17 @@ func (m *Manager) letGo(s *stoppingTunnel) {
 // waitForStarts waits for the Start of every tunnel given to return, out of
 // the one wait given, and is called after Stop.
 //
-// Stop closes the connection the tunnel holds, but a Start that was still
-// dialing or still asking for the forwarded port holds none yet, and it ends
-// only once that is done. Its connection may by then have opened the port on
-// the Host, and a start of the same tunnel that asked for it in the meantime
-// would be refused it, or be given one address of the pair and keep running on
-// it. A Start that does not end within the wait is logged and left to end on
-// its own, which it does as soon as it sees the stop. A tunnel whose Start
-// never began has nothing to wait for.
+// Stop closes no connection itself. A Start whose tunnel is connected cancels
+// its forwarded ports when it sees the stop and closes the connection after
+// them, which takes up to the timeout of the client configuration on a Host
+// that does not answer the cancel (cancelForwards), and a Start that was still
+// dialing or still asking for the forwarded port ends only once that is done.
+// Until then the connection may hold the port on the Host, and a start of the
+// same tunnel that asked for it in the meantime would be refused it, or be
+// given one address of the pair and keep running on it. A Start that does not
+// end within the wait is logged and left to end on its own, which it does as
+// soon as it sees the stop. A tunnel whose Start never began has nothing to
+// wait for.
 //
 // It holds no lock while it waits: Start takes the locks of the tunnel and
 // m.mu is what every status call waits on.
