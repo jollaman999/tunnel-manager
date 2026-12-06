@@ -303,18 +303,88 @@ func localPoolOf(t *testing.T, f *localForwardFixture) *sshPool {
 	return forward.currentPool()
 }
 
+// streamsOn is how many streams the connection at index i of the pool
+// carries, and -1 where there is none.
+func (p *sshPool) streamsOn(i int) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if i >= len(p.conns) {
+		return -1
+	}
+
+	return len(p.conns[i].streams)
+}
+
+// streamCount is how many streams the connections of the pool carry
+// together.
+func (p *sshPool) streamCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	streams := 0
+	for _, conn := range p.conns {
+		streams += len(conn.streams)
+	}
+
+	return streams
+}
+
+// growing says whether the pool dials an extra connection or holds one.
+func (p *sshPool) growing() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.dialing || len(p.conns) > 1
+}
+
 // TestAStreamOnAnExtraConnectionThatDropsIsReset is the server dropping an
 // extra connection under a transfer. The stream on it is told it broke with a
 // reset, the way a stream on a main connection that drops is, and the forward
 // goes on over its main connection.
+//
+// The forward may hold two connections, so that the one the server drops is
+// the only extra one there is. A forward that may hold more dials another for
+// every stream that finds the main connection busy, the one that is to be cut
+// among them, and would go on over that one as well. Each client is waited for
+// until the forward has placed it, since a client the forward takes in after
+// the drop would find the main connection busy and dial the extra one again.
+// A client is opened again when the one before it did not start the extra
+// connection, which is a sample taken under load finding the main connection
+// less busy than it is.
 func TestAStreamOnAnExtraConnectionThatDropsIsReset(t *testing.T) {
-	f, address := busyLocalForward(t, zap.NewNop(), 4)
+	f, address := busyLocalForward(t, zap.NewNop(), 2)
+	p := localPoolOf(t, f)
 
-	keepConnecting(t, address, "an extra connection", func() bool {
-		return localPoolOf(t, f).count() == 2 && f.server.live.Load() == 2
+	clients := 2
+	for attempt := 0; ; attempt++ {
+		if attempt == 5 {
+			t.Fatal("no client the forward took in while its main connection was busy started an extra connection")
+		}
+
+		waitFor(t, localTestTimeout, "two active streams on the main connection", func() bool {
+			return p.streamCount() == clients && p.activeOn(0) >= 2
+		})
+
+		readThrough(t, address)
+		clients++
+
+		waitFor(t, localTestTimeout, "the forward to place the client", func() bool {
+			return p.streamCount() == clients
+		})
+
+		if p.growing() {
+			break
+		}
+	}
+
+	waitFor(t, localTestTimeout, "an extra connection", func() bool {
+		return p.streamCount() == clients && p.count() == 2 && f.server.live.Load() == 2
 	})
 
-	p := localPoolOf(t, f)
+	if got := p.streamsOn(1); got != 0 {
+		t.Fatalf("the extra connection carries %d streams before the client that is to be cut, want none", got)
+	}
 
 	victim, err := net.DialTimeout("tcp", address, localTestTimeout)
 	if err != nil {
@@ -328,11 +398,8 @@ func TestAStreamOnAnExtraConnectionThatDropsIsReset(t *testing.T) {
 		t.Fatalf("the stream did not start: %v", err)
 	}
 
-	p.mu.Lock()
-	onExtra := len(p.conns) == 2 && len(p.conns[1].streams) > 0
-	p.mu.Unlock()
-	if !onExtra {
-		t.Fatal("no stream was placed on the extra connection, which carries the fewest")
+	if got := p.streamsOn(1); got != 1 {
+		t.Fatalf("the extra connection, which carries the fewest, carries %d streams, want the new one", got)
 	}
 
 	f.server.mu.Lock()

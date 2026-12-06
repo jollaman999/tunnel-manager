@@ -157,6 +157,12 @@ func TestABusyPoolOpensAnotherConnection(t *testing.T) {
 // TestAPoolHeldToOneConnectionNeverGrows is the same transfers on a pool held
 // to one connection, which is what a setting of 1 is: the busy connection is
 // seen and nothing is opened beside it.
+//
+// Each stream is started once the sampler finds the connection busy, rather
+// than on a clock, since a sample taken while the machine is loaded can find
+// a transfer that moved less than activeBytes. Nothing being dialled is read
+// off the dial itself: one the pool started is either under way or has been
+// entered.
 func TestAPoolHeldToOneConnectionNeverGrows(t *testing.T) {
 	server := startDirectSSHServer(t)
 	stop := make(chan struct{})
@@ -167,18 +173,31 @@ func TestAPoolHeldToOneConnectionNeverGrows(t *testing.T) {
 	limit.Store(1)
 	p := newTestPool(t, server, &limit, zap.NewNop())
 
+	var dials atomic.Int32
+	dial := p.dial
+	p.dial = func() (*ssh.Client, error) {
+		dials.Add(1)
+		return dial()
+	}
+
 	makeBusy(t, p, source)
 
 	for range 5 {
+		waitFor(t, localTestTimeout, "the main connection to be busy", func() bool {
+			return p.activeOn(0) >= 2
+		})
+
 		stream, _ := startTransfer(t, p, source)
 		if stream.client() != p.main {
 			t.Fatal("a stream of a pool held to one connection was placed on another")
 		}
-		time.Sleep(4 * p.sampleEvery)
 	}
 
-	if p.activeOn(0) < 2 {
-		t.Fatalf("the main connection carries %d active streams, want the pool busy all along", p.activeOn(0))
+	p.mu.Lock()
+	dialing := p.dialing
+	p.mu.Unlock()
+	if got := dials.Load(); got != 0 || dialing {
+		t.Fatalf("a pool held to one connection dialled %d extra connections (one under way: %v), want none", got, dialing)
 	}
 	if got := p.count(); got != 1 {
 		t.Fatalf("the pool holds %d connections, want 1", got)
