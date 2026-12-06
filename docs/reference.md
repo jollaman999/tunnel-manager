@@ -3333,7 +3333,11 @@ never the key itself: the fingerprint is what `ssh` prints on a first connection
 and what `ssh-keygen -lf` reports for the host key file on the server, so it is
 the one form of the key that can be compared against the machine itself. A Host
 that carries no trusted key yet is empty in the first, and one with nothing
-waiting is empty in the second.
+waiting is empty in the second. An update that changes `address`, `port` or
+`jump_host_ids` empties the second in the same write, because the key waiting was
+presented by whatever answered at the old ones; the first connection on the new
+path writes down what it is shown. A value sent again as it is stored is not a
+change.
 
 A Host that is waiting is in one of two states, and they are not the same
 question. Which of the two it is is on the tunnel rows of that Host, in

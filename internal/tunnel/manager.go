@@ -846,7 +846,7 @@ func hostKeyRefusal(err error) *HostKeyError {
 // tunnel again, rather than the trust of a connection that already stands
 // changing underneath it.
 func (m *Manager) hostKeyCallback(host *models.Host) ssh.HostKeyCallback {
-	hostID, hostIP, trusted := host.ID, host.Address, host.HostKey
+	hostID, hostIP, hostPort, trusted := host.ID, host.Address, host.Port, host.HostKey
 
 	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		presented := MarshalHostKey(key)
@@ -874,8 +874,19 @@ func (m *Manager) hostKeyCallback(host *models.Host) ssh.HostKeyCallback {
 		// then. The trust is read through COALESCE for the reason
 		// hostKeysWaiting in the api package gives: a row written before the
 		// column existed holds NULL, which equals nothing.
+		//
+		// The row is held to the address and the port this handshake dialled
+		// as well. A Host moved while the connection was on its way has had
+		// the key waiting taken away (UpdateHost in the api package), and a
+		// key from the server at the old address written after that would be
+		// shown and approved as the key of the new one. The jump route is not
+		// in the condition: a Host is dialled as a step of the route of other
+		// Hosts as well as through its own, so a key it presented is not tied
+		// to any one route, and the route the move changes is the one the
+		// reconcile pass builds the tunnel again on.
 		err := m.db.Model(&models.Host{}).
-			Where("id = ? AND COALESCE(host_key, '') = ?", hostID, trusted).
+			Where("id = ? AND COALESCE(host_key, '') = ? AND address = ? AND port = ?",
+				hostID, trusted, hostIP, hostPort).
 			Update("pending_host_key", presented).Error
 		if err != nil {
 			// The connection is refused either way. A key that could not be

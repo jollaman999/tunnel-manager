@@ -928,6 +928,7 @@ func (h *Handler) GetHost(c *echo.Context) error {
 // @Description  A SOCKS5 field left out keeps what is stored. socks_allowed_sources sent empty lets every address in; socks_bind_scope left empty keeps the stored scope. A Host stored with no scope keeps that only while its proxy runs before and after the change, and is stored on loopback otherwise.
 // @Description  jump_host_ids replaces the jump route: left out or null keeps the stored route, and an empty list takes it away.
 // @Description  account_password is the password of the account. It is asked for when the Host has no approved host key and carries a stored password or private key, and the request changes its address, its SSH port or its jump route; a value sent again as it is stored is not a change. Without it that request is refused with 400 under host.update.account_password.required, with one that does not open the account with 401 under host.update.account_password.wrong, and after too many of those with 429, on the counters the login uses.
+// @Description  A change of the address, the SSH port or the jump route empties pending_host_key_fingerprint in the same write, because the key waiting was presented at the old ones.
 // @Tags         hosts
 // @Accept   json
 // @Produce  json
@@ -1059,6 +1060,23 @@ func (h *Handler) UpdateHost(c *echo.Context) error {
 			tx.Rollback()
 			return failure(c, http.StatusBadRequest, errHostUpdateAccountPasswordRequired)
 		}
+	}
+
+	// A key waiting for approval is the one a server presented at the address,
+	// the port and the route the Host had then, and it says nothing about
+	// whatever answers at the ones it is moved to. Left in place it would be
+	// put on the screen as the question about the new server, and approved
+	// there on the session alone, so the move takes it away in the same write
+	// and the first connection made on the new path writes down what it is
+	// shown.
+	moved, err := changeMovesHost(tx, host, &req)
+	if err != nil {
+		tx.Rollback()
+		h.logger.Error("failed to fetch Host", logid.HostFetchFailed.Field(), zap.Error(err))
+		return failure(c, http.StatusInternalServerError, errHostFetchFailed)
+	}
+	if moved {
+		host.PendingHostKey = ""
 	}
 
 	if req.Address != "" {
@@ -1277,18 +1295,27 @@ func (h *Handler) hostMovePasswordRefused(c *echo.Context, id uint,
 // travels and can answer in place of the Host, so the route is the same as the
 // address. A Host that trusts a key is not asked: the key stays when it is
 // moved, and the server at the end of the new path has to present it. A Host
-// with no login has nothing to send.
+// with no login has nothing to send. What counts as a move is what changeMovesHost
+// reads it as.
+func hostMoveNeedsPassword(db *gorm.DB, host models.Host, req *models.UpdateHostRequest) (bool, error) {
+	if host.HostKey != "" || (host.Password == "" && host.PrivateKey == "") {
+		return false, nil
+	}
+
+	return changeMovesHost(db, host, req)
+}
+
+// changeMovesHost reports whether a change of host sends the connections of the
+// Host somewhere they were not going: the address, the SSH port or the jump
+// route changes. db is what the jump route is read through, as for
+// hostMoveNeedsPassword.
 //
 // A value sent as it is stored is no change, so that a form that sends every
 // field back does not ask for the password on a change of the description.
 // The address is compared as it was typed and not as hostAddressKey reads it,
 // because a name with and without its trailing dot can resolve to different
 // machines.
-func hostMoveNeedsPassword(db *gorm.DB, host models.Host, req *models.UpdateHostRequest) (bool, error) {
-	if host.HostKey != "" || (host.Password == "" && host.PrivateKey == "") {
-		return false, nil
-	}
-
+func changeMovesHost(db *gorm.DB, host models.Host, req *models.UpdateHostRequest) (bool, error) {
 	if req.Address != "" && req.Address != host.Address {
 		return true, nil
 	}

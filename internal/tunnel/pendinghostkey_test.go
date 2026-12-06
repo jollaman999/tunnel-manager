@@ -118,3 +118,78 @@ func TestAHandshakeBuiltBeforeAnApprovalLeavesNoKeyWaiting(t *testing.T) {
 		})
 	}
 }
+
+// TestAHandshakeToTheOldAddressOfAMovedHostLeavesNoKeyWaiting is a handshake
+// that was built on the address and the port a Host had before it was moved,
+// and that reaches its host key check after the move was saved. The move took
+// the key waiting away, and the key this handshake was shown came from the
+// server at the old address: written after the move it would be shown and
+// approved as the key of the server at the new one. The row the handshake was
+// built on, left where it was, still takes the key.
+func TestAHandshakeToTheOldAddressOfAMovedHostLeavesNoKeyWaiting(t *testing.T) {
+	key := testHostKey(t)
+	presented := MarshalHostKey(key)
+
+	cases := []struct {
+		name string
+		// moved is what the row is changed to after the handshake was built,
+		// nil for a row left where it was.
+		moved       map[string]interface{}
+		wantPending string
+	}{
+		{"the address was moved", map[string]interface{}{"address": "198.51.100.7"}, ""},
+		{"the SSH port was moved", map[string]interface{}{"port": 2222}, ""},
+		{"the Host was left where it was", nil, presented},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newSingleConnDB(t)
+
+			err := db.AutoMigrate(&models.Host{})
+			if err != nil {
+				t.Fatalf("failed to migrate: %v", err)
+			}
+
+			m, err := NewManager(db, zap.NewNop(), newTestCipher(t), 1)
+			if err != nil {
+				t.Fatalf("failed to create manager: %v", err)
+			}
+
+			host := &models.Host{Address: "192.0.2.1", Port: 22, User: "user", Enabled: true}
+
+			err = db.Create(host).Error
+			if err != nil {
+				t.Fatalf("failed to create the Host: %v", err)
+			}
+
+			callback := m.hostKeyCallback(host)
+
+			if tc.moved != nil {
+				err = db.Model(&models.Host{}).Where("id = ?", host.ID).Updates(tc.moved).Error
+				if err != nil {
+					t.Fatalf("failed to move the Host: %v", err)
+				}
+			}
+
+			refusal := hostKeyRefusal(callback("192.0.2.1:22", &net.TCPAddr{}, key))
+			if refusal == nil {
+				t.Fatal("the callback let through a key the handshake was not built to trust")
+			}
+			if refusal.Status != StatusHostKeyUnapproved {
+				t.Fatalf("the refusal carries the status %q, want %q", refusal.Status, StatusHostKeyUnapproved)
+			}
+
+			var row models.Host
+			err = db.First(&row, host.ID).Error
+			if err != nil {
+				t.Fatalf("failed to read the Host back: %v", err)
+			}
+
+			if row.PendingHostKey != tc.wantPending {
+				t.Fatalf("the key waiting is %q, want %q (at %s:%d)",
+					row.PendingHostKey, tc.wantPending, row.Address, row.Port)
+			}
+		})
+	}
+}
