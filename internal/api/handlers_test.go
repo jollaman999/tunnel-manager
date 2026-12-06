@@ -238,6 +238,8 @@ func (r *wakeRecorder) RequestReconnect(hostID uint) tunnel.ReconnectCounts {
 	return r.reconnectCounts
 }
 
+func (r *wakeRecorder) SetForwardSSHConnections(int) {}
+
 func (r *wakeRecorder) WakeReconcile() {
 	commits, _ := r.tx.counts()
 
@@ -1223,6 +1225,8 @@ type countFailingManager struct {
 }
 
 func (m *countFailingManager) WakeReconcile() {}
+
+func (m *countFailingManager) SetForwardSSHConnections(int) {}
 
 func (m *countFailingManager) RequestReconnect(uint) tunnel.ReconnectCounts {
 	return tunnel.ReconnectCounts{}

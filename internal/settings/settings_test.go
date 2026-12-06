@@ -89,6 +89,7 @@ func TestDefaultsAreTheValuesTheConfigurationFileRanOn(t *testing.T) {
 		{"monitoring.interval_sec", d.MonitoringIntervalSec, 5},
 		{"monitoring.reconnect_max_interval_sec", d.ReconnectMaxIntervalSec, 60},
 		{"reconcile.interval_sec", d.ReconcileIntervalSec, 5},
+		{"tunnel.forward_max_ssh_connections", d.ForwardMaxSSHConnections, 4},
 		{"security.key_file", d.SecurityKeyFile, "keys/tunnel-manager.key"},
 		{"logging.level", d.LoggingLevel, "info"},
 		{"logging.format", d.LoggingFormat, "json"},
@@ -272,6 +273,74 @@ func TestARowWrittenBeforeTheReconnectCeilingReadsAsAMinute(t *testing.T) {
 	if upgraded.ReconnectMaxIntervalSec != 60 {
 		t.Fatalf("a row written before the setting existed reads as %d, want 60",
 			upgraded.ReconnectMaxIntervalSec)
+	}
+}
+
+// TestARowWrittenBeforeTheForwardConnectionsReadsAsFour covers the
+// installation that is upgraded onto the SSH connections a forward may hold.
+// The column is added with its default, so the row that was there reads back
+// as what a fresh installation starts on rather than as a zero Validate
+// refuses.
+func TestARowWrittenBeforeTheForwardConnectionsReadsAsFour(t *testing.T) {
+	db := newDB(t)
+
+	_, err := Load(db)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	err = db.Exec("ALTER TABLE settings DROP COLUMN forward_max_ssh_connections").Error
+	if err != nil {
+		t.Fatalf("dropping the column to build a row from before it existed: %v", err)
+	}
+
+	err = db.AutoMigrate(&Settings{})
+	if err != nil {
+		t.Fatalf("migrating the column back: %v", err)
+	}
+
+	upgraded, err := Load(db)
+	if err != nil {
+		t.Fatalf("Load after the migration: %v", err)
+	}
+	if upgraded.ForwardMaxSSHConnections != 4 {
+		t.Fatalf("a row written before the setting existed reads as %d, want 4",
+			upgraded.ForwardMaxSSHConnections)
+	}
+}
+
+// TestTheForwardConnectionsTakeTheirBounds stores both ends of what the SSH
+// connections of a forward may be, and holds the numbers just past them to
+// the rule.
+func TestTheForwardConnectionsTakeTheirBounds(t *testing.T) {
+	db := newDB(t)
+
+	for _, n := range []int{1, MaxForwardSSHConnections} {
+		s := Defaults()
+		s.ForwardMaxSSHConnections = n
+
+		err := Save(db, &s, nil)
+		if err != nil {
+			t.Fatalf("Save refused %d SSH connections per forward: %v", n, err)
+		}
+
+		loaded, err := Load(db)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if loaded.ForwardMaxSSHConnections != n {
+			t.Fatalf("the SSH connections per forward read back as %d, want %d", loaded.ForwardMaxSSHConnections, n)
+		}
+	}
+
+	for _, n := range []int{0, -1, MaxForwardSSHConnections + 1} {
+		s := Defaults()
+		s.ForwardMaxSSHConnections = n
+
+		err := s.Validate()
+		if !errors.Is(err, ErrForwardSSHConnsInvalid) {
+			t.Fatalf("%d SSH connections per forward was answered with %v, want %v", n, err, ErrForwardSSHConnsInvalid)
+		}
 	}
 }
 

@@ -479,7 +479,8 @@ given away.
 no other Host. Switching it off stops it on the next reconcile pass: its port is
 closed and its SSH connection is dropped. The
 reconcile loop starts, rebuilds and stops local forwards the way it does tunnels:
-one row is one SSH connection of its own, and a forward whose Host, credentials,
+one row is an SSH connection of its own, or a few while it is busy (below), and
+a forward whose Host, credentials,
 trusted host key, port, scope, target or allowed sources changed is stopped and
 started again. A change to the description alone rebuilds nothing.
 
@@ -490,6 +491,39 @@ accepted and dropped. The connection is checked every monitoring interval, the
 way a tunnel is, and a forward whose connection dropped is connected again after
 that same interval, or after a longer wait when the attempts keep failing, see
 [A single tunnel](#a-single-tunnel).
+
+**A busy forward opens more SSH connections, up to
+`forward_max_ssh_connections`.** An SSH server serves each connection on one
+core, as OpenSSH does, and the transfers on one connection share that core: two
+downloads through one forward run no faster together than one does alone. So a
+forward starts on the one connection it connected with, and opens one more in
+the background when two or more of the client connections on one of its SSH
+connections each moved a megabyte or more in the last second, until it holds
+`forward_max_ssh_connections`, 4 by default, see [Settings](#settings). A
+client connection goes on the SSH connection that carries the fewest such
+transfers when it starts, and stays there until it ends: a transfer under way
+does not move, so what gets faster is transfers that run side by side, not one
+transfer on its own. The client that found the forward busy is not held up
+while the extra connection is made; it goes where the rule puts it among the
+connections there are. An extra connection that carries nothing for a minute is
+closed again, so a forward that is quiet holds its one connection.
+
+Each extra connection is made over the whole [jump route](#a-jump-route), as
+the first one is, so it is one more login on the Host and on every jump host on
+the way, and it is checked every monitoring interval with the same keepalive.
+The first connection is the forward: `status`, `forward_reach` and the monitor
+are about it, and when it drops the forward closes the extra ones with it and
+reconnects as described above. An extra connection that drops or fails its
+keepalive ends the client connections on it and nothing else. One that cannot
+be made leaves the forward on what it has and its status as it was, is logged
+as `tunnel.extra_ssh_connect_failed`, once for a failure that repeats, and is
+tried again on a later busy client after a wait that doubles from the
+monitoring interval up to `reconnect_max_interval_sec`. `connections` on the
+forward says how many SSH connections it holds, and 0 while none stands. A
+`forward_max_ssh_connections` of 1 keeps every forward on one connection. A
+service port is always carried
+on one: the SSH server opens its port on a single connection and refuses a
+second the same port.
 
 **A refused login and a refused host key stop it.** Trying again with the same
 password or key would only fail the same way, so the forward waits until
@@ -648,8 +682,9 @@ below 1024 is held to the rule in
 [Running as a non-root user](#running-as-a-non-root-user).
 
 **The proxy runs while its Host is enabled** and the proxy is on with a port. It
-is one SSH connection of its own, apart from the tunnels and the local forwards
-of the same Host, and it is started, rebuilt and stopped by the reconcile loop
+is an SSH connection of its own, apart from the tunnels and the local forwards
+of the same Host, and opens a few more while it is busy the way a local forward
+does, see [Local forwards](#local-forwards). It is started, rebuilt and stopped by the reconcile loop
 the way a local forward is. A change to the port, the scope or the allowed
 addresses of the proxy, or to the address, the credentials or the trusted host
 key of the Host, stops it and starts it again, and the connections through it
@@ -663,7 +698,8 @@ refused host key stop it until something it is built from changes, see
 [Host keys](#host-keys).
 
 The status is answered on the Host, in `socks_status`, with `socks_last_error`
-beside it, and the Hosts screen shows it in the **SOCKS5 proxy** column as the
+beside it and `socks_connections`, how many SSH connections the proxy holds,
+and the Hosts screen shows it in the **SOCKS5 proxy** column as the
 port and a badge. A Host without a proxy shows `-` there, and an error is shown
 on a line under the row.
 
@@ -1855,6 +1891,7 @@ and `PUT /api/settings`.
 | Monitoring interval (seconds) | `monitoring_interval_sec` | `monitoring.interval_sec` | `5` | At the next start |
 | Longest wait before reconnecting (seconds) | `reconnect_max_interval_sec` | `monitoring.reconnect_max_interval_sec` | `60` | At the next start |
 | Reconcile interval (seconds) | `reconcile_interval_sec` | `reconcile.interval_sec` | `5` | At the next start |
+| Most SSH connections per local forward or SOCKS5 proxy | `forward_max_ssh_connections` | `tunnel.forward_max_ssh_connections` | `4` | **The moment it is saved** |
 | Encryption key file | `security_key_file` | `security.key_file` | `keys/tunnel-manager.key` | At the next start |
 | Log level | `logging_level` | `logging.level` | `info` | **The moment it is saved** |
 | Log format | `logging_format` | `logging.format` | `json` | At the next start |
@@ -1879,9 +1916,13 @@ and `PUT /api/settings`.
 | Recipient addresses | `smtp_to` | `alert.smtp.to` | empty | **The moment it is saved** |
 | Do not check the certificate of the mail server | `smtp_skip_verify` | `alert.smtp.skip_verify` | `false` | **The moment it is saved** |
 
-**The log level, the language, the three update settings and the alert
-settings take hold as they are saved.** The alerts are read on every scan, see
-[Alerts](#alerts). The level reaches every logger that was handed out at startup, the
+**The log level, the language, the three update settings, the alert settings
+and the SSH connections of a forward take hold as they are saved.** The alerts
+are read on every scan, see [Alerts](#alerts). The running local forwards and
+SOCKS5 proxies read `forward_max_ssh_connections` every time one of them would
+open one more connection, so a raised number lets the next busy one open more,
+and a lowered one takes no new client onto the connections over it and closes
+them as soon as they carry nothing, without cutting a transfer. The level reaches every logger that was handed out at startup, the
 one the database writes its statements through included, which is the half of
 `debug` it is usually turned on for. The language is never read by this process
 at all: the browser reads it, out of the answer to the save that stored it and
@@ -1899,6 +1940,7 @@ A save is refused before it is stored when a value would not hold:
 | `api_port` | 1 to 65535. A new port a local forward or a SOCKS5 proxy opens is refused with `409`, see [Local forwards](#local-forwards) |
 | `monitoring_interval_sec`, `reconcile_interval_sec` | 1 to 3600. An earlier version held them to no ceiling, and one it stored above 3600 is lowered to 3600 at the next start, with a warning in the log that names the setting and both values. A settings import lowers one the same way and lists it in `items` |
 | `reconnect_max_interval_sec` | 1 to 3600 |
+| `forward_max_ssh_connections` | 1 to 8 |
 | `security_key_file`, `logging_file_path` | Not empty, and a path under the directory the database file is in: an absolute path and one that climbs out with `..` are refused. Neither may name the database file, its `-wal`, `-shm` or `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, or the other one, with the case ignored, nor be a link to one of them, whether or not it is there yet. On Windows a `:` and a name that ends with a dot or a space are refused as well. See [Where the files go](#where-the-files-go) |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic` or `fatal` |
 | `logging_format` | `json` or `console` |
@@ -3132,6 +3174,8 @@ which name its sentence the way `last_error_code` and `last_error_args` do, see
 the proxy stopped, see [A jump route](#a-jump-route). `socks_open_reach` says which of the two
 addresses of `socks_bind_scope` the running proxy opened, see
 [Which half of a local forward or proxy opened](#which-half-of-a-local-forward-or-proxy-opened).
+`socks_connections` is how many SSH connections the running proxy holds, and 0
+while none runs, see [Local forwards](#local-forwards).
 
 ```bash
 # Switch on the SOCKS5 proxy of Host 3 on port 1080, for two sources only.
@@ -3533,7 +3577,7 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
         "enabled": true, "allowed_sources": "",
         "status": "connected", "last_error": "", "last_error_code": "", "retry_count": 0,
         "last_connected_at": "<when the connection was made>", "forward_reach": "reachable",
-        "open_reach": "both",
+        "open_reach": "both", "connections": 1,
         "jump_seq": 0, "jump_host_id": 0, "jump_reason": "",
         "created_at": "<...>", "updated_at": "<...>" }
     ],
@@ -3553,6 +3597,9 @@ see [Whether a local forward reaches its target](#whether-a-local-forward-reache
 `open_reach` is which of the two addresses of `bind_scope` the running forward
 opened, see
 [Which half of a local forward or proxy opened](#which-half-of-a-local-forward-or-proxy-opened).
+`connections` is how many SSH connections the running forward holds: 1, more
+while it is busy, and 0 while none stands and while it does not run, see
+[Local forwards](#local-forwards).
 `jump_seq`, `jump_host_id` and `jump_reason` say where on the jump route of the
 Host the forward stopped, see [A jump route](#a-jump-route).
 `last_error_code` and `last_error_args` name the sentence `last_error` is and
@@ -3835,7 +3882,10 @@ own:
 | A jump route that names a Host the file does not hold, the Host itself, one Host twice, or more than 8 | `import.jump.unknown_host`, `import.jump.self`, `import.jump.duplicate`, `import.jump.too_many` |
 
 The settings import **stores** the settings and puts none of them onto the
-running process, `api_port` and `api_https_enabled` included. What is stored is
+running process, `api_port` and `api_https_enabled` included, but
+`forward_max_ssh_connections`: the running local forwards and SOCKS5 proxies
+take it on at once, as they do from a save, and it cuts no connection, so its
+change is marked `now`. What is stored is
 what the next startup runs on, and `GET /api/settings` reports the difference in
 `pending_restart` until then, so an import cannot move the port out from under
 the request that carries it. A file whose settings do not pass the rules of the
@@ -3953,7 +4003,8 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "listen_addresses": "",
         "kind": "local_forward",
         "sp_id": null,
-        "number": 1
+        "number": 1,
+        "connections": 1
       }
     ]
   }
@@ -3984,7 +4035,9 @@ which is what names it in
 [The local forwards of a Host](#the-local-forwards-of-a-host). A tunnel row
 carries no `number` at all: the field is left out of it rather than sent as
 zero, so `host_id` with `number` names a local forward row and `host_id` with
-`sp_id` names a tunnel. Whether the target of a local forward answers is not on
+`sp_id` names a tunnel. `connections` is left out of a tunnel row the same way,
+and on a local forward row is how many SSH connections the forward holds, see
+[Local forwards](#local-forwards). Whether the target of a local forward answers is not on
 this answer but on the local forwards of its Host, see
 [below](#whether-a-local-forward-reaches-its-target). `server_banner`,
 `error_kind` and `listen_addresses` are filled on service port rows alone and

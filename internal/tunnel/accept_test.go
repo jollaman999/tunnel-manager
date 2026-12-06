@@ -163,7 +163,7 @@ func TestLocalAcceptWaitsOutADescriptorShortage(t *testing.T) {
 
 	ended := make(chan error, 1)
 	go func() {
-		ended <- f.accept(listener, client, make(chan struct{}))
+		ended <- f.accept(listener, newSSHPool(client, sshPoolConfig{}), make(chan struct{}))
 	}()
 
 	accepted := make(chan net.Conn, 1)

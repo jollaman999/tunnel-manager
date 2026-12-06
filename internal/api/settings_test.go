@@ -104,7 +104,7 @@ func newSettingsHandler(t *testing.T, db *gorm.DB) (*SettingsHandler, zap.Atomic
 	cipher := newTestCipher(t)
 
 	return NewSettingsHandler(db, logger, level, gormLevel, *startup, t.TempDir(), testDatabaseFile, cipher,
-		alert.NewSender(logger, cipher)), level, gormLevel, logs
+		alert.NewSender(logger, cipher), nil), level, gormLevel, logs
 }
 
 // testDatabaseFile is the database file the handlers under test are told the
@@ -794,6 +794,49 @@ func TestSaveRefusesALanguageWithNoCatalog(t *testing.T) {
 	}
 }
 
+// TestTheForwardConnectionsTakeHoldAsTheyAreSaved is the SSH connections a
+// forward may hold, which the running forwards read as they go: a save hands
+// the stored number to them, answers it as in place, and a read does not list
+// it as waiting for a restart. A save refused for the number hands nothing on.
+func TestTheForwardConnectionsTakeHoldAsTheyAreSaved(t *testing.T) {
+	db := newSettingsDB(t)
+	h, _, _, _ := newSettingsHandler(t, db)
+
+	var put []int
+	h.forwardSSHConnections = func(n int) { put = append(put, n) }
+
+	rec := settingsRequest(t, h, `{"forward_max_ssh_connections":9}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d for 9 connections, want %d, body: %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	if len(put) != 0 {
+		t.Fatalf("a refused save handed %v to the forwards, want nothing", put)
+	}
+
+	rec = settingsRequest(t, h, `{"forward_max_ssh_connections":2}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	saved := decodeSaved(t, rec)
+	if saved.RestartRequired {
+		t.Fatalf("the save asks for a restart: %+v", saved.Changes)
+	}
+	if len(saved.Changes) != 1 || saved.Changes[0].Name != "tunnel.forward_max_ssh_connections" ||
+		saved.Changes[0].From != "4" || saved.Changes[0].To != "2" || saved.Changes[0].Applied != appliedNow {
+		t.Fatalf("changes = %+v, want tunnel.forward_max_ssh_connections from 4 to 2 applied %s",
+			saved.Changes, appliedNow)
+	}
+	if len(put) != 1 || put[0] != 2 {
+		t.Fatalf("the forwards were handed %v, want [2]", put)
+	}
+
+	pending, _ := decodePending(t, settingsRequest(t, h, ""))
+	if len(pending) != 0 {
+		t.Fatalf("pending = %+v, want none for a setting that is in place", pending)
+	}
+}
+
 // TestTheLanguageDoesNotWaitForARestart is the answer to whether this setting
 // is one the process has to come back for. It is not: nothing in this process
 // reads it, and the browser reads it out of the same answer every read gives.
@@ -955,6 +998,7 @@ func anotherSet() settings.Settings {
 		MonitoringIntervalSec:    30,
 		ReconnectMaxIntervalSec:  120,
 		ReconcileIntervalSec:     45,
+		ForwardMaxSSHConnections: 2,
 		SecurityKeyFile:          "secrets/another.key",
 		LoggingLevel:             "warn",
 		LoggingFormat:            "console",
@@ -1365,6 +1409,7 @@ func TestEveryRuleOfTheSettingsIsNamed(t *testing.T) {
 		func(s *settings.Settings) { s.LoggingFileMaxAge = -1 },
 		func(s *settings.Settings) { s.UIDefaultLanguage = "ko-KR" },
 		func(s *settings.Settings) { s.UpdateCheckIntervalHours = 8761 },
+		func(s *settings.Settings) { s.ForwardMaxSSHConnections = 9 },
 		func(s *settings.Settings) { s.AlertAfterSec = 1 },
 		func(s *settings.Settings) { s.AlertWebhookURL = "ftp://hooks.example.com" },
 		func(s *settings.Settings) { s.SMTPHost = "mail example.com" },

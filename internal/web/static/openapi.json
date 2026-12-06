@@ -1566,7 +1566,7 @@
                         "CSRFToken": []
                     }
                 ],
-                "description": "It stores them and puts none of them onto the running process, api_port and api_https_enabled included. GET /api/settings reports the difference in pending_restart until the next startup.\nA new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.\nA new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.\naccount_password is the password of the account. It is asked for when the file leaves this installation less protected, by the rules PUT /settings asks it by, held against what is stored here; a file that does not is imported without it. Without it that import is refused with 400 under import.settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under import.account_password.wrong, and after too many of those with 429, on the counters the login uses.",
+                "description": "It stores them and puts none of them onto the running process, api_port and api_https_enabled included, but forward_max_ssh_connections, which the running local forwards and SOCKS5 proxies take on at once. GET /api/settings reports the difference in pending_restart until the next startup.\nA new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.\nA new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.\naccount_password is the password of the account. It is asked for when the file leaves this installation less protected, by the rules PUT /settings asks it by, held against what is stored here; a file that does not is imported without it. Without it that import is refused with 400 under import.settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under import.account_password.wrong, and after too many of those with 429, on the counters the login uses.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4152,6 +4152,10 @@
                 "socks_bind_scope": {
                     "type": "string"
                 },
+                "socks_connections": {
+                    "description": "SocksConnections is how many SSH connections the running proxy holds\nto the Host, the way connections reads on a local forward, and 0 while\nnone runs.",
+                    "type": "integer"
+                },
                 "socks_enabled": {
                     "description": "The SOCKS5 proxy of the Host as it is stored. SocksBindScope goes out as\na word every time, for the reason localForwardViewOf gives.",
                     "type": "boolean"
@@ -4305,6 +4309,10 @@
                 "bind_scope": {
                     "description": "BindScope is where on the Tunnel Manager server LocalPort is opened,\nwith the words and the constraint HostServicePort.BindScope carries, and\nan empty value is the wildcard for the same reason.",
                     "type": "string"
+                },
+                "connections": {
+                    "description": "Connections is how many SSH connections the running forward holds to\nthe Host: 1 while it carries its clients over the one it connected\nwith, more while it opened extra ones because transfers queued up on\nit, up to forward_max_ssh_connections of the settings, and 0 while none\nstands and while none runs.",
+                    "type": "integer"
                 },
                 "created_at": {
                     "type": "string"
@@ -4620,6 +4628,10 @@
                 "api_port": {
                     "type": "integer"
                 },
+                "forward_max_ssh_connections": {
+                    "description": "ForwardMaxSSHConnections is how many SSH connections a local forward or\na SOCKS5 proxy may hold to its Host at once. It starts on one, and\nopens more only while transfers queue up on the ones it has: an SSH\nserver serves a connection on one core, and the transfers on it share\nthat core however many there are. One keeps every forward on a single\nconnection. It applies to no service port: the SSH server\nopens the port of one on a single connection, and a second could not\nopen it again.\n\nIt is read by the running forwards every time one of them would open\none more connection, so it takes hold the moment it is saved, and a\nlowered number lets the connections over it go once they carry\nnothing rather than cutting a transfer.\n\nThe column carries its default so that a Tunnel Manager server upgraded\nonto this version reads back the same answer a fresh one gives, and is\nnamed because the name gorm works out runs SSH into what follows.",
+                    "type": "integer"
+                },
                 "install_dir": {
                     "description": "InstallDir is the directory the stored paths are read against, which\nevery one of them is relative to. It is here so that the screen can say\nwhich directory that is rather than describe it, since what it is\ndepends on how the service was started and the operator cannot see it\nfrom a browser. It is an absolute path, also when -db was not, which\nis what lets the screen tell a directory on Windows by its drive.",
                     "type": "string"
@@ -4749,6 +4761,10 @@
         "api.statusRow": {
             "type": "object",
             "properties": {
+                "connections": {
+                    "description": "Connections is how many SSH connections a local forward row holds to\nits Host, as connections reads on the local forward. It is left out of\na tunnel row for the reason Number is, and a tunnel holds one anyway.",
+                    "type": "integer"
+                },
                 "error_kind": {
                     "description": "ErrorKind names what sort of failure LastError is, for the one sort the\nscreen has something to say about: \"forward_denied\" is the SSH server\nrefusing to open the forwarded port, and an empty value is every other\nfailure and every row that is not in error.\n\nIt is here so that the screen decides on a name this program chose\nrather than on the sentence the SSH library wrote. That sentence is a\nplain errors.New with nothing exported to compare against, so it is\nmatched once, in the one place that makes the call, and what travels is\nthis.\n\nIt says what happened and not why. The server refuses\nwithout giving a reason, and the several settings that make it refuse\nlook identical from here, so none of them may be reported as the cause.",
                     "type": "string"
@@ -5134,6 +5150,9 @@
                 "api_port": {
                     "type": "integer"
                 },
+                "forward_max_ssh_connections": {
+                    "type": "integer"
+                },
                 "logging_file_compress": {
                     "type": "boolean"
                 },
@@ -5515,6 +5534,10 @@
                     "type": "boolean"
                 },
                 "api_port": {
+                    "type": "integer"
+                },
+                "forward_max_ssh_connections": {
+                    "description": "ForwardMaxSSHConnections is how many SSH connections a local forward or\na SOCKS5 proxy may hold to its Host at once. It starts on one, and\nopens more only while transfers queue up on the ones it has: an SSH\nserver serves a connection on one core, and the transfers on it share\nthat core however many there are. One keeps every forward on a single\nconnection. It applies to no service port: the SSH server\nopens the port of one on a single connection, and a second could not\nopen it again.\n\nIt is read by the running forwards every time one of them would open\none more connection, so it takes hold the moment it is saved, and a\nlowered number lets the connections over it go once they carry\nnothing rather than cutting a transfer.\n\nThe column carries its default so that a Tunnel Manager server upgraded\nonto this version reads back the same answer a fresh one gives, and is\nnamed because the name gorm works out runs SSH into what follows.",
                     "type": "integer"
                 },
                 "logging_file_compress": {

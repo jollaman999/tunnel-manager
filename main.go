@@ -2378,7 +2378,8 @@ func serve() bool {
 		zap.Int("api_port", set.APIPort),
 		zap.Int("monitoring_interval_sec", set.MonitoringIntervalSec),
 		zap.Int("reconnect_max_interval_sec", set.ReconnectMaxIntervalSec),
-		zap.Int("reconcile_interval_sec", set.ReconcileIntervalSec))
+		zap.Int("reconcile_interval_sec", set.ReconcileIntervalSec),
+		zap.Int("forward_max_ssh_connections", set.ForwardMaxSSHConnections))
 
 	pathRepair.log(logger)
 	intervalRepair.log(logger)
@@ -2478,6 +2479,7 @@ func serve() bool {
 	}
 
 	manager.SetReconnectMaxInterval(set.ReconnectMaxIntervalSec)
+	manager.SetForwardSSHConnections(set.ForwardMaxSSHConnections)
 
 	// The first reconcile pass runs before anything is served, so the tunnels
 	// of the rows that are already stored are up by the time the first request
@@ -2673,10 +2675,12 @@ func serve() bool {
 	// that stored them, which is gone as soon as the screen is left.
 	//
 	// The alert sender goes with them, so that the test presses on the screen
-	// send through the very sender the watcher below uses.
+	// send through the very sender the watcher below uses, and so does the
+	// setter of the SSH connections a forward may hold, which the running
+	// forwards read as they go.
 	alertSender := alert.NewSender(logger, cipher)
 	settingsHandler := api.NewSettingsHandler(db, logger, logLevel, gormLevel, running, installDir,
-		databaseFile, cipher, alertSender)
+		databaseFile, cipher, alertSender, manager.SetForwardSSHConnections)
 	// The log screen is handed the path this process resolved, the same one the
 	// logger above writes through. Worked out on the screen instead it would be
 	// a second place that knows what a relative logging.file.path is read

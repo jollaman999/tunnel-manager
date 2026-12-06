@@ -50,6 +50,11 @@ type tunnelManager interface {
 	// RequestReconnect asks the loop to drop every connection of one Host and
 	// make it again, and reports what was running over it when it was asked.
 	RequestReconnect(hostID uint) tunnel.ReconnectCounts
+	// SetForwardSSHConnections puts how many SSH connections a local forward
+	// or a SOCKS5 proxy may hold onto the running forwards, which read it every
+	// time one of them would open one more. A settings import calls it for the
+	// one setting it puts into place.
+	SetForwardSSHConnections(n int)
 }
 
 type Handler struct {

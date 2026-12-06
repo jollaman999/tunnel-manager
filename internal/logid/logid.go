@@ -119,6 +119,12 @@ const (
 	TunnelSocksHandshakeFailed       ID = "tunnel.socks_handshake_failed"
 	TunnelSocksTargetDialFailed      ID = "tunnel.socks_target_dial_failed"
 	TunnelSocksSourceRefused         ID = "tunnel.socks_source_refused"
+	// The extra SSH connections a busy local forward or SOCKS5 proxy opens
+	// beside the one it connected with.
+	TunnelExtraSshConnected       ID = "tunnel.extra_ssh_connected"
+	TunnelExtraSshConnectFailed   ID = "tunnel.extra_ssh_connect_failed"
+	TunnelExtraSshKeepaliveFailed ID = "tunnel.extra_ssh_keepalive_failed"
+	TunnelExtraSshClosed          ID = "tunnel.extra_ssh_closed"
 )
 
 // database: opening the database and what the queries report.

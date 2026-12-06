@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/crypto"
@@ -114,6 +115,11 @@ type Manager struct {
 	// SetReconnectMaxInterval is called, which leaves every wait at the
 	// monitoring interval.
 	reconnectMaxIntervalSec int
+	// forwardSSHConns is how many SSH connections a local forward or a SOCKS5
+	// proxy may hold at once (sshPool). It is read every time one of them
+	// would open one more, so a change reaches the running forwards from
+	// their next stream on.
+	forwardSSHConns atomic.Int32
 	// reconcileWake carries the request for a reconcile pass. It holds one
 	// wake-up, so a caller never waits for the loop to pick the previous one up.
 	reconcileWake chan struct{}
@@ -359,7 +365,7 @@ type desiredCounts struct {
 }
 
 func NewManager(db *gorm.DB, logger *zap.Logger, cipher *crypto.Cipher, monitoringIntervalSec int) (*Manager, error) {
-	return &Manager{
+	m := &Manager{
 		db:                    db,
 		tunnels:               make(map[string]*SSHTunnel),
 		stopping:              make(map[string]chan struct{}),
@@ -372,7 +378,10 @@ func NewManager(db *gorm.DB, logger *zap.Logger, cipher *crypto.Cipher, monitori
 		socksProxies:          make(map[uint]*socksTunnel),
 		reconnectHosts:        make(map[uint]bool),
 		startEndWait:          StartEndWaitLimit,
-	}, nil
+	}
+	m.forwardSSHConns.Store(DefaultForwardSSHConnections)
+
+	return m, nil
 }
 
 // SetReconnectMaxInterval sets the ceiling of the wait before a failed
@@ -383,6 +392,21 @@ func NewManager(db *gorm.DB, logger *zap.Logger, cipher *crypto.Cipher, monitori
 // interval does.
 func (m *Manager) SetReconnectMaxInterval(sec int) {
 	m.reconnectMaxIntervalSec = sec
+}
+
+// SetForwardSSHConnections sets how many SSH connections a local forward or a
+// SOCKS5 proxy may hold at once. Unlike the settings above it is read while
+// they run, every time one of them would open one more connection, so it is
+// put in place as it is saved: a pool that holds more than a lowered number
+// lets the extra connections go as they fall idle, and none is cut under a
+// transfer. A number below one is taken as one.
+func (m *Manager) SetForwardSSHConnections(n int) {
+	m.forwardSSHConns.Store(int32(max(n, 1)))
+}
+
+// forwardSSHConnections is what SetForwardSSHConnections last set.
+func (m *Manager) forwardSSHConnections() int {
+	return int(m.forwardSSHConns.Load())
 }
 
 // reconnectBackoff returns the backoff a connect loop starts on.

@@ -404,7 +404,7 @@ IPv6 주소와 CIDR 블록을 쉼표나 공백으로 나눠 `192.0.2.0/24, 198.5
 
 **로컬 포워딩은 자신이 켜져 있고 그 Host 가 활성일 때만 돕니다.** 끄면 다음 조정 때 멈춰서
 포트를 닫고 SSH 연결을 끊습니다. 조정 루프가 터널과 같은 방식으로 로컬
-포워딩을 띄우고 다시 만들고 멈춥니다. 행 하나가 자기 SSH 연결 하나이고, Host, 접속 정보,
+포워딩을 띄우고 다시 만들고 멈춥니다. 행 하나가 자기 SSH 연결 하나(바쁠 때는 몇 개, 아래 참조)이고, Host, 접속 정보,
 신뢰하는 호스트 키, 포트, 범위, 대상, 허용 주소 중 무엇이 바뀌면 멈췄다가 다시 띄웁니다. 설명만 바꾸면
 아무것도 다시 만들지 않습니다.
 
@@ -413,6 +413,29 @@ IPv6 주소와 CIDR 블록을 쉼표나 공백으로 나눠 `192.0.2.0/24, 198.5
 아니라 곧바로 거부됩니다. 연결은 터널처럼 모니터링 주기마다 확인하고, 끊긴 연결은 같은 주기
 뒤에, 시도가 계속 실패하면 더 긴 대기 뒤에 다시 연결합니다. [터널 하나의 동작](#터널-하나의-동작)을
 보십시오.
+
+**바쁜 포워딩은 `forward_max_ssh_connections` 까지 SSH 연결을 더 엽니다.** SSH 서버는 OpenSSH
+처럼 연결 하나를 코어 하나로 처리하고, 한 연결 위의 전송은 그 코어를 나눠 씁니다. 한 포워딩으로
+두 개를 동시에 내려받아도 하나만 받을 때보다 빠르지 않습니다. 그래서 포워딩은 처음 맺은 연결
+하나로 시작하고, 한 SSH 연결 위에서 최근 1 초 동안 각각 1MB 이상 옮긴 클라이언트 연결이 둘
+이상이 되면 뒤에서 연결을 하나 더 엽니다. `forward_max_ssh_connections`(기본 4, [설정](#설정)
+참조)에 닿을 때까지입니다. 클라이언트 연결은 시작할 때 그런 전송이 가장 적은 SSH 연결에 실리고
+끝날 때까지 거기 머뭅니다. 이미 도는 전송은 옮겨 가지 않으므로, 빨라지는 것은 나란히 도는
+전송들이지 전송 하나가 아닙니다. 포워딩이 바쁜 것을 본 클라이언트는 추가 연결이 맺어지기를
+기다리지 않고 지금 있는 연결 중 규칙이 정한 곳에 실립니다. 1 분 동안 아무것도 나르지 않은 추가
+연결은 다시 닫으므로, 한가한 포워딩은 연결 하나만 쥡니다.
+
+추가 연결도 첫 연결처럼 [점프 경로](#점프-경로) 전체를 거쳐 맺으므로, Host 와 거쳐 가는 점프
+호스트마다 로그인이 하나씩 늘고, 모니터링 주기마다 같은 keepalive 로 확인합니다. 포워딩의 기준은
+첫 연결입니다. `status`, `forward_reach`, 모니터는 첫 연결을 보고, 첫 연결이 끊기면 추가 연결도
+같이 닫은 뒤 위에 적은 대로 다시 연결합니다. 추가 연결이 끊기거나 keepalive 에 실패하면 그 위의
+클라이언트 연결만 끊깁니다. 추가 연결을 맺지 못하면 포워딩은 있는 연결로 계속 나르고 상태도
+그대로이며, `tunnel.extra_ssh_connect_failed` 로 기록합니다. 같은 실패가 되풀이되면 한 번만
+기록하고, 다음 바쁜 클라이언트 때 다시 시도하되 모니터링 주기부터 `reconnect_max_interval_sec`
+까지 두 배씩 늘어나는 대기를 둡니다. 포워딩의 `connections` 가 지금 쥔 SSH 연결 수이고, 연결이
+서 있지 않으면 0 입니다. `forward_max_ssh_connections` 를 1 로 두면 모든 포워딩이 연결 하나만
+씁니다. 서비스 포트는 늘 연결 하나입니다. SSH 서버는 그 포트를
+연결 하나에서만 열고, 두 번째 연결이 같은 포트를 열려 하면 거부합니다.
 
 **로그인이 거부되거나 호스트 키가 거부되면 멈춥니다.** 같은 비밀번호나 키로 다시 해 봐야 똑같이
 실패하므로, 만들어진 재료가 바뀔 때까지 기다립니다. Host 에 새 접속 정보를 넣거나 키를
@@ -546,7 +569,8 @@ Host 에서의 연결에는 10 초를 주고, 클라이언트가 요청을 보�
 [비root로 실행하는 경우](#비root로-실행하는-경우)의 규칙을 따릅니다.
 
 **프록시는 그 Host 가 활성이고** 프록시가 포트와 함께 켜져 있을 때 돕니다. 같은 Host 의 터널이나
-로컬 포워딩과 따로 자기 SSH 연결 하나를 쓰고, 조정 루프가 로컬 포워딩처럼 띄우고 다시 만들고
+로컬 포워딩과 따로 자기 SSH 연결 하나를 쓰고, 바쁠 때는 로컬 포워딩처럼 몇 개를 더 엽니다.
+[로컬 포워딩](#로컬-포워딩)을 보십시오. 조정 루프가 로컬 포워딩처럼 띄우고 다시 만들고
 멈춥니다. 프록시의 포트, 범위, 허용 주소나 Host 의 주소, 접속 정보, 신뢰하는 호스트 키가
 바뀌면 멈췄다가 다시 띄우며, 그 프록시를 지나던 연결도 같이 끊깁니다.
 
@@ -556,7 +580,8 @@ Host 에서의 연결에는 10 초를 주고, 클라이언트가 요청을 보�
 키가 거부되면 만들어진 재료가 바뀔 때까지 멈춥니다. [호스트 키 승인](#호스트-키-승인)을
 보십시오.
 
-상태는 Host 의 `socks_status` 에, 그 옆 `socks_last_error` 와 함께 실립니다. Hosts 화면은
+상태는 Host 의 `socks_status` 에, 그 옆 `socks_last_error`, 프록시가 쥔 SSH 연결 수인
+`socks_connections` 와 함께 실립니다. Hosts 화면은
 **SOCKS5 프록시** 칸에 포트와 상태 배지로 보여줍니다. 프록시가 없는 Host 는 그 칸이 `-` 이고,
 오류는 행 아래 줄에 나옵니다.
 
@@ -1574,6 +1599,7 @@ Tunnel Manager 서버가 보여주는 언어이고, 언어를 고른 사람은 �
 | Monitoring interval (seconds) | `monitoring_interval_sec` | `monitoring.interval_sec` | `5` | 다음 기동부터 |
 | 재연결 최대 대기 (초) | `reconnect_max_interval_sec` | `monitoring.reconnect_max_interval_sec` | `60` | 다음 기동부터 |
 | Reconcile interval (seconds) | `reconcile_interval_sec` | `reconcile.interval_sec` | `5` | 다음 기동부터 |
+| 로컬 포워딩·SOCKS5 프록시 하나의 최대 SSH 연결 수 | `forward_max_ssh_connections` | `tunnel.forward_max_ssh_connections` | `4` | **저장하는 즉시** |
 | Encryption key file | `security_key_file` | `security.key_file` | `keys/tunnel-manager.key` | 다음 기동부터 |
 | Log level | `logging_level` | `logging.level` | `info` | **저장하는 즉시** |
 | Log format | `logging_format` | `logging.format` | `json` | 다음 기동부터 |
@@ -1598,7 +1624,11 @@ Tunnel Manager 서버가 보여주는 언어이고, 언어를 고른 사람은 �
 | 받는 주소 | `smtp_to` | `alert.smtp.to` | 빈 값 | **저장하는 즉시** |
 | 메일 서버 인증서를 확인하지 않음 | `smtp_skip_verify` | `alert.smtp.skip_verify` | `false` | **저장하는 즉시** |
 
-**저장하는 즉시 반영되는 설정은 로그 레벨과 언어, 업데이트 설정 셋, 그리고 알림 설정입니다.** 알림 설정은 검사할 때마다 새로 읽습니다. [알림](#알림)을 보십시오. 로그 레벨은 기동할 때 만들어진
+**저장하는 즉시 반영되는 설정은 로그 레벨과 언어, 업데이트 설정 셋, 알림 설정, 그리고 포워딩의 SSH 연결 수입니다.** 알림 설정은 검사할 때마다 새로 읽습니다. [알림](#알림)을 보십시오.
+돌고 있는 로컬 포워딩과 SOCKS5 프록시는 연결을 하나 더 열려 할 때마다
+`forward_max_ssh_connections` 를 읽습니다. 그래서 늘리면 다음에 바쁜 포워딩이 더 열고, 줄이면
+넘치는 연결에는 새 클라이언트를 싣지 않다가 아무것도 나르지 않게 되는 즉시 닫습니다. 도는 전송을
+끊지는 않습니다. 로그 레벨은 기동할 때 만들어진
 모든 로거에 반영되며, 데이터베이스가 질의를 찍는 로거도 포함됩니다. `debug` 를 켜는 이유의
 절반이 그 질의 로그입니다. 언어는 이 프로세스가 아예 읽지 않습니다. 저장 요청의 응답과 그
 뒤의 모든 조회에서 브라우저가 읽기 때문에, 재기동이 반영할 것이 없습니다. 빈 언어는 빈칸이
@@ -1614,6 +1644,7 @@ Tunnel Manager 서버가 보여주는 언어이고, 언어를 고른 사람은 �
 | `api_port` | 1 에서 65535. 로컬 포워딩이나 SOCKS5 프록시가 여는 포트로 바꾸면 `409` 로 거부됨. [로컬 포워딩](#로컬-포워딩) 참조 |
 | `monitoring_interval_sec`, `reconcile_interval_sec` | 1 에서 3600. 이전 버전은 상한이 없었고, 그때 3600 보다 크게 저장된 값은 다음 기동 때 3600 으로 낮춰지며 설정 이름과 이전 값, 새 값이 경고로 로그에 남음. 설정 가져오기도 같은 값을 같은 식으로 낮추고 `items` 에 적음 |
 | `reconnect_max_interval_sec` | 1 에서 3600 |
+| `forward_max_ssh_connections` | 1 에서 8 |
 | `security_key_file`, `logging_file_path` | 비어 있으면 안 되고, 데이터베이스 파일이 있는 디렉터리 아래의 경로여야 함. 절대 경로와 `..` 로 밖으로 나가는 경로는 거부됨. 대소문자를 무시하고, 데이터베이스 파일, 그 `-wal`, `-shm`, `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, 또는 다른 쪽을 가리킬 수 없고, 그 파일들이 아직 없더라도 그 파일들로 가는 링크여서도 안 됨. Windows 에서는 `:` 와 끝이 점이나 공백인 이름도 거부됨. [파일이 어디에 생기나](#파일이-어디에-생기나) 참조 |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic`, `fatal` 중 하나 |
 | `logging_format` | `json` 또는 `console` |
@@ -2687,6 +2718,8 @@ curl -s -b cookies.txt -X POST "$BASE/api/host" \
 실립니다. [점프 경로](#점프-경로)를 보십시오. `socks_open_reach` 는
 돌고 있는 프록시가 `socks_bind_scope` 의 두 주소 중 무엇을 열었는지입니다.
 [로컬 포워딩이나 프록시가 어느 쪽을 열었는지](#로컬-포워딩이나-프록시가-어느-쪽을-열었는지)를 보십시오.
+`socks_connections` 는 돌고 있는 프록시가 쥔 SSH 연결 수이고, 돌지 않으면 0 입니다.
+[로컬 포워딩](#로컬-포워딩)을 보십시오.
 
 ```bash
 # Host 3 의 SOCKS5 프록시를 포트 1080 으로 켜고, 두 출발지만 받는다.
@@ -3040,7 +3073,7 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
         "enabled": true, "allowed_sources": "",
         "status": "connected", "last_error": "", "last_error_code": "", "retry_count": 0,
         "last_connected_at": "<연결된 시각>", "forward_reach": "reachable",
-        "open_reach": "both",
+        "open_reach": "both", "connections": 1,
         "jump_seq": 0, "jump_host_id": 0, "jump_reason": "",
         "created_at": "<...>", "updated_at": "<...>" }
     ],
@@ -3058,6 +3091,8 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
 않습니다. [로컬 포워딩이 대상에 닿는지](#로컬-포워딩이-대상에-닿는지)를 보십시오.
 `open_reach` 는 돌고 있는 포워딩이 `bind_scope` 의 두 주소 중 무엇을 열었는지입니다.
 [로컬 포워딩이나 프록시가 어느 쪽을 열었는지](#로컬-포워딩이나-프록시가-어느-쪽을-열었는지)를 보십시오.
+`connections` 는 돌고 있는 포워딩이 쥔 SSH 연결 수입니다. 보통 1 이고 바쁠 때는 더 많으며,
+연결이 서 있지 않거나 돌지 않으면 0 입니다. [로컬 포워딩](#로컬-포워딩)을 보십시오.
 `jump_seq`, `jump_host_id`, `jump_reason` 은 로컬 포워딩이 Host 의 점프 경로 어디서
 멈췄는지를 말합니다. [점프 경로](#점프-경로)를 보십시오.
 `last_error_code` 와 `last_error_args` 는 `last_error` 가 어느 문장인지와 거기 들어간 값으로,
@@ -3295,7 +3330,9 @@ Host 의 모든 할당이 `loopback` 이 되고 그 밖의 답은 전부 와일�
 | 파일에 없는 Host, 그 Host 자신, 같은 Host 두 번, 또는 8개를 넘는 Host 를 적은 점프 경로 | `import.jump.unknown_host`, `import.jump.self`, `import.jump.duplicate`, `import.jump.too_many` |
 
 설정 가져오기는 설정을 **저장만 합니다.** `api_port` 와 `api_https_enabled` 를 포함해 어느
-것도 실행 중인 프로세스에 반영하지 않습니다. 저장된 값은 다음 기동 때 적용되고, 그때까지는
+것도 실행 중인 프로세스에 반영하지 않습니다. `forward_max_ssh_connections` 만 예외로, 저장할
+때처럼 돌고 있는 로컬 포워딩과 SOCKS5 프록시가 바로 받아들이고 연결을 끊지 않으므로 그 변경은
+`now` 로 표시됩니다. 저장된 값은 다음 기동 때 적용되고, 그때까지는
 `GET /api/settings` 의 `pending_restart` 에 차이가 실립니다. 그래서 가져오기가 지금 응답
 중인 요청 밑에서 포트를 바꿔 버리는 일이 없습니다. 설정 화면의 검사를 통과하지 못하는 파일은
 거부되고 아무것도 저장되지 않습니다. `api_port` 가 여기서 로컬 포워딩이 여는 포트로 바뀌는
@@ -3406,7 +3443,8 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "listen_addresses": "",
         "kind": "local_forward",
         "sp_id": null,
-        "number": 1
+        "number": 1,
+        "connections": 1
       }
     ]
   }
@@ -3431,7 +3469,8 @@ Host, 그 다음 종류, 그 다음 터널이면 서비스 포트, 로컬 포워
 몇 번째 로컬 포워딩인지를 말합니다. [Host 의 로컬 포워딩](#host-의-로컬-포워딩)에서 하나를
 가리킬 때 쓰는 그 번호입니다. 터널 행에는 `number` 가 아예 실리지 않습니다. 0 으로 보내지 않고
 칸 자체를 빼므로, `host_id` 와 `number` 가 있으면 로컬 포워딩 행이고 `host_id` 와 `sp_id` 가
-있으면 터널 행입니다. 로컬 포워딩의 대상이 응답하는지는 이 응답이 아니라 그 Host 의 로컬
+있으면 터널 행입니다. `connections` 도 같은 식으로 터널 행에서는 빠지고, 로컬 포워딩 행에서는
+그 포워딩이 쥔 SSH 연결 수입니다. [로컬 포워딩](#로컬-포워딩)을 보십시오. 로컬 포워딩의 대상이 응답하는지는 이 응답이 아니라 그 Host 의 로컬
 포워딩에 실립니다. [아래](#로컬-포워딩이-대상에-닿는지)를 보십시오.
 `server_banner`, `error_kind`, `listen_addresses` 는 서비스 포트 행에만 채워지고 로컬 포워딩
 행에서는 빈 값입니다. 로컬 포워딩은 Host 에 포트를 열지 않으므로 이 값들이 말할 대상이 없습니다.

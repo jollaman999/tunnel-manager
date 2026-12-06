@@ -80,6 +80,12 @@ type LocalForwardState struct {
 	// connection opened. One that gave up on a refused login or host key is
 	// not coming back on its own, and both readings are emptied on it.
 	OpenReach string `json:"open_reach"`
+	// Connections is how many SSH connections the forward holds to the Host:
+	// the one it connected with and the extra ones it opened while transfers
+	// queued up on it (sshPool). It is 0 while none stands. It is not kept
+	// in the state like the rest, since the pool changes it on its own, and is
+	// read as the state is.
+	Connections int `json:"connections"`
 }
 
 // localTunnel carries one local forward: an SSH connection to the Host, and
@@ -124,6 +130,13 @@ type localTunnel struct {
 
 	client   *ssh.Client
 	clientMu sync.RWMutex
+	// pool is what the clients of the connection that stands are carried
+	// over, with client as its main connection. It is set and emptied with
+	// client, under clientMu.
+	pool *sshPool
+	// maxConns is how many SSH connections the forward may hold at once,
+	// read every time it would open one more. Nil holds it to the one.
+	maxConns func() int
 
 	// probing is set while a probe the monitor started is still waiting on
 	// the target, so that a target that answers nothing is not dialled again
@@ -242,9 +255,38 @@ func (f *localTunnel) fields(extra ...zap.Field) []zap.Field {
 
 func (f *localTunnel) snapshot() LocalForwardState {
 	f.stateMu.Lock()
-	defer f.stateMu.Unlock()
+	state := f.state
+	f.stateMu.Unlock()
 
-	return f.state
+	state.Connections = f.currentPool().count()
+
+	return state
+}
+
+// currentPool is the pool of the connection that stands, and nil while none
+// does.
+func (f *localTunnel) currentPool() *sshPool {
+	f.clientMu.RLock()
+	defer f.clientMu.RUnlock()
+
+	return f.pool
+}
+
+// newPool is the pool the clients of client are carried over. An extra
+// connection is dialled over the whole route the forward connects over, jump
+// hosts included, so each of them carries one more session as well.
+func (f *localTunnel) newPool(client *ssh.Client) *sshPool {
+	return newSSHPool(client, sshPoolConfig{
+		dial: func() (*ssh.Client, error) {
+			extra, _, err := dialSSHClient(withTarget(f.jumps, f.hostID, f.server, f.config))
+			return extra, err
+		},
+		limit:       f.maxConns,
+		interval:    f.interval,
+		maxInterval: f.maxInterval,
+		logger:      f.logger,
+		fields:      f.fields,
+	})
 }
 
 func (f *localTunnel) setState(change func(state *LocalForwardState)) {
@@ -331,12 +373,18 @@ func (f *localTunnel) establish() error {
 
 		return fmt.Errorf("failed to open the local port: %w", err)
 	}
+	pool := f.newPool(client)
+
 	f.listening.Add(1)
 	f.client = client
+	f.pool = pool
 	f.clientMu.Unlock()
 
+	// The pool is closed before the pair is counted out, so that a Stop that
+	// returns has let go of the extra connections as well as of the port.
 	defer func() {
 		opened.close()
+		pool.close()
 		f.listening.Done()
 	}()
 
@@ -388,7 +436,7 @@ func (f *localTunnel) establish() error {
 		go func(listener net.Listener) {
 			defer accepting.Done()
 
-			ends <- f.accept(listener, client, closing)
+			ends <- f.accept(listener, pool, closing)
 		}(listener)
 	}
 
@@ -413,9 +461,11 @@ func (f *localTunnel) establish() error {
 	f.clientMu.Lock()
 	if f.client == client {
 		f.client = nil
+		f.pool = nil
 	}
 	f.clientMu.Unlock()
 	_ = client.Close()
+	pool.close()
 	<-lost
 
 	if f.stopped() {
@@ -445,7 +495,7 @@ func (f *localTunnel) establish() error {
 // accept carries what one listener accepts and returns what ended it. A
 // listener that establish closed itself ends with nil, and so does a wait
 // after an Accept error that closing or Stop cut short.
-func (f *localTunnel) accept(listener net.Listener, client *ssh.Client, closing <-chan struct{}) error {
+func (f *localTunnel) accept(listener net.Listener, pool *sshPool, closing <-chan struct{}) error {
 	err := acceptLoop{
 		passes:  acceptErrorPasses,
 		closing: closing,
@@ -462,7 +512,7 @@ func (f *localTunnel) accept(listener net.Listener, client *ssh.Client, closing 
 		limit: f.conns.orShared(),
 		over:  f.closedOverLimit,
 		serve: func(conn net.Conn) {
-			f.forward(conn, client, forwardIdleTimeout)
+			f.forward(conn, pool, forwardIdleTimeout)
 		},
 	}.run(listener)
 	if errors.Is(err, net.ErrClosed) {
@@ -506,14 +556,26 @@ func (f *localTunnel) refused(source net.Addr) {
 }
 
 // forward joins a connection the local port accepted to the target, dialled
-// from the Host. The dial is bounded by forwardDialTimeout for the reason it
-// bounds the dial of a tunnel: the Host waits on the target, and a target that
-// answers nothing would otherwise hold the connection for as long as the Host
-// cares to retry.
-func (f *localTunnel) forward(localConn net.Conn, client *ssh.Client, idleTimeout time.Duration) {
+// from the Host over the connection of the pool the stream is placed on. The
+// dial is bounded by forwardDialTimeout for the reason it bounds the dial of a
+// tunnel: the Host waits on the target, and a target that answers nothing
+// would otherwise hold the connection for as long as the Host cares to retry.
+//
+// What the dial finds is written down as the reading of the target only when
+// it went over the main connection, which is the connection the readings of
+// the forward are kept for. A dial over an extra connection can fail for that
+// connection alone, as one that is going away, and the reading would then say
+// the target is gone while the main connection reaches it.
+func (f *localTunnel) forward(localConn net.Conn, pool *sshPool, idleTimeout time.Duration) {
 	defer func() {
 		_ = localConn.Close()
 	}()
+
+	stream := pool.open()
+	defer stream.done()
+
+	client := stream.client()
+	onMain := client == pool.main
 
 	ctx, cancel := context.WithTimeout(context.Background(), forwardDialTimeout)
 	remoteConn, err := client.DialContext(ctx, "tcp", f.target)
@@ -521,7 +583,9 @@ func (f *localTunnel) forward(localConn net.Conn, client *ssh.Client, idleTimeou
 	if err != nil {
 		// The line below is the warning, so the reading is written without
 		// one of its own.
-		f.noteForwardReach(client, forwardUnreachable, false)
+		if onMain {
+			f.noteForwardReach(client, forwardUnreachable, false)
+		}
 		f.logger.Error("failed to reach the target of the local forward through the Host",
 			append([]zap.Field{logid.TunnelLocalForwardTargetDialFailed.Field()}, f.fields(zap.Error(err))...)...)
 		return
@@ -529,12 +593,14 @@ func (f *localTunnel) forward(localConn net.Conn, client *ssh.Client, idleTimeou
 	// A client was carried to the target, which is the very thing the probe
 	// asks, so the reading follows it at once rather than on the next
 	// interval.
-	f.noteForwardReach(client, forwardReachable, false)
+	if onMain {
+		f.noteForwardReach(client, forwardReachable, false)
+	}
 	defer func() {
 		_ = remoteConn.Close()
 	}()
 
-	joinConns(localConn, remoteConn, client, idleTimeout, f.logger)
+	joinConns(localConn, stream.counted(remoteConn), client, idleTimeout, f.logger)
 }
 
 // probeLocalForwardReach reports whether the target answers a connection
@@ -881,6 +947,7 @@ func (m *Manager) startLocalForward(host *models.Host, lf *models.LocalForward, 
 	f.refusal = refusal
 	f.connFP = localForwardFingerprint(host, lf, creds, jumps)
 	f.maxInterval = time.Duration(m.reconnectMaxIntervalSec) * time.Second
+	f.maxConns = m.forwardSSHConnections
 
 	m.localMu.Lock()
 	defer m.localMu.Unlock()

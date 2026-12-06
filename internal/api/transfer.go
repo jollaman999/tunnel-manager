@@ -411,6 +411,11 @@ type settingsContent struct {
 	// stored here, since the content is read onto the stored settings.
 	ReconnectMaxIntervalSec int `json:"reconnect_max_interval_sec"`
 
+	// ForwardMaxSSHConnections is carried like the reconnect ceiling, and a
+	// file exported before it existed leaves it as it is stored, for the same
+	// reason. An import stores it for the next start, as it stores the rest.
+	ForwardMaxSSHConnections int `json:"forward_max_ssh_connections"`
+
 	// The alert settings travel with the rest, and a file exported before
 	// they existed leaves them as they are stored, for the reason above.
 	AlertAfterSec   int    `json:"alert_after_sec"`
@@ -460,6 +465,8 @@ func settingsOf(s *settings.Settings) settingsContent {
 
 		ReconnectMaxIntervalSec: s.ReconnectMaxIntervalSec,
 
+		ForwardMaxSSHConnections: s.ForwardMaxSSHConnections,
+
 		AlertAfterSec:   s.AlertAfterSec,
 		AlertWebhookURL: s.AlertWebhookURL,
 		SMTPHost:        s.SMTPHost,
@@ -481,6 +488,7 @@ func (content *settingsContent) applyTo(s *settings.Settings) {
 	s.MonitoringIntervalSec = content.MonitoringIntervalSec
 	s.ReconnectMaxIntervalSec = content.ReconnectMaxIntervalSec
 	s.ReconcileIntervalSec = content.ReconcileIntervalSec
+	s.ForwardMaxSSHConnections = content.ForwardMaxSSHConnections
 	s.SecurityKeyFile = content.SecurityKeyFile
 	s.LoggingLevel = content.LoggingLevel
 	s.LoggingFormat = content.LoggingFormat
@@ -865,10 +873,10 @@ func loweredLogLimitItems(lowered []settings.Change) []transferItem {
 // It carries what is stored now and what the import changed, the way a save on
 // the Settings screen does.
 //
-// RestartRequired is true whenever anything changed, because nothing here is
-// put into place on the running process. What is waiting is listed by
-// GET /api/settings, which works it out by holding the stored settings against
-// the ones this process started on.
+// RestartRequired is true whenever anything but the SSH connections of a
+// forward changed, because nothing else here is put into place on the running
+// process. What is waiting is listed by GET /api/settings, which works it out
+// by holding the stored settings against the ones this process started on.
 //
 // Items is what the import did not take from the file, carried the way an
 // import of the tunnel configuration carries it: one row per thing, with the
@@ -2466,13 +2474,14 @@ func (h *TransferHandler) ExportSettings(c *echo.Context) error {
 
 // ImportSettings stores the settings a file carries.
 //
-// It stores them and nothing else: no setting is put onto the running process,
-// not even the one a save on the Settings screen puts into place. A file that
-// arrives from another installation changes the port that is being listened on,
-// the interval of the loops and where the logs go, and putting those onto a
-// process in the middle of answering the very request that carries them is how
-// an import ends with nobody able to reach the server. What is stored is what
-// the next startup runs on, and GET /api/settings reports the difference in
+// It stores them and puts one of them onto the running process: the SSH
+// connections a local forward or a SOCKS5 proxy may hold, which the running
+// forwards read as they go and which cuts no connection when it changes. Every
+// other setting waits for the next startup. A file that arrives from another
+// installation changes the port that is being listened on, the interval of the
+// loops and where the logs go, and putting those onto a process in the middle
+// of answering the very request that carries them is how an import ends with
+// nobody able to reach the server. GET /api/settings reports the difference in
 // pending_restart until then.
 //
 // logging.level is the one setting that is neither put into place nor reported
@@ -2480,7 +2489,7 @@ func (h *TransferHandler) ExportSettings(c *echo.Context) error {
 // normally applies at once. It takes hold at the next restart like the rest.
 //
 // @Summary      Store the settings an exported settings file holds
-// @Description  It stores them and puts none of them onto the running process, api_port and api_https_enabled included. GET /api/settings reports the difference in pending_restart until the next startup.
+// @Description  It stores them and puts none of them onto the running process, api_port and api_https_enabled included, but forward_max_ssh_connections, which the running local forwards and SOCKS5 proxies take on at once. GET /api/settings reports the difference in pending_restart until the next startup.
 // @Description  A new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.
 // @Description  A new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.
 // @Description  account_password is the password of the account. It is asked for when the file leaves this installation less protected, by the rules PUT /settings asks it by, held against what is stored here; a file that does not is imported without it. Without it that import is refused with 400 under import.settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under import.account_password.wrong, and after too many of those with 429, on the counters the login uses.
@@ -2671,12 +2680,21 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 	// would have to tell from a list it failed to read.
 	changes := make([]settingsChange, 0, len(diff))
 
+	restart := false
 	for _, change := range diff {
+		applied := appliedRestart
+		if change.Name == forwardSSHConnectionsSetting {
+			h.hosts.manager.SetForwardSSHConnections(updated.ForwardMaxSSHConnections)
+			applied = appliedNow
+		} else {
+			restart = true
+		}
+
 		changes = append(changes, settingsChange{
 			Name:    change.Name,
 			From:    change.From,
 			To:      change.To,
-			Applied: appliedRestart,
+			Applied: applied,
 		})
 	}
 
@@ -2730,7 +2748,7 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 			Settings:        &updated,
 			Changes:         changes,
 			Items:           items,
-			RestartRequired: len(changes) > 0,
+			RestartRequired: restart,
 		},
 	})
 }

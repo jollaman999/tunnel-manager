@@ -69,6 +69,25 @@ type Settings struct {
 	ReconnectMaxIntervalSec int `gorm:"default:60" json:"reconnect_max_interval_sec"`
 	ReconcileIntervalSec    int `json:"reconcile_interval_sec"`
 
+	// ForwardMaxSSHConnections is how many SSH connections a local forward or
+	// a SOCKS5 proxy may hold to its Host at once. It starts on one, and
+	// opens more only while transfers queue up on the ones it has: an SSH
+	// server serves a connection on one core, and the transfers on it share
+	// that core however many there are. One keeps every forward on a single
+	// connection. It applies to no service port: the SSH server
+	// opens the port of one on a single connection, and a second could not
+	// open it again.
+	//
+	// It is read by the running forwards every time one of them would open
+	// one more connection, so it takes hold the moment it is saved, and a
+	// lowered number lets the connections over it go once they carry
+	// nothing rather than cutting a transfer.
+	//
+	// The column carries its default so that a Tunnel Manager server upgraded
+	// onto this version reads back the same answer a fresh one gives, and is
+	// named because the name gorm works out runs SSH into what follows.
+	ForwardMaxSSHConnections int `gorm:"column:forward_max_ssh_connections;default:4" json:"forward_max_ssh_connections"`
+
 	SecurityKeyFile string `json:"security_key_file"`
 
 	LoggingLevel  string `json:"logging_level"`
@@ -264,15 +283,19 @@ func Defaults() Settings {
 		// comes back is not left waiting on this long after it answers.
 		ReconnectMaxIntervalSec: 60,
 		ReconcileIntervalSec:    5,
-		SecurityKeyFile:         "keys/tunnel-manager.key",
-		LoggingLevel:            "info",
-		LoggingFormat:           "json",
-		LoggingFilePath:         "logs/tunnel-manager.log",
-		LoggingFileMaxSize:      100,
-		LoggingFileMaxBackups:   5,
-		LoggingFileMaxAge:       30,
-		LoggingFileCompress:     true,
-		UIDefaultLanguage:       "",
+		// Four lets four transfers run side by side at the speed one gets
+		// alone, on an SSH server with the cores for it, and puts at most
+		// four sessions on the Host for a forward that is busy.
+		ForwardMaxSSHConnections: 4,
+		SecurityKeyFile:          "keys/tunnel-manager.key",
+		LoggingLevel:             "info",
+		LoggingFormat:            "json",
+		LoggingFilePath:          "logs/tunnel-manager.log",
+		LoggingFileMaxSize:       100,
+		LoggingFileMaxBackups:    5,
+		LoggingFileMaxAge:        30,
+		LoggingFileCompress:      true,
+		UIDefaultLanguage:        "",
 		// The check is on and the install is off. Reading what the newest
 		// release is costs one request and changes nothing; installing it
 		// takes the service down, and when that may happen is the operator's
@@ -386,6 +409,7 @@ var (
 	ErrLogMaxBackupsInvalid       = errors.New("invalid log max backups")
 	ErrLogMaxAgeInvalid           = errors.New("invalid log max age")
 	ErrUpdateCheckIntervalInvalid = errors.New("invalid update check interval")
+	ErrForwardSSHConnsInvalid     = errors.New("invalid SSH connections per forward")
 
 	ErrPathRequired      = errors.New("a path is required")
 	ErrPathAbsolute      = errors.New("an absolute path")
@@ -1085,6 +1109,13 @@ func (s *Settings) validateAlerts() error {
 // comes up, so a stored number that large would end every start.
 const MaxIntervalSec = 3600
 
+// MaxForwardSSHConnections is the ceiling of ForwardMaxSSHConnections. Each
+// connection a busy forward adds takes one more core of the SSH server, and
+// past eight a single forward would ask for more of them than most servers it
+// reaches have to give. Every connection is also a login on the Host and on
+// each jump host on the way, which their logs and their limits count.
+const MaxForwardSSHConnections = 8
+
 // MaxLogFileSizeMB is the ceiling of the size a log file is rotated at, in
 // megabytes. It is a terabyte, which no single log file of this program grows
 // to on purpose, so a number beyond it is a typo rather than a choice.
@@ -1224,6 +1255,19 @@ func (s *Settings) Validate() error {
 			Values: map[string]string{"max": "8760"},
 			sentence: fmt.Sprintf("invalid update check interval: %d. It is in hours, from 1 to 8760",
 				s.UpdateCheckIntervalHours),
+		}
+	}
+
+	// Zero is refused rather than read as one: a forward always holds the
+	// connection it carries its clients over, and one is how to say it holds
+	// no more than that.
+	if s.ForwardMaxSSHConnections < 1 || s.ForwardMaxSSHConnections > MaxForwardSSHConnections {
+		return &SettingError{
+			Rule:   ErrForwardSSHConnsInvalid,
+			Value:  strconv.Itoa(s.ForwardMaxSSHConnections),
+			Values: map[string]string{"max": strconv.Itoa(MaxForwardSSHConnections)},
+			sentence: fmt.Sprintf("invalid SSH connections per forward: %d. It is from 1 to %d",
+				s.ForwardMaxSSHConnections, MaxForwardSSHConnections),
 		}
 	}
 
@@ -2066,6 +2110,7 @@ func values(s *Settings) []value {
 		{"monitoring.interval_sec", strconv.Itoa(s.MonitoringIntervalSec)},
 		{"monitoring.reconnect_max_interval_sec", strconv.Itoa(s.ReconnectMaxIntervalSec)},
 		{"reconcile.interval_sec", strconv.Itoa(s.ReconcileIntervalSec)},
+		{"tunnel.forward_max_ssh_connections", strconv.Itoa(s.ForwardMaxSSHConnections)},
 		{"security.key_file", s.SecurityKeyFile},
 		{"logging.level", s.LoggingLevel},
 		{"logging.format", s.LoggingFormat},

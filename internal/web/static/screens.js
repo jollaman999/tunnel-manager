@@ -9656,6 +9656,16 @@ function settingsForm(set) {
       settingsField(hourBoundField("reconcile_interval_sec", t("settings.reconcile.label"),
         set.reconcile_interval_sec, t("settings.reconcile.error")), t("settings.reconcile.hint")),
       {
+        name: "forward_max_ssh_connections",
+        label: t("settings.forward-ssh.label"),
+        value: set.forward_max_ssh_connections,
+        hint: t("settings.forward-ssh-example.hint"),
+        inputMode: "numeric",
+        filter: portCharacters,
+        check: checkForwardSSHConnections,
+        note: t("settings.forward-ssh.hint")
+      },
+      {
         name: "security_key_file",
         label: t("settings.key-file.label"),
         value: set.security_key_file,
@@ -9916,6 +9926,18 @@ function checkAlertAfter(value) {
   return "";
 }
 
+// checkForwardSSHConnections holds the box to the SSH connections a forward
+// may hold, from 1 to 8, which is what the server takes.
+function checkForwardSSHConnections(value) {
+  const count = Number(String(value).trim());
+
+  if (String(value).trim() === "" || !Number.isInteger(count) || count < 1 || count > 8) {
+    return t("settings.forward-ssh.error");
+  }
+
+  return "";
+}
+
 // checkWebhookURL lets an empty box through, which keeps the stored address or
 // leaves the webhook off when none is stored, and otherwise asks for an address
 // the server can post to.
@@ -10109,6 +10131,7 @@ async function saveSettings(values) {
     monitoring_interval_sec: asNumber(values.monitoring_interval_sec),
     reconnect_max_interval_sec: asNumber(values.reconnect_max_interval_sec),
     reconcile_interval_sec: asNumber(values.reconcile_interval_sec),
+    forward_max_ssh_connections: asNumber(values.forward_max_ssh_connections),
     security_key_file: values.security_key_file.trim(),
     ui_default_language: values.ui_default_language
   };

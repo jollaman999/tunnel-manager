@@ -239,6 +239,14 @@ func refusalCases() []refusalCase {
 			values:   map[string]string{"max": "8760"},
 		},
 		{
+			name:     "SSH connections per forward",
+			refuse:   validated(func(s *Settings) { s.ForwardMaxSSHConnections = 9 }),
+			sentence: "invalid SSH connections per forward: 9. It is from 1 to 8",
+			rule:     ErrForwardSSHConnsInvalid,
+			value:    "9",
+			values:   map[string]string{"max": "8"},
+		},
+		{
 			name:   "key file on the database file",
 			refuse: filesValidated(func(t *testing.T, s *Settings, dir string) { s.SecurityKeyFile = "tunnel-manager.db" }),
 			sentence: "invalid encryption key file path: tunnel-manager.db. It names the database file, " +

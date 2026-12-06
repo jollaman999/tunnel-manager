@@ -37,6 +37,9 @@ type directSSHServer struct {
 	dialed  []string
 	conns   []net.Conn
 	handled atomic.Int64
+	// live is how many SSH connections the server holds at the moment, from
+	// the handshake until the connection ends.
+	live atomic.Int64
 }
 
 func (s *directSSHServer) targets() []string {
@@ -163,6 +166,8 @@ func (s *directSSHServer) serve(conn net.Conn, config *ssh.ServerConfig) {
 	}()
 
 	s.handled.Add(1)
+	s.live.Add(1)
+	defer s.live.Add(-1)
 
 	go ssh.DiscardRequests(reqs)
 

@@ -72,6 +72,10 @@ type statusRow struct {
 	// before the forwards stood beside it, field for field, and nothing
 	// numbers a tunnel that way.
 	Number *uint `json:"number,omitempty"`
+	// Connections is how many SSH connections a local forward row holds to
+	// its Host, as connections reads on the local forward. It is left out of
+	// a tunnel row for the reason Number is, and a tunnel holds one anyway.
+	Connections *int `json:"connections,omitempty"`
 }
 
 // statusView is what the status call answers with: the counts of the whole
@@ -336,8 +340,9 @@ func localForwardStatusRow(lf models.LocalForward, host *models.Host,
 				Local:           localForwardListenShown(listenV4, listenV6, view),
 				Remote:          target,
 			},
-			Kind:   statusKindLocalForward,
-			Number: &number,
+			Kind:        statusKindLocalForward,
+			Number:      &number,
+			Connections: &view.Connections,
 		},
 	}
 }

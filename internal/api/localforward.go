@@ -71,6 +71,12 @@ type localForwardView struct {
 	// most often because another program holds the port on that address, and
 	// a client that connects there does not reach the forward.
 	OpenReach string `json:"open_reach"`
+	// Connections is how many SSH connections the running forward holds to
+	// the Host: 1 while it carries its clients over the one it connected
+	// with, more while it opened extra ones because transfers queued up on
+	// it, up to forward_max_ssh_connections of the settings, and 0 while none
+	// stands and while none runs.
+	Connections int `json:"connections"`
 }
 
 // localForwardViewOf builds the view of one row. The scope goes out as a word
@@ -103,6 +109,7 @@ func localForwardViewOf(lf models.LocalForward, hostEnabled bool,
 		view.JumpReason = state.JumpReason
 		view.ForwardReach = state.ForwardReach
 		view.OpenReach = state.OpenReach
+		view.Connections = state.Connections
 	}
 
 	return view

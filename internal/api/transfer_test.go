@@ -32,11 +32,28 @@ import (
 )
 
 // transferWakes stands in for the tunnel manager. An import asks for a
-// reconcile pass once it has committed, and nothing else of the manager is
-// reached from there.
+// reconcile pass once it has committed, and a settings import hands on the SSH
+// connections of a forward; nothing else of the manager is reached from there.
 type transferWakes struct {
 	mu    sync.Mutex
 	wakes int
+	// forwardSSH is every number of SSH connections per forward an import
+	// put onto the running forwards.
+	forwardSSH []int
+}
+
+func (m *transferWakes) SetForwardSSHConnections(n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.forwardSSH = append(m.forwardSSH, n)
+}
+
+func (m *transferWakes) forwardSSHHanded() []int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return append([]int(nil), m.forwardSSH...)
 }
 
 func (m *transferWakes) WakeReconcile() {
@@ -1179,6 +1196,67 @@ func sealedAtFormat(t *testing.T, version int, content interface{}, password str
 	}
 
 	return file
+}
+
+// TestAnImportPutsTheSSHConnectionsOfAForwardIntoPlace is the one setting a
+// settings import puts onto the running process. The forwards read it as they
+// go and nothing is cut when it changes, and a read leaves it out of what waits
+// for a restart, so an import that only stored it would leave the process on
+// the old number with nothing saying so.
+func TestAnImportPutsTheSSHConnectionsOfAForwardIntoPlace(t *testing.T) {
+	source := newTransferInstall(t)
+	target := newTransferInstall(t)
+
+	stored, err := settings.Load(source.db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	stored.ForwardMaxSSHConnections = 2
+
+	err = settings.Save(source.db, stored, source.cipher)
+	if err != nil {
+		t.Fatalf("failed to store the settings: %v", err)
+	}
+
+	file := source.exportSettings(t, testExportPassword)
+
+	screen, _, _, _ := newSettingsHandler(t, target.db)
+
+	rec := target.call(t, target.handler.ImportSettings,
+		`{"password":`+jsonString(t, testExportPassword)+`,"file":`+jsonString(t, file)+`}`) // hook:allow
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the import answered %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var imported importedSettings
+
+	decodeTransfer(t, rec).into(t, &imported)
+
+	if handed := target.manager.forwardSSHHanded(); len(handed) != 1 || handed[0] != 2 {
+		t.Fatalf("the import handed %v to the running forwards, want [2]", handed)
+	}
+
+	if len(imported.Changes) != 1 || imported.Changes[0].Name != "tunnel.forward_max_ssh_connections" ||
+		imported.Changes[0].Applied != appliedNow {
+		t.Fatalf("changes = %+v, want tunnel.forward_max_ssh_connections applied %s", imported.Changes, appliedNow)
+	}
+	if imported.RestartRequired {
+		t.Fatalf("the import asks for a restart for a setting that is in place")
+	}
+
+	after, err := settings.Load(target.db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+	if after.ForwardMaxSSHConnections != 2 {
+		t.Fatalf("the import stored %d SSH connections per forward, want 2", after.ForwardMaxSSHConnections)
+	}
+
+	pending, _ := decodePending(t, settingsRequest(t, screen, ""))
+	if len(pending) != 0 {
+		t.Fatalf("pending = %+v, want none for a setting that is in place", pending)
+	}
 }
 
 // TestTheImportedSettingsAreStoredAndNotPutIntoPlace is the safety this import

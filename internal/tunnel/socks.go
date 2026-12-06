@@ -73,6 +73,8 @@ type SocksState struct {
 	JumpReason string `json:"jump_reason"`
 	// OpenReach is LocalForwardState.OpenReach for the proxy port.
 	OpenReach string `json:"open_reach"`
+	// Connections is LocalForwardState.Connections for the proxy.
+	Connections int `json:"connections"`
 }
 
 // ParseAllowedSources reads models.Host.SocksAllowedSources: addresses and
@@ -324,6 +326,10 @@ type socksTunnel struct {
 
 	client   *ssh.Client
 	clientMu sync.RWMutex
+	// pool and maxConns are localTunnel.pool and localTunnel.maxConns for a
+	// proxy.
+	pool     *sshPool
+	maxConns func() int
 
 	stateMu sync.Mutex
 	state   SocksState
@@ -417,9 +423,35 @@ func (p *socksTunnel) fields(extra ...zap.Field) []zap.Field {
 
 func (p *socksTunnel) snapshot() SocksState {
 	p.stateMu.Lock()
-	defer p.stateMu.Unlock()
+	state := p.state
+	p.stateMu.Unlock()
 
-	return p.state
+	state.Connections = p.currentPool().count()
+
+	return state
+}
+
+// currentPool is localTunnel.currentPool for a proxy.
+func (p *socksTunnel) currentPool() *sshPool {
+	p.clientMu.RLock()
+	defer p.clientMu.RUnlock()
+
+	return p.pool
+}
+
+// newPool is localTunnel.newPool for a proxy.
+func (p *socksTunnel) newPool(client *ssh.Client) *sshPool {
+	return newSSHPool(client, sshPoolConfig{
+		dial: func() (*ssh.Client, error) {
+			extra, _, err := dialSSHClient(withTarget(p.jumps, p.hostID, p.server, p.config))
+			return extra, err
+		},
+		limit:       p.maxConns,
+		interval:    p.interval,
+		maxInterval: p.maxInterval,
+		logger:      p.logger,
+		fields:      p.fields,
+	})
 }
 
 func (p *socksTunnel) setState(change func(state *SocksState)) {
@@ -501,12 +533,18 @@ func (p *socksTunnel) establish() error {
 
 		return fmt.Errorf("failed to open the proxy port: %w", err)
 	}
+	pool := p.newPool(client)
+
 	p.listening.Add(1)
 	p.client = client
+	p.pool = pool
 	p.clientMu.Unlock()
 
+	// Closed before the pair is counted out, for the reason
+	// localTunnel.establish closes its pool there.
 	defer func() {
 		opened.close()
+		pool.close()
 		p.listening.Done()
 	}()
 
@@ -538,7 +576,7 @@ func (p *socksTunnel) establish() error {
 		go func(listener net.Listener) {
 			defer accepting.Done()
 
-			ends <- p.accept(listener, client, closing)
+			ends <- p.accept(listener, pool, closing)
 		}(listener)
 	}
 
@@ -561,9 +599,11 @@ func (p *socksTunnel) establish() error {
 	p.clientMu.Lock()
 	if p.client == client {
 		p.client = nil
+		p.pool = nil
 	}
 	p.clientMu.Unlock()
 	_ = client.Close()
+	pool.close()
 	<-lost
 
 	if p.stopped() {
@@ -593,7 +633,7 @@ func (p *socksTunnel) establish() error {
 // accept serves what one listener accepts and returns what ended it. A
 // listener that establish closed itself ends with nil, and so does a wait
 // after an Accept error that closing or Stop cut short.
-func (p *socksTunnel) accept(listener net.Listener, client *ssh.Client, closing <-chan struct{}) error {
+func (p *socksTunnel) accept(listener net.Listener, pool *sshPool, closing <-chan struct{}) error {
 	err := acceptLoop{
 		passes:  acceptErrorPasses,
 		closing: closing,
@@ -610,7 +650,7 @@ func (p *socksTunnel) accept(listener net.Listener, client *ssh.Client, closing 
 		limit: p.conns.orShared(),
 		over:  p.closedOverLimit,
 		serve: func(conn net.Conn) {
-			p.serve(conn, client, forwardIdleTimeout)
+			p.serve(conn, pool, forwardIdleTimeout)
 		},
 	}.run(listener)
 	if errors.Is(err, net.ErrClosed) {
@@ -655,13 +695,18 @@ func (p *socksTunnel) refused(source net.Addr) {
 }
 
 // serve reads the request of one client, dials the target it names from the
-// Host, answers, and joins the two. The dial is bounded by forwardDialTimeout
-// for the reason localTunnel.forward bounds it.
+// Host over the connection of the pool the stream is placed on, answers, and
+// joins the two. The dial is bounded by forwardDialTimeout for the reason
+// localTunnel.forward bounds it.
+//
+// The stream is placed once the request has been read, so that a client that
+// connects and sends nothing, or nothing a proxy can serve, takes no place on
+// a connection.
 //
 // A handshake that fails and a target that cannot be reached are logged at
 // debug level: both are what a browser produces in the ordinary course of
 // things, and the client is told either way.
-func (p *socksTunnel) serve(conn net.Conn, client *ssh.Client, idleTimeout time.Duration) {
+func (p *socksTunnel) serve(conn net.Conn, pool *sshPool, idleTimeout time.Duration) {
 	defer func() {
 		_ = conn.Close()
 	}()
@@ -676,8 +721,11 @@ func (p *socksTunnel) serve(conn net.Conn, client *ssh.Client, idleTimeout time.
 		return
 	}
 
+	stream := pool.open()
+	defer stream.done()
+
 	ctx, cancel := context.WithTimeout(context.Background(), forwardDialTimeout)
-	remoteConn, err := client.DialContext(ctx, "tcp", target)
+	remoteConn, err := stream.client().DialContext(ctx, "tcp", target)
 	cancel()
 
 	_ = conn.SetWriteDeadline(time.Now().Add(socksHandshakeTimeout))
@@ -702,7 +750,7 @@ func (p *socksTunnel) serve(conn net.Conn, client *ssh.Client, idleTimeout time.
 
 	_ = conn.SetDeadline(time.Time{})
 
-	joinConns(conn, remoteConn, client, idleTimeout, p.logger)
+	joinConns(conn, stream.counted(remoteConn), stream.client(), idleTimeout, p.logger)
 }
 
 // Start runs the proxy until Stop, and gives up early on the refusals that
@@ -824,6 +872,7 @@ func (m *Manager) startSocks(host *models.Host, jumps []jumpHop) error {
 	p.refusal = refusal
 	p.connFP = socksFingerprint(host, creds, jumps)
 	p.maxInterval = time.Duration(m.reconnectMaxIntervalSec) * time.Second
+	p.maxConns = m.forwardSSHConnections
 
 	m.socksMu.Lock()
 	defer m.socksMu.Unlock()

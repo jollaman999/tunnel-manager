@@ -83,21 +83,27 @@ type SettingsHandler struct {
 	// alert watcher uses, so a test that goes through is one an alert would
 	// go through as well.
 	alerts *alert.Sender
+	// forwardSSHConnections puts a stored tunnel.forward_max_ssh_connections
+	// onto the running forwards, which read it every time one of them would
+	// open one more connection. It is the one thing of the tunnel manager this
+	// handler is handed. Nil leaves the setting stored for the next start.
+	forwardSSHConnections func(n int)
 }
 
 func NewSettingsHandler(db *gorm.DB, logger *zap.Logger, logLevel zap.AtomicLevel,
 	gormLevel databaseLogLevel, startup settings.Settings, installDir string, databaseFile string,
-	cipher *crypto.Cipher, alerts *alert.Sender) *SettingsHandler {
+	cipher *crypto.Cipher, alerts *alert.Sender, forwardSSHConnections func(n int)) *SettingsHandler {
 	return &SettingsHandler{
-		db:           db,
-		logger:       logger,
-		logLevel:     logLevel,
-		gormLevel:    gormLevel,
-		startup:      startup,
-		installDir:   installDir,
-		databaseFile: databaseFile,
-		cipher:       cipher,
-		alerts:       alerts,
+		db:                    db,
+		logger:                logger,
+		logLevel:              logLevel,
+		gormLevel:             gormLevel,
+		startup:               startup,
+		installDir:            installDir,
+		databaseFile:          databaseFile,
+		cipher:                cipher,
+		alerts:                alerts,
+		forwardSSHConnections: forwardSSHConnections,
 	}
 }
 
@@ -220,6 +226,8 @@ type updateSettingsRequest struct {
 	ReconnectMaxIntervalSec *int `json:"reconnect_max_interval_sec"`
 	ReconcileIntervalSec    *int `json:"reconcile_interval_sec"`
 
+	ForwardMaxSSHConnections *int `json:"forward_max_ssh_connections"`
+
 	SecurityKeyFile *string `json:"security_key_file"`
 
 	LoggingLevel  *string `json:"logging_level"`
@@ -292,6 +300,10 @@ func (r *updateSettingsRequest) apply(s *settings.Settings) {
 	}
 	if r.ReconcileIntervalSec != nil {
 		s.ReconcileIntervalSec = *r.ReconcileIntervalSec
+	}
+
+	if r.ForwardMaxSSHConnections != nil {
+		s.ForwardMaxSSHConnections = *r.ForwardMaxSSHConnections
 	}
 
 	if r.SecurityKeyFile != nil {
@@ -740,6 +752,7 @@ const (
 	textSettingsReasonLogMaxAgeInvalid     textCode = "settings.reason.log_max_age_invalid"
 	textSettingsReasonLanguageUnsupported  textCode = "settings.reason.ui_language_unsupported"
 	textSettingsReasonUpdateCheckInvalid   textCode = "settings.reason.update_check_interval_invalid"
+	textSettingsReasonForwardSSHInvalid    textCode = "settings.reason.forward_max_ssh_connections_invalid"
 
 	textSettingsReasonAlertAfterInvalid    textCode = "settings.reason.alert_after_invalid"
 	textSettingsReasonWebhookURLInvalid    textCode = "settings.reason.alert_webhook_url_invalid"
@@ -794,6 +807,7 @@ var settingsReasonTexts = map[error]textCode{
 	settings.ErrLogMaxAgeInvalid:           textSettingsReasonLogMaxAgeInvalid,
 	settings.ErrLanguageUnsupported:        textSettingsReasonLanguageUnsupported,
 	settings.ErrUpdateCheckIntervalInvalid: textSettingsReasonUpdateCheckInvalid,
+	settings.ErrForwardSSHConnsInvalid:     textSettingsReasonForwardSSHInvalid,
 
 	settings.ErrAlertAfterInvalid:    textSettingsReasonAlertAfterInvalid,
 	settings.ErrWebhookURLInvalid:    textSettingsReasonWebhookURLInvalid,
@@ -1152,7 +1166,23 @@ var appliedNowSettings = map[string]func(h *SettingsHandler, s *settings.Setting
 	"update.check_enabled":        updateSettingInPlace,
 	"update.check_interval_hours": updateSettingInPlace,
 	"update.auto_install":         updateSettingInPlace,
+	// The running forwards read it every time one of them would open one more
+	// SSH connection, so it is in place for the next stream they carry.
+	forwardSSHConnectionsSetting: func(h *SettingsHandler, s *settings.Settings) bool {
+		if h.forwardSSHConnections == nil {
+			return false
+		}
+
+		h.forwardSSHConnections(s.ForwardMaxSSHConnections)
+
+		return true
+	},
 }
+
+// forwardSSHConnectionsSetting is the name the SSH connections of a forward go
+// by in the list of changes. A settings import puts it into place as a save
+// does.
+const forwardSSHConnectionsSetting = "tunnel.forward_max_ssh_connections"
 
 // smtpPasswordSetting is the name the password of the mail server goes by in
 // the list of changes.

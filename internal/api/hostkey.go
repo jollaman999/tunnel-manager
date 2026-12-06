@@ -79,6 +79,10 @@ type hostView struct {
 	// stopped trying on a refused login or host key. It reads the way
 	// open_reach does on a local forward.
 	SocksOpenReach string `json:"socks_open_reach"`
+	// SocksConnections is how many SSH connections the running proxy holds
+	// to the Host, the way connections reads on a local forward, and 0 while
+	// none runs.
+	SocksConnections int `json:"socks_connections"`
 	// JumpHostIDs is the jump route of the Host in the order it goes, and an
 	// empty list for a Host reached directly.
 	JumpHostIDs []uint    `json:"jump_host_ids"`
@@ -136,6 +140,7 @@ func hostViewOf(host models.Host, route []uint, socks map[uint]tunnel.SocksState
 		view.SocksJumpHostID = state.JumpHostID
 		view.SocksJumpReason = state.JumpReason
 		view.SocksOpenReach = state.OpenReach
+		view.SocksConnections = state.Connections
 	}
 
 	return view

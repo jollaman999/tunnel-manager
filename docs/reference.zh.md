@@ -364,13 +364,32 @@ Tunnel Manager 服务器上开端口。用已被另一个本地转发或某台 H
 
 **本地转发只在它自己开启、而且它的 Host 启用时运行。** 关闭后，下一次调谐会停掉它：关掉端口，
 断开 SSH 连接。调谐循环像对待隧道一样启动、重建和停止本地转发：一行就是
-它自己的一条 SSH 连接，Host、登录凭据、信任的主机密钥、端口、范围、目标、允许的来源地址中任何一个变了，就停掉
+它自己的一条 SSH 连接（繁忙时是几条，见下文），Host、登录凭据、信任的主机密钥、端口、范围、目标、允许的来源地址中任何一个变了，就停掉
 再启动。只改描述不会重建任何东西。
 
 **`local_port` 只在 SSH 连接存在时打开。** 连接建好后才打开，连接一断就关掉，所以在没有 Host
 可以承载时连进来的客户端会被直接拒绝，而不是先被接受再被断开。连接像隧道一样每个监控间隔检查
 一次，断开的连接在同样一个间隔之后重连，尝试一直失败时则等得更久，见
 [一条隧道的全过程](#一条隧道的全过程)。
+
+**繁忙的转发会把 SSH 连接增加到 `forward_max_ssh_connections` 条。** SSH 服务器像 OpenSSH 一样
+用一个核心处理一条连接，一条连接上的传输共用这个核心：通过一个转发同时下载两个文件，并不比只下载
+一个快。所以转发先用它建立的那一条连接，当某一条 SSH 连接上有两个以上的客户端连接在最近 1 秒内
+各自传了 1MB 以上时，就在后台再开一条，直到 `forward_max_ssh_connections`（默认 4，见[设置](#设置)）
+为止。客户端连接开始时走这类传输最少的那条 SSH 连接，并一直留在那里直到结束：正在进行的传输不会
+迁移，所以变快的是并行的多个传输，而不是单个传输。发现转发繁忙的那个客户端不会等附加连接建好，
+而是按规则走现有连接中的一条。一分钟内什么都没传的附加连接会再次关闭，所以空闲的转发只持有一条
+连接。
+
+附加连接和第一条一样经过整条[跳板路线](#跳板路线)建立，所以 Host 和途经的每个跳板主机上各多一次
+登录，并且每个监控间隔用同样的 keepalive 检查。转发以第一条连接为准：`status`、`forward_reach` 和
+监控看的都是它，它断开时转发会连同附加连接一起关掉，再按上文重连。附加连接断开或 keepalive 失败时，
+只断开它上面的客户端连接。附加连接建不起来时，转发继续用现有的连接，状态不变，并记录为
+`tunnel.extra_ssh_connect_failed`；同样的失败反复出现时只记一次，下次遇到繁忙的客户端时再试，但
+等待时间从监控间隔起每次加倍，最多到 `reconnect_max_interval_sec`。转发上的 `connections` 是它
+现在持有的 SSH 连接数，没有连接时是 0。`forward_max_ssh_connections` 设为 1 时每个转发只用一条
+连接。服务端口始终只用一条：SSH 服务器只在一条连接上打开它的端口，第二条
+连接再开同一个端口会被拒绝。
 
 **登录被拒和主机密钥被拒时会停下。** 用同样的密码或密钥重试也只会同样失败，所以它会一直等到
 构建它的东西有了变化：给 Host 换上新的登录凭据，或者批准密钥，见[主机密钥的批准](#主机密钥的批准)。
@@ -491,14 +510,15 @@ SSH 服务器不允许，其他情况则是一般性失败。从 Host 发起的�
 以下的端口适用[以非 root 用户运行](#以非-root-用户运行)里的规则。
 
 **代理在它的 Host 启用**、且代理连同端口一起开启时运行。它用自己的一条 SSH 连接，和同一台 Host
-的隧道、本地转发分开，由调谐循环像对待本地转发一样启动、重建和停止。代理的端口、范围、允许的
+的隧道、本地转发分开，繁忙时像本地转发一样多开几条，见[本地转发](#本地转发)。它由调谐循环像对待本地转发一样启动、重建和停止。代理的端口、范围、允许的
 来源地址，或者 Host 的地址、登录凭据、信任的主机密钥变了，就停掉再启动，经过它的连接也随之断开。
 
 **`socks_port` 只在 SSH 连接存在时打开**，和 `local_port` 一样：连接建好后才打开，断开就关掉，
 在监控间隔之后重连，连续失败时和本地转发一样等得更久。登录被拒和主机密钥被拒时，会停下来直到构建它的东西有了变化，见
 [主机密钥的批准](#主机密钥的批准)。
 
-状态放在 Host 的 `socks_status` 里，旁边是 `socks_last_error`。Hosts 页面在 **SOCKS5 代理** 一栏
+状态放在 Host 的 `socks_status` 里，旁边是 `socks_last_error` 和代理持有的 SSH 连接数
+`socks_connections`。Hosts 页面在 **SOCKS5 代理** 一栏
 里用端口加状态标记显示它。没有代理的 Host 那一栏是 `-`，出错时错误显示在该行下面的一行。
 
 | `socks_status` | 含义 |
@@ -1394,6 +1414,7 @@ Settings 页面。同样的值通过 `GET /api/settings` 和 `PUT /api/settings`
 | Monitoring interval (seconds) | `monitoring_interval_sec` | `monitoring.interval_sec` | `5` | 下次启动 |
 | 重连最长等待（秒） | `reconnect_max_interval_sec` | `monitoring.reconnect_max_interval_sec` | `60` | 下次启动 |
 | Reconcile interval (seconds) | `reconcile_interval_sec` | `reconcile.interval_sec` | `5` | 下次启动 |
+| 每个本地转发或 SOCKS5 代理的最大 SSH 连接数 | `forward_max_ssh_connections` | `tunnel.forward_max_ssh_connections` | `4` | **保存的那一刻** |
 | Encryption key file | `security_key_file` | `security.key_file` | `keys/tunnel-manager.key` | 下次启动 |
 | Log level | `logging_level` | `logging.level` | `info` | **保存的那一刻** |
 | Log format | `logging_format` | `logging.format` | `json` | 下次启动 |
@@ -1418,7 +1439,10 @@ Settings 页面。同样的值通过 `GET /api/settings` 和 `PUT /api/settings`
 | 收件地址 | `smtp_to` | `alert.smtp.to` | 空 | **保存的那一刻** |
 | 不检查邮件服务器的证书 | `smtp_skip_verify` | `alert.smtp.skip_verify` | `false` | **保存的那一刻** |
 
-**保存的那一刻就生效的设置是：日志级别、语言、三项更新设置和告警设置。** 告警设置每次检查时都重新读取，见[告警](#告警)。 日志级别会传给启动时创建的每一个
+**保存的那一刻就生效的设置是：日志级别、语言、三项更新设置、告警设置和转发的 SSH 连接数。** 告警设置每次检查时都重新读取，见[告警](#告警)。
+正在运行的本地转发和 SOCKS5 代理每次要多开一条连接时都会读取 `forward_max_ssh_connections`：
+调大后，下一个繁忙的转发就能多开；调小后，超出的连接不再接新的客户端，一旦什么都不传就关闭，
+不会切断正在进行的传输。 日志级别会传给启动时创建的每一个
 日志器，包括数据库用来报告自己语句的那个，而这通常正是开 `debug` 想看的另一半。语言这个进程
 本身不读取：是浏览器在读，从保存它的那次请求的响应里读，之后每次读取也都读得到，所以没有什么
 需要靠重启来生效。空的语言是一个值，不是没填：它的意思是Tunnel Manager 服务器不指定语言，浏览器显示它自己
@@ -1432,6 +1456,7 @@ Settings 页面。同样的值通过 `GET /api/settings` 和 `PUT /api/settings`
 | `api_port` | 1 到 65535。改成某个本地转发或 SOCKS5 代理打开的端口会被 `409` 拒绝，见[本地转发](#本地转发) |
 | `monitoring_interval_sec`、`reconcile_interval_sec` | 1 到 3600。以前的版本没有上限，那时存下的大于 3600 的值会在下次启动时降到 3600，并在日志里留下一条警告，写明设置名和前后两个值。设置导入也会这样降低这类值，并列在 `items` 里 |
 | `reconnect_max_interval_sec` | 1 到 3600 |
+| `forward_max_ssh_connections` | 1 到 8 |
 | `security_key_file`、`logging_file_path` | 不能为空，而且要是数据库文件所在的目录底下的路径：绝对路径和用 `..` 爬出去的路径都会被拒绝。两者都不能指向数据库文件、它的 `-wal`、`-shm` 或 `-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`，或者另一个，比较时忽略大小写，也不能是指向这些文件的链接，不管它们现在是否存在。在 Windows 上，`:` 和以点或空格结尾的名字也会被拒绝。见[文件放在哪里](#文件放在哪里) |
 | `logging_level` | `debug`、`info`、`warn`、`error`、`dpanic`、`panic` 或 `fatal` |
 | `logging_format` | `json` 或 `console` |
@@ -2408,7 +2433,8 @@ curl -s -b cookies.txt -X POST "$BASE/api/host" \
 `last_error_code` 和 `last_error_args` 那样指明这句话的 `socks_last_error_code` 和
 `socks_last_error_args`（见[读懂隧道状态](#读懂隧道状态)），以及说明代理在跳板路线上哪里停下的
 `socks_jump_seq`、`socks_jump_host_id` 和 `socks_jump_reason`，见[跳板路线](#跳板路线)。`socks_open_reach` 是正在运行的代理打开了 `socks_bind_scope` 两个地址中的
-哪一个，见[本地转发或代理打开了哪一半](#本地转发或代理打开了哪一半)。
+哪一个，见[本地转发或代理打开了哪一半](#本地转发或代理打开了哪一半)。`socks_connections` 是正在
+运行的代理持有的 SSH 连接数，不在运行时是 0，见[本地转发](#本地转发)。
 
 ```bash
 # 在端口 1080 上开启 Host 3 的 SOCKS5 代理，只接受两个来源。
@@ -2740,7 +2766,7 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
         "enabled": true, "allowed_sources": "",
         "status": "connected", "last_error": "", "last_error_code": "", "retry_count": 0,
         "last_connected_at": "<连接建立的时间>", "forward_reach": "reachable",
-        "open_reach": "both",
+        "open_reach": "both", "connections": 1,
         "jump_seq": 0, "jump_host_id": 0, "jump_reason": "",
         "created_at": "<...>", "updated_at": "<...>" }
     ],
@@ -2756,6 +2782,8 @@ curl -s -b cookies.txt -X POST "$BASE/api/host/1/local-forward" \
 `wildcard`，不会是空的。`forward_reach` 是目标有没有应答，没在运行的转发不带这个字段，见
 [本地转发能不能到达目标](#本地转发能不能到达目标)。`open_reach` 是正在运行的转发打开了
 `bind_scope` 两个地址中的哪一个，见[本地转发或代理打开了哪一半](#本地转发或代理打开了哪一半)。
+`connections` 是正在运行的转发持有的 SSH 连接数：通常是 1，繁忙时更多，没有连接和不在运行时是 0，
+见[本地转发](#本地转发)。
 `jump_seq`、`jump_host_id` 和 `jump_reason` 说明转发在 Host 的跳板路线上哪里停下，见
 [跳板路线](#跳板路线)。
 `last_error_code` 和 `last_error_args` 是 `last_error` 是哪一句话以及写进去的值，让界面能用
@@ -2969,7 +2997,8 @@ Tunnel Manager 服务器的加密密钥，而这把密钥从不离开那台服�
 | 写了文件里没有的 Host、Host 自己、同一台 Host 两次或超过 8 台的跳板路线 | `import.jump.unknown_host`、`import.jump.self`、`import.jump.duplicate`、`import.jump.too_many` |
 
 设置的导入只把设置**保存下来**，一项都不应用到正在运行的进程上，`api_port` 和 `api_https_enabled`
-也不例外。保存的是下次启动使用的值，在那之前 `GET /api/settings` 会把差别报在
+也不例外。只有 `forward_max_ssh_connections` 例外：和保存时一样，正在运行的本地转发和 SOCKS5
+代理会立即采用它，也不会断开连接，所以它的变更标为 `now`。保存的是下次启动使用的值，在那之前 `GET /api/settings` 会把差别报在
 `pending_restart` 里，所以一次导入不会把正在处理它的那个请求所用的端口改掉。设置不符合 Settings
 页面那些规则的文件会被拒绝，不保存任何内容；`api_port` 要改成这里某个本地转发打开的端口的文件也一样，
 和保存一样用 `409` 拒绝。因违反规则而被拒绝的文件，不论违反的是哪条规则（语言和告警设置也一样），
@@ -3078,7 +3107,8 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
         "listen_addresses": "",
         "kind": "local_forward",
         "sp_id": null,
-        "number": 1
+        "number": 1,
+        "connections": 1
       }
     ]
   }
@@ -3100,7 +3130,8 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" https://127.0.0.1:8888/api/statu
 是 `null`；顶替它位置的 `number` 说这一行是这台 Host 的第几个本地转发，也就是
 [一台 Host 的本地转发](#一台-host-的本地转发)里用来指到某一个的那个编号。隧道的行上根本没有
 `number`：它不是发成 0，而是整个字段都不发，所以有 `host_id` 和 `number` 的是本地转发的行，有
-`host_id` 和 `sp_id` 的是隧道的行。本地转发的目标是否应答不在这个响应里，而在它所属 Host 的
+`host_id` 和 `sp_id` 的是隧道的行。`connections` 也一样，隧道的行上不发，本地转发的行上是这个
+转发持有的 SSH 连接数，见[本地转发](#本地转发)。本地转发的目标是否应答不在这个响应里，而在它所属 Host 的
 本地转发上，见[下文](#本地转发能不能到达目标)。`server_banner`、`error_kind` 和
 `listen_addresses` 只在服务端口的行上填，本地转发的行上都是空的：本地转发不在 Host 上开端口，这些
 字段没有可说的对象。`open_reach` 两种行上都填：在本地转发的行上，它是范围的两个地址中哪一个在
