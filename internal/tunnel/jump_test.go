@@ -36,13 +36,21 @@ import (
 // every tcpip-forward asked on the first n connections it takes, which is what
 // sshd does while it still holds the port for a session that went away without
 // closing. With a hold set by holdForwards it answers no tcpip-forward until
-// the hold is released, and says on asked when the first one arrives.
+// the hold is released, and says on asked when the first one arrives. It closes
+// the port a cancel-tcpip-forward names before it answers, as sshd does, and
+// the ports of a connection that ended once lingerAfterEnd has passed after
+// the end, which is what a Host does that is told of the end late. With
+// ignoreCancels set it counts every cancel-tcpip-forward and answers none,
+// which is a server that went quiet after it opened the port.
 type jumpTestServer struct {
 	addr string
 	key  ssh.PublicKey
 
 	prohibit         atomic.Bool
 	denyForwardConns atomic.Int64
+	lingerAfterEnd   atomic.Int64
+	ignoreCancels    atomic.Bool
+	cancels          atomic.Int64
 
 	mu     sync.Mutex
 	dialed []string
@@ -214,6 +222,8 @@ func (s *jumpTestServer) serve(conn net.Conn, config *ssh.ServerConfig) {
 	var listenersMu sync.Mutex
 	var listeners []net.Listener
 	defer func() {
+		time.Sleep(time.Duration(s.lingerAfterEnd.Load()))
+
 		listenersMu.Lock()
 		defer listenersMu.Unlock()
 
@@ -224,9 +234,42 @@ func (s *jumpTestServer) serve(conn net.Conn, config *ssh.ServerConfig) {
 
 	go func() {
 		for req := range reqs {
+			if req.Type == "cancel-tcpip-forward" {
+				s.cancels.Add(1)
+				if s.ignoreCancels.Load() {
+					continue
+				}
+
+				var cancelled struct {
+					Addr string
+					Port uint32
+				}
+				found := false
+				if ssh.Unmarshal(req.Payload, &cancelled) == nil {
+					named := net.JoinHostPort(cancelled.Addr, strconv.Itoa(int(cancelled.Port)))
+
+					listenersMu.Lock()
+					kept := listeners[:0]
+					for _, ln := range listeners {
+						if !found && ln.Addr().String() == named {
+							_ = ln.Close()
+							found = true
+							continue
+						}
+						kept = append(kept, ln)
+					}
+					listeners = kept
+					listenersMu.Unlock()
+				}
+				if req.WantReply {
+					_ = req.Reply(found, nil)
+				}
+				continue
+			}
+
 			if req.Type != "tcpip-forward" {
 				if req.WantReply {
-					_ = req.Reply(req.Type == "cancel-tcpip-forward", nil)
+					_ = req.Reply(false, nil)
 				}
 				continue
 			}

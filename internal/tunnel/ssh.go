@@ -1018,7 +1018,7 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 	select {
 	case <-t.done:
 		t.clientMu.Unlock()
-		_ = client.Close()
+		t.cancelForwards(client, opened)
 
 		return errTunnelStopped
 	default:
@@ -1086,10 +1086,11 @@ func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error
 // and a start of the same tunnel waits only for this one to end
 // (Manager.waitForStarts) before it asks for the same port, which it can then
 // find still held. Waiting for the answer has the server done with the request
-// while the connection stands, and the caller then closes the connection, as
-// it does for any stop that came while the forwards were being opened. The
-// stop waits for that at most the bound, which is shorter than the limit a
-// stop waits for a Start.
+// while the connection stands, and the caller then cancels the forwards and
+// closes the connection (cancelForwards), as it does for any stop that came
+// while the forwards were being opened. The stop waits at most the bound for
+// the answer and at most the bound again for the cancel, and the two together
+// are still shorter than the limit a stop waits for a Start.
 //
 // A configuration with no timeout leaves the dial and the handshake unbounded
 // as well, and the request with them. There a stop does end the wait, since
@@ -1255,6 +1256,52 @@ func (o *openForwards) close() {
 			_ = listener.Close()
 		}
 	})
+}
+
+// cancelForwards lets go of the forwards of a connection that is not to be
+// kept, and then closes the connection.
+//
+// The forwards are cancelled while the connection stands. Closing a forward
+// sends cancel-tcpip-forward and waits for the answer, which the server gives
+// once the port is closed, so the port is free on the Host by the time the
+// connection is closed. Closing the connection first would leave the server to
+// let go of the port when it sees the connection end, on its own time, and a
+// start of the same tunnel waits only for this one to end
+// (Manager.waitForStarts) before it asks for the same port, which it can then
+// find still held.
+//
+// The wait for the answers is held to the timeout of the client configuration,
+// for the reason the request for the port is (askForForwards), and closing the
+// connection once it passes fails the cancel still waiting. A configuration
+// with no timeout gives no bound to hold it to, so there the connection is
+// closed at once and the forwards after it, as nothing else would end a wait
+// on a server that never answers.
+func (t *SSHTunnel) cancelForwards(client *ssh.Client, opened *openForwards) {
+	timeout := t.Config.Timeout
+	if timeout <= 0 {
+		_ = client.Close()
+		opened.close()
+
+		return
+	}
+
+	cancelled := make(chan struct{})
+	go func() {
+		defer close(cancelled)
+
+		opened.close()
+	}()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case <-cancelled:
+	case <-timer.C:
+	}
+
+	_ = client.Close()
+	<-cancelled
 }
 
 // acceptForwards carries what the forwards of this connection accept, and

@@ -350,6 +350,186 @@ func TestARestartWaitsForTheOldConnectionToLetThePortGo(t *testing.T) {
 	}
 }
 
+// TestAStopDuringTheForwardRequestCancelsTheForwardsBeforeClosing stops a
+// tunnel while the Host is still working on its request for the forwarded
+// port, and starts it again once the stop has reached the tunnel, which is
+// what a reconnect and a change to the settings of a tunnel do. The Host opens
+// both addresses for the old connection after the stop, and lets go of the
+// ports of a connection only a while after it sees the connection end, the way
+// a Host that is told of the end late does. The old connection has to cancel
+// its forwards while it still stands, which the Host answers once the port is
+// closed, or the new connection asks for the port while the Host still holds
+// it for the old one and is refused it.
+func TestAStopDuringTheForwardRequestCancelsTheForwardsBeforeClosing(t *testing.T) {
+	f := newJumpFixture(t, nil)
+	f.route(t)
+	f.addTunnel(t, "127.0.0.1", 1, freeDualStackPort(t))
+	f.target.lingerAfterEnd.Store(int64(3 * time.Second))
+
+	host := f.host(t, 1)
+
+	var sp models.ServicePort
+	err := f.db.First(&sp, 1).Error
+	if err != nil {
+		t.Fatalf("failed to read the service port: %v", err)
+	}
+
+	oldAsked := make(chan struct{})
+	releaseOld := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseOld) }) }
+	t.Cleanup(release)
+
+	var mu sync.Mutex
+	newOpened := make(map[string]bool)
+
+	f.target.onForward(func(seq int64, addr string) func(opened bool) {
+		switch seq {
+		case 1:
+			if addr == "127.0.0.1" {
+				close(oldAsked)
+				<-releaseOld
+			}
+		case 2:
+			return func(opened bool) {
+				mu.Lock()
+				newOpened[addr] = opened
+				mu.Unlock()
+			}
+		}
+
+		return nil
+	})
+
+	err = f.m.StartTunnel(&host, &sp, models.BindScopeLoopback, nil)
+	if err != nil {
+		t.Fatalf("StartTunnel returned an error: %v", err)
+	}
+
+	select {
+	case <-oldAsked:
+	case <-time.After(localTestTimeout):
+		t.Fatal("the tunnel never asked for its forwarded port")
+	}
+
+	old := runningKeys(f.m)[tunnelKey(1, 1)]
+	if old == nil {
+		t.Fatal("the started tunnel is not registered")
+	}
+
+	restarted := make(chan error, 1)
+	go func() {
+		err := f.m.StopTunnel(1, 1)
+		if err == nil {
+			err = f.m.StartTunnel(&host, &sp, models.BindScopeLoopback, nil)
+		}
+		restarted <- err
+	}()
+
+	waitFor(t, localTestTimeout, "the stop to reach the tunnel", func() bool {
+		select {
+		case <-old.done:
+			return true
+		default:
+			return false
+		}
+	})
+
+	release()
+
+	select {
+	case err := <-restarted:
+		if err != nil {
+			t.Fatalf("restarting the tunnel returned an error: %v", err)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("restarting the tunnel did not return")
+	}
+
+	waitFor(t, localTestTimeout, "the Host to answer the new connection for both addresses", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return len(newOpened) == 2
+	})
+
+	mu.Lock()
+	opened := map[string]bool{"127.0.0.1": newOpened["127.0.0.1"], "::1": newOpened["::1"]}
+	mu.Unlock()
+	if !opened["127.0.0.1"] || !opened["::1"] {
+		t.Fatalf("the first connection of the restarted tunnel opened %v, want both addresses: "+
+			"the stopped connection closed with its forwards still held on the Host", opened)
+	}
+}
+
+// TestAStopDuringTheForwardRequestHoldsTheCancelToTheBound stops a tunnel
+// while the Host is still working on its request for the forwarded port, with
+// a Host that opens the port and then answers no cancel-tcpip-forward. The
+// forwards are still cancelled before the connection is closed, but the wait
+// for the answer is held to the timeout of the client configuration, so Start
+// returns and the connection is closed about the bound after the stop rather
+// than when TCP gives up.
+func TestAStopDuringTheForwardRequestHoldsTheCancelToTheBound(t *testing.T) {
+	m := newSSHTestManager(t, 1)
+
+	server := startJumpTestServer(t)
+	server.ignoreCancels.Store(true)
+
+	asked := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	letGo := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(letGo)
+
+	var askedOnce sync.Once
+	server.onForward(func(int64, string) func(bool) {
+		askedOnce.Do(func() { close(asked) })
+		<-release
+		return nil
+	})
+
+	tun, tunnel := newSSHTestTunnel(t, server.addr)
+	tun.Config = testClientConfig(500 * time.Millisecond)
+
+	returned := make(chan struct{})
+	go func() {
+		tun.Start(m, tunnel)
+		close(returned)
+	}()
+
+	select {
+	case <-asked:
+	case <-time.After(localTestTimeout):
+		t.Fatal("the tunnel never asked for its forwarded port")
+	}
+
+	// The test database fails every statement, so the error of deleting the
+	// row is what comes back and says nothing here.
+	_ = tun.Stop(m)
+	stopped := time.Now()
+	letGo()
+
+	within := tun.Config.Timeout + 3*time.Second
+	select {
+	case <-returned:
+	case <-time.After(within):
+		t.Fatalf("Start did not return %v after Stop, with the cancel bound to %v", within, tun.Config.Timeout)
+	}
+	took := time.Since(stopped)
+
+	waitFor(t, localTestTimeout, "the SSH connection to be closed", func() bool {
+		return server.active.Load() == 0
+	})
+
+	if n := server.cancels.Load(); n == 0 {
+		t.Fatal("the stopped connection was closed without cancelling its forwards")
+	}
+	if took < tun.Config.Timeout {
+		t.Fatalf("Start returned %v after Stop, before the bound of %v: the cancel was not waited for",
+			took, tun.Config.Timeout)
+	}
+}
+
 // TestStopsWaitForTheirStartsAgainstOneLimit is the wait of a stop of several
 // tunnels, which is what the shutdown does. It is one limit for all of them
 // rather than one each, or a shutdown would take the limit once for every
