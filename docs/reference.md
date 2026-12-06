@@ -1403,6 +1403,23 @@ whole.
 The private key is stored encrypted, the same as the generated one. It is never
 shown on the screen and never sent back.
 
+**A private key that is protected by a passphrase is opened with it.** Type the
+passphrase into **Private key passphrase** under the key; a script sends it as
+`key_passphrase`. The key is opened once, before it is stored, and what is
+stored is the key as it opened: the passphrase is stored nowhere and is never in
+an answer. Two kinds of lock are opened:
+
+- PKCS#8 (`ENCRYPTED PRIVATE KEY`) under PBES2, with PBKDF2 over HMAC-SHA1,
+  -SHA224, -SHA256, -SHA384 or -SHA512 and AES-128, -192 or -256 in CBC mode.
+  This is what `openssl genpkey -aes256` and `openssl pkey -aes256` write.
+- An `RSA PRIVATE KEY` or `EC PRIVATE KEY` block of the old OpenSSL format,
+  with `Proc-Type: 4,ENCRYPTED` above it, under one of the same AES modes. This
+  is what `openssl pkey -traditional -aes256` writes.
+
+A lock that asks for more than 10,000,000 rounds of PBKDF2 is refused, so that
+a pasted key cannot keep the server busy for as long as it likes; `openssl`
+writes 2048. For a key that is not locked `key_passphrase` is ignored.
+
 What is pasted is read before it is stored, so a mistake is answered rather than
 served:
 
@@ -1410,7 +1427,9 @@ served:
 |-----------------|--------------|
 | Text with no PEM block in it | Refused, naming which of the two boxes it read that way |
 | The two boxes filled the other way round | Refused, and it says that is what it looks like |
-| A private key that is protected by a passphrase | Refused, with the `openssl pkey` line that takes the passphrase off |
+| A private key that is protected by a passphrase, with no passphrase | Refused with `400` under `certificate.key_passphrase.required` |
+| A private key with a passphrase that does not open it | Refused with `400` under `certificate.key_passphrase.wrong` |
+| A private key locked some other way: scrypt, DES or 3DES, RC2, PBES1, or more than 10,000,000 rounds | Refused, naming the lock, with the `openssl pkey` line that takes the passphrase off or locks the key again with AES-256 |
 | A private key that belongs to another certificate | Refused |
 | A certificate that has run out | Refused: nothing would connect to it |
 | A certificate whose extended key usage leaves `serverAuth` out | Refused: every client refuses such a certificate from a server, and there would be no screen left to correct it from |
@@ -3621,7 +3640,7 @@ refused with `409` under `service_port.local_port.taken`, with `local_port` and
 | `POST` | `/api/settings/alert/test-smtp` | Sends a `test` alert by mail the same way |
 | `GET` | `/api/certificate` | The certificate being served: fingerprint, subject, issuer, the names it covers, the validity and the days left |
 | `POST` | `/api/certificate/renew` | Takes `account_password`, makes another self-signed certificate and serves it from the next connection on |
-| `PUT` | `/api/certificate` | Takes `cert_pem`, `key_pem` and `account_password`, stores them and serves them from the next connection on |
+| `PUT` | `/api/certificate` | Takes `cert_pem`, `key_pem`, `key_passphrase` for a key that is protected by one, and `account_password`, stores them and serves them from the next connection on |
 | `GET` | `/api/restart` | What a restart would do here: how long before the service goes and whether it comes back on its own |
 | `POST` | `/api/restart` | Takes the service down in order and runs the program again in place of this process, where the platform has exec |
 | `POST` | `/api/uninstall` | Takes `password`, uninstalls tunnel-manager and ends the process |

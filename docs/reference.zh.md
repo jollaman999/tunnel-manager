@@ -1071,13 +1071,28 @@ Settings 页面上按 PEM 显示它就是为了这个，那和服务器在握手
 
 私钥和自己生成的那把一样是加密保存的。它不会显示在页面上，也不会被发回来。
 
+**带密码保护的私钥用它的密码打开。** 在私钥下面的 **Private key passphrase** 框里填密码，脚本
+则用 `key_passphrase` 发送。私钥在保存之前打开一次，存下来的是打开后的私钥。密码哪里都不保存，
+也不会出现在任何应答里。能打开的有两种：
+
+- 用 PBES2 保护的 PKCS#8（`ENCRYPTED PRIVATE KEY`）。PBKDF2 用 HMAC-SHA1、-SHA224、-SHA256、
+  -SHA384 或 -SHA512，加密用 CBC 模式的 AES-128、-192 或 -256。`openssl genpkey -aes256` 和
+  `openssl pkey -aes256` 写出的就是这种。
+- 旧 OpenSSL 格式的 `RSA PRIVATE KEY` 或 `EC PRIVATE KEY` 块，上面带 `Proc-Type: 4,ENCRYPTED`，
+  用同样的 AES 模式保护。`openssl pkey -traditional -aes256` 写出的就是这种。
+
+要求 PBKDF2 迭代超过 10,000,000 次的私钥会被拒绝，免得粘进来的一把私钥想让服务器忙多久就忙多久；
+`openssl` 写的是 2048。没有密码保护的私钥会忽略 `key_passphrase`。
+
 粘进去的内容在保存之前就先解析一遍，所以内容有误会收到明确的拒绝，而不是被拿去提供服务：
 
 | 粘进去的是什么 | 会怎样 |
 |----------------|--------|
 | 里面根本没有 PEM 块的文本 | 拒绝，并指出是两个框里的哪一个读出来是这样 |
 | 两个框填反了 | 拒绝，并说它看着就是填反了 |
-| 带密码保护的私钥 | 拒绝，并给出把密码去掉的那行 `openssl pkey` |
+| 带密码保护的私钥，但没给密码 | 以 `400`（`certificate.key_passphrase.required`）拒绝 |
+| 打不开私钥的密码 | 以 `400`（`certificate.key_passphrase.wrong`）拒绝 |
+| 用别的方式保护的私钥：scrypt、DES 或 3DES、RC2、PBES1，或迭代超过 10,000,000 次 | 拒绝，说明是哪种保护方式，并给出把密码去掉或改用 AES-256 重新保护的那行 `openssl pkey` |
 | 属于另一张证书的私钥 | 拒绝 |
 | 已经过期的证书 | 拒绝：没有客户端会接受它 |
 | 扩展密钥用途里没有 `serverAuth` 的证书 | 拒绝：服务器给出这样的证书，每个客户端都会拒绝，那就连改回来的页面都没有了 |
@@ -2815,7 +2830,7 @@ Host 的地址一样，比较时不区分大小写，也不管 IP 地址怎么�
 | `POST` | `/api/settings/alert/test-smtp` | 用同样的方式通过邮件发一条 `test` 告警 |
 | `GET` | `/api/certificate` | 正在使用的证书：指纹、主体、签发者、覆盖的名字、有效期和剩余天数 |
 | `POST` | `/api/certificate/renew` | 接收 `account_password`，重新生成一张自签证书，从下一个连接起使用它 |
-| `PUT` | `/api/certificate` | 收 `cert_pem`、`key_pem` 和 `account_password`，保存并从下一个连接起使用它们 |
+| `PUT` | `/api/certificate` | 收 `cert_pem`、`key_pem`、带密码保护的私钥的 `key_passphrase` 和 `account_password`，保存并从下一个连接起使用它们 |
 | `GET` | `/api/restart` | 在这里重启会发生什么：服务多久之后停，以及它会不会自己回来 |
 | `POST` | `/api/restart` | 按顺序停止服务，在有 exec 的平台上原地重新运行程序 |
 | `POST` | `/api/uninstall` | 收 `password`，卸载 tunnel-manager 并结束进程 |

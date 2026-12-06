@@ -127,9 +127,15 @@ type certificateReplaced struct {
 // and that server, read the session cookie and every password typed into the
 // screens, and change what either side sends. A session left open on a screen,
 // or a token, is not to be all it takes to hand that key to this server.
+//
+// KeyPassphrase opens a private key that is protected by one. It is used to
+// open the key once, before it is stored, and is stored nowhere: what is sealed
+// into the database is the key as it opened. A key that is not protected by a
+// passphrase is taken as it is and KeyPassphrase is not looked at.
 type certificateInstall struct {
 	CertPEM         string `json:"cert_pem"`
 	KeyPEM          string `json:"key_pem"`
+	KeyPassphrase   string `json:"key_passphrase"`
 	AccountPassword string `json:"account_password"`
 }
 
@@ -247,13 +253,14 @@ func (h *CertificateHandler) RenewCertificate(c *echo.Context) error {
 // @Summary      Register a certificate of your own
 // @Description  Takes cert_pem and key_pem, stores them and serves them from the next connection on. cert_pem may be a chain, with the server certificate first and the intermediates behind it.
 // @Description  account_password is the password of the account, asked for again. Without it the request is refused with 400 under certificate.account_password.required, with one that does not open the account with 401 under certificate.account_password.wrong, and after too many of those with 429, on the counters the login uses.
+// @Description  key_passphrase opens a private key that is protected by a passphrase, and is not stored: the key is stored as it opened. A key in PKCS#8 under PBES2 (PBKDF2 with HMAC-SHA1, -SHA224, -SHA256, -SHA384 or -SHA512, and AES-128, -192 or -256 in CBC mode, at most 10,000,000 rounds) is opened, and so is an RSA or EC key in the old OpenSSL format under AES-128, -192 or -256 in CBC mode. A locked key sent without it is refused with 400 under certificate.key_passphrase.required, and with one that does not open the key with 400 under certificate.key_passphrase.wrong. A key locked any other way, scrypt and DES among them, is refused with 400 under certificate.install.refused. account_password is checked first. For a key that is not locked key_passphrase is ignored.
 // @Tags         certificate
 // @Accept   json
 // @Produce  json
 // @Security  CSRFToken
-// @Param   body  body  api.certificateInstall  true  "The certificate and its private key, as PEM, and the password of the account"
+// @Param   body  body  api.certificateInstall  true  "The certificate and its private key, as PEM, the passphrase of the key if it has one, and the password of the account"
 // @Success  200  {object}  models.Response{data=api.certificateReplaced}
-// @Failure  400  {object}  api.errorBody  "The PEM could not be read, the key does not match the certificate, or account_password is empty"
+// @Failure  400  {object}  api.errorBody  "The PEM could not be read, the key does not match the certificate, the key is locked and key_passphrase is empty or does not open it, or account_password is empty"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  409  {object}  api.errorBody  "api_https_enabled is off, so no certificate is in use"
 // @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
@@ -293,6 +300,14 @@ func (h *CertificateHandler) InstallCertificate(c *echo.Context) error {
 		return refused.answer(c)
 	}
 
+	// A locked key is opened before the lock is taken, for the reason the
+	// password is checked there: opening it runs as many rounds as the key
+	// asks for, and no other replacement has to wait for them.
+	keyPEM, err := tlsserve.UnlockKey(body.KeyPEM, body.KeyPassphrase)
+	if err != nil {
+		return h.keyRefused(c, err)
+	}
+
 	// The lock is taken once the body is read, so that a client that sends it
 	// slowly holds up no other replacement, and what is being replaced is read
 	// again under it: another replacement may have finished in the meantime.
@@ -303,7 +318,7 @@ func (h *CertificateHandler) InstallCertificate(c *echo.Context) error {
 
 	now := time.Now()
 
-	keyPair, info, err := tlsserve.Install(h.db, h.cipher, body.CertPEM, body.KeyPEM, now)
+	keyPair, info, err := tlsserve.Install(h.db, h.cipher, body.CertPEM, keyPEM, now)
 	if err != nil {
 		// What the operator pasted is answered with what is wrong with it. The
 		// message is built in tlsserve out of what it checked, not out of a
@@ -319,6 +334,28 @@ func (h *CertificateHandler) InstallCertificate(c *echo.Context) error {
 	}
 
 	return h.replaced(c, previous, keyPair, info, now, "installed")
+}
+
+// keyRefused answers a private key that did not open. The two refusals the
+// screen acts on, a passphrase that is missing and one that does not open the
+// key, have codes of their own. The rest are about what was pasted and go out
+// the way every other refusal of the paste does, with what tlsserve said.
+func (h *CertificateHandler) keyRefused(c *echo.Context, err error) error {
+	switch {
+	case errors.Is(err, tlsserve.ErrKeyPassphraseRequired):
+		return failure(c, http.StatusBadRequest, errCertificateKeyPassphraseRequired)
+	case errors.Is(err, tlsserve.ErrKeyPassphraseWrong):
+		return failure(c, http.StatusBadRequest, errCertificateKeyPassphraseWrong)
+	}
+
+	var refused *tlsserve.InputError
+	if errors.As(err, &refused) {
+		return failure(c, http.StatusBadRequest, errCertificateInstallRefused, errorArgs{"reason": refused.Error()})
+	}
+
+	h.logger.Error("failed to store the certificate that was sent", logid.CertificateStoreFailed.Field(), zap.Error(err))
+
+	return failure(c, http.StatusInternalServerError, errCertificateStoreFailed)
 }
 
 // replaced puts the new certificate in the holder, writes the line that says

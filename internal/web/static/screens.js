@@ -10848,6 +10848,12 @@ function certificateForm() {
         hint: t("form.private-key-example.hint"),
         check: checkKeyBlock,
         note: t("certificate.key.hint")
+      },
+      {
+        name: "key_passphrase",
+        label: t("certificate.key-passphrase.label"),
+        type: "password",
+        note: t("certificate.key-passphrase.hint")
       }
     ],
     onSubmit: installCertificate
@@ -10876,7 +10882,9 @@ function checkKeyBlock(value) {
 
 async function installCertificate(values) {
   // What was typed is kept before the call, so that a refusal comes back to a
-  // form that still holds it.
+  // form that still holds it. The passphrase of the key is not, so that it is
+  // held no longer than the call it is sent with; a refusal about it is
+  // answered by typing it again.
   certificateDraft = { certPEM: values.cert_pem, keyPEM: values.key_pem };
 
   let answer;
@@ -10884,7 +10892,8 @@ async function installCertificate(values) {
   try {
     answer = await sendCertificate({
       cert_pem: values.cert_pem,
-      key_pem: values.key_pem
+      key_pem: values.key_pem,
+      key_passphrase: values.key_passphrase
     });
   } catch (error) {
     if (error instanceof Redirected) {

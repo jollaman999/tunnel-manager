@@ -1239,13 +1239,31 @@ openssl s_client -connect 127.0.0.1:8888 </dev/null 2>/dev/null \
 秘密鍵は、生成したもののときと同じように暗号化して保存します。画面に表示することも、送り返す
 こともありません。
 
+**パスフレーズで守られた秘密鍵は、そのパスフレーズで開きます。** 鍵の下の
+**Private key passphrase** 欄にパスフレーズを入力し、スクリプトは `key_passphrase` で送ります。
+鍵は保存する前に一度だけ開き、保存するのは開いた鍵です。パスフレーズはどこにも保存せず、応答にも
+載せません。開けるのは次の 2 種類です。
+
+- PBES2 で守られた PKCS#8 (`ENCRYPTED PRIVATE KEY`)。PBKDF2 は HMAC-SHA1、-SHA224、-SHA256、
+  -SHA384、-SHA512 のいずれか、暗号は CBC モードの AES-128、-192、-256 のいずれかです。
+  `openssl genpkey -aes256` と `openssl pkey -aes256` がこの形で書きます。
+- 古い OpenSSL 形式の `RSA PRIVATE KEY` または `EC PRIVATE KEY` ブロックで、上に
+  `Proc-Type: 4,ENCRYPTED` があり、同じ AES モードで守られたもの。
+  `openssl pkey -traditional -aes256` がこの形で書きます。
+
+PBKDF2 の反復回数を 10,000,000 より多く求める鍵は拒否します。貼り付けた鍵 1 つでサーバーを
+いくらでも忙しくさせられないようにするためで、`openssl` が書くのは 2048 です。守られていない鍵では
+`key_passphrase` は無視します。
+
 貼り付けられたものは保存する前に解析するので、間違いはサーバーが応答で知らせます。
 
 | 貼り付けたもの | どうなるか |
 |----------------|------------|
 | PEM ブロックが 1 つもないテキスト | 拒否します。2 つの欄のどちらをそう判定したかを示します |
 | 2 つの欄が逆 | 拒否し、そう見えるということを示します |
-| パスフレーズで守られた秘密鍵 | 拒否し、パスフレーズを外す `openssl pkey` の 1 行を添えます |
+| パスフレーズで守られた秘密鍵で、パスフレーズがない | `400` (`certificate.key_passphrase.required`) で拒否します |
+| 秘密鍵を開けないパスフレーズ | `400` (`certificate.key_passphrase.wrong`) で拒否します |
+| ほかの方法で守られた秘密鍵: scrypt、DES・3DES、RC2、PBES1、反復回数 10,000,000 超 | 拒否し、どの方式かを示して、パスフレーズを外すか AES-256 で守り直す `openssl pkey` の 1 行を添えます |
 | 別の証明書の秘密鍵 | 拒否します |
 | 期限の切れた証明書 | 拒否します。誰も接続できないからです |
 | 拡張鍵用途に `serverAuth` がない証明書 | 拒否します。サーバーからそうした証明書を受け取ったクライアントはすべて拒否するので、直すための画面すら残らなくなります |
@@ -3220,7 +3238,7 @@ Host のアドレスと同じく、大文字小文字と IP アドレスの書�
 | `POST` | `/api/settings/alert/test-smtp` | 同じやり方で `test` の通知をメールで送ります |
 | `GET` | `/api/certificate` | 提供中の証明書を返します。指紋、サブジェクト、発行者、対象の名前、有効期間、残り日数です |
 | `POST` | `/api/certificate/renew` | `account_password` を受け取り、別の自己署名証明書を作り、次の接続から提供します |
-| `PUT` | `/api/certificate` | `cert_pem`、`key_pem`、`account_password` を受け取って保存し、次の接続から提供します |
+| `PUT` | `/api/certificate` | `cert_pem`、`key_pem`、パスフレーズで守られた鍵なら `key_passphrase`、そして `account_password` を受け取って保存し、次の接続から提供します |
 | `GET` | `/api/restart` | ここで再起動すると何が起きるかを返します。サービスが終了するまでの時間と、自動的に復旧するかどうかです |
 | `POST` | `/api/restart` | サービスを順序どおりに停止し、exec のあるプラットフォームでは、このプロセスを置き換える形でプログラムを再実行します |
 | `POST` | `/api/uninstall` | `password` を受け取り、tunnel-manager をアンインストールしてプロセスを終了します |

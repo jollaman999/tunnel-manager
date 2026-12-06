@@ -225,6 +225,9 @@ const (
 	errCertificateAccountPasswordRequired errorCode = "certificate.account_password.required"
 	errCertificateAccountPasswordWrong    errorCode = "certificate.account_password.wrong"
 
+	errCertificateKeyPassphraseRequired errorCode = "certificate.key_passphrase.required"
+	errCertificateKeyPassphraseWrong    errorCode = "certificate.key_passphrase.wrong"
+
 	errCertificateRenewAccountPasswordRequired errorCode = "certificate.renew.account_password.required"
 	errCertificateRenewAccountPasswordWrong    errorCode = "certificate.renew.account_password.wrong"
 
@@ -566,6 +569,9 @@ var errorMessages = map[errorCode]string{
 
 	errCertificateAccountPasswordRequired: "Enter the password of your account to register a certificate. Whoever holds the private key this server is served with can read and change what passes between a browser and this server",
 	errCertificateAccountPasswordWrong:    "That is not the password of this account. The certificate was not stored",
+
+	errCertificateKeyPassphraseRequired: "The private key is protected by a passphrase, and none was given. Send the passphrase with the key: it opens the key once and is not stored",
+	errCertificateKeyPassphraseWrong:    "The passphrase does not open the private key. The certificate was not stored",
 
 	errCertificateRenewAccountPasswordRequired: "Enter the password of your account to make a new certificate. It takes the place of the certificate being served, one an authority signed included, and every browser warns about this server until it is trusted",
 	errCertificateRenewAccountPasswordWrong:    "That is not the password of this account. No new certificate was made",

@@ -1195,13 +1195,31 @@ openssl s_client -connect 127.0.0.1:8888 </dev/null 2>/dev/null \
 개인키는 생성된 것과 마찬가지로 암호화해서 저장합니다. 화면에 보여주지도 않고 응답으로
 돌려주지도 않습니다.
 
+**암호(passphrase)가 걸린 개인키는 그 암호로 풉니다.** 키 아래 **Private key passphrase** 칸에
+암호를 넣고, 스크립트는 `key_passphrase` 로 보냅니다. 키는 저장하기 전에 한 번 풀고, 저장하는
+것은 풀린 키입니다. 암호는 어디에도 저장하지 않고 응답에도 싣지 않습니다. 푸는 잠금은 두
+가지입니다.
+
+- PBES2 로 잠근 PKCS#8 (`ENCRYPTED PRIVATE KEY`). PBKDF2 는 HMAC-SHA1, -SHA224, -SHA256,
+  -SHA384, -SHA512 중 하나, 암호는 CBC 모드의 AES-128, -192, -256 중 하나입니다.
+  `openssl genpkey -aes256` 과 `openssl pkey -aes256` 이 이렇게 씁니다.
+- 예전 OpenSSL 형식의 `RSA PRIVATE KEY`, `EC PRIVATE KEY` 블록으로, 위에
+  `Proc-Type: 4,ENCRYPTED` 가 붙고 같은 AES 모드로 잠근 것. `openssl pkey -traditional -aes256`
+  이 이렇게 씁니다.
+
+PBKDF2 반복 횟수를 10,000,000 넘게 요구하는 잠금은 거부합니다. 붙여 넣은 키 하나가 서버를
+얼마든지 붙잡아 두지 못하게 하려는 것이며, `openssl` 은 2048 을 씁니다. 잠기지 않은 키에서는
+`key_passphrase` 를 보지 않습니다.
+
 붙여 넣은 내용은 저장하기 전에 읽어 보므로, 잘못된 것은 제공되지 않고 이유가 돌아옵니다.
 
 | 붙여 넣은 것 | 어떻게 되나 |
 |--------------|-------------|
 | PEM 블록이 없는 텍스트 | 거부. 두 칸 중 어느 쪽이 그런지 알려줍니다 |
 | 두 칸을 서로 바꿔 넣음 | 거부. 그렇게 보인다고 알려줍니다 |
-| 암호(passphrase)가 걸린 개인키 | 거부. 암호를 제거하는 `openssl pkey` 명령을 같이 알려줍니다 |
+| 암호가 걸린 개인키인데 암호가 없음 | `400` (`certificate.key_passphrase.required`) 으로 거부 |
+| 개인키가 풀리지 않는 암호 | `400` (`certificate.key_passphrase.wrong`) 으로 거부 |
+| 다른 방식으로 잠근 개인키: scrypt, DES·3DES, RC2, PBES1, 반복 횟수 10,000,000 초과 | 거부. 어떤 잠금인지 밝히고, 암호를 제거하거나 AES-256 으로 다시 잠그는 `openssl pkey` 명령을 같이 알려줍니다 |
 | 다른 인증서의 개인키 | 거부 |
 | 기간이 지난 인증서 | 거부. 어차피 아무도 연결하지 못합니다 |
 | 확장 키 용도에 `serverAuth` 가 없는 인증서 | 거부. 모든 클라이언트가 그런 인증서를 서버에서 받으면 거부하므로, 받아들이면 고칠 화면조차 남지 않습니다 |
@@ -3117,7 +3135,7 @@ Host 에 걸리는 일괄을 대표할 수 있는 것은 두 낱말이 어느 �
 | `POST` | `/api/settings/alert/test-smtp` | 같은 방식으로 `test` 알림을 메일로 보냄 |
 | `GET` | `/api/certificate` | 지금 서비스 중인 인증서. 지문, subject, 발급자, 포함된 이름들, 유효기간, 남은 일수 |
 | `POST` | `/api/certificate/renew` | `account_password` 를 받아 자체 서명 인증서를 새로 만들어 다음 연결부터 서비스 |
-| `PUT` | `/api/certificate` | `cert_pem`, `key_pem`, `account_password` 를 받아 저장하고 다음 연결부터 서비스 |
+| `PUT` | `/api/certificate` | `cert_pem`, `key_pem`, 암호가 걸린 키면 `key_passphrase`, 그리고 `account_password` 를 받아 저장하고 다음 연결부터 서비스 |
 | `GET` | `/api/restart` | 재기동하면 무슨 일이 일어나는지. 몇 초 뒤에 종료하는지와 스스로 다시 시작되는지 |
 | `POST` | `/api/restart` | 서비스를 정상 종료하고, exec 가 있는 플랫폼에서는 이 프로세스 자리에서 프로그램을 다시 실행 |
 | `POST` | `/api/uninstall` | `password` 를 받아 설치를 지우고 프로세스를 끝냄 |
