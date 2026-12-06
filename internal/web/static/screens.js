@@ -8920,11 +8920,18 @@ function updateTabNodes(update, set) {
     versions.appendChild(statusLine(t("update.dev-build.notice"), "warning"));
   }
 
-  return [
-    element("p", t("update.screen.text")),
-    versions,
-    updateSettingsCard(set)
-  ];
+  const nodes = [element("p", t("update.screen.text")), versions];
+
+  // The notes go right under the versions they are about. Where there are
+  // none there is no card, rather than a card that says it has nothing in it.
+  const notes = updateNotesCard(update);
+  if (notes !== null) {
+    nodes.push(notes);
+  }
+
+  nodes.push(updateSettingsCard(set));
+
+  return nodes;
 }
 
 // enterUpdate is what the old path of the Update screen is answered with: the
@@ -9072,6 +9079,276 @@ function updateVersions(update) {
   return card;
 }
 
+// updateNotesCard is what the releases say changed, or null where the last
+// look brought no notes back.
+//
+// Where a newer release is out, every release between the one running and it
+// has a fold of its own, newest first, and the newest is open: an update brings
+// what each of them brought, and the one that names the release offered is the
+// one read first. Where the release running is the newest, its own notes are
+// one fold, closed, since nothing is being decided on them.
+//
+// The folds sit in a box of their own height that scrolls, so that a version
+// far behind does not push the settings below off the end of the page.
+function updateNotesCard(update) {
+  const notes = Array.isArray(update.notes) ? update.notes : [];
+
+  if (notes.length === 0 || update.problem !== "") {
+    return null;
+  }
+
+  const card = document.createElement("section");
+
+  card.className = "card";
+  card.id = "update-notes";
+  card.dataset.card = "update-notes";
+  card.appendChild(element("h2", t("update.notes.title")));
+
+  const box = document.createElement("div");
+  box.className = "release-notes";
+
+  const ahead = update.newer && update.comparable;
+
+  notes.forEach(function (note, index) {
+    box.appendChild(releaseNoteFold(note, ahead, ahead && index === 0));
+  });
+
+  card.appendChild(box);
+
+  return card;
+}
+
+// releaseNoteFold is the notes of one release behind a summary that names it.
+// ahead says the release is one an update would bring, which names it by its
+// tag and the day it came out; otherwise it is the release running, named by
+// what it changed.
+function releaseNoteFold(note, ahead, open) {
+  const fold = document.createElement("details");
+
+  fold.className = "release-note";
+  fold.dataset.tag = String(note.tag);
+  fold.open = open;
+
+  const summary = document.createElement("summary");
+
+  if (ahead) {
+    summary.appendChild(element("span", versionTag(note.tag)));
+
+    const when = formatTime(note.published_at);
+    if (when !== t("common.never.text")) {
+      const day = element("span", when.split(" ")[0]);
+
+      day.className = "release-note-day";
+      day.dir = "ltr";
+      summary.appendChild(day);
+    }
+  } else {
+    summary.textContent = t("update.notes-current.text", { tag: versionTag(note.tag) });
+  }
+
+  fold.appendChild(summary);
+
+  // The notes are written in English whatever language the page is in, so
+  // they are said to be, which keeps an Arabic page from laying out a list of
+  // English lines from the right.
+  const body = document.createElement("div");
+
+  body.className = "release-note-body";
+  body.lang = "en";
+  body.dir = "ltr";
+
+  for (const node of releaseNoteNodes(note.body)) {
+    body.appendChild(node);
+  }
+
+  fold.appendChild(body);
+
+  // Only a page of a release on github.com is linked to. The address came
+  // from the API by way of the server, which drops anything else already, and
+  // a link is where an address that slipped through would be followed.
+  const page = releasePageURL(note.url);
+  if (page !== "") {
+    const link = document.createElement("a");
+
+    link.href = page;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.className = "release-note-link";
+    link.textContent = t("update.notes-github.link");
+
+    const line = document.createElement("p");
+
+    line.appendChild(link);
+    fold.appendChild(line);
+  }
+
+  return fold;
+}
+
+// releasePageURL answers raw where it is an https address on github.com, and an
+// empty string where it is anything else, a javascript: address among them.
+function releasePageURL(raw) {
+  let parsed;
+
+  try {
+    parsed = new URL(String(raw));
+  } catch (error) {
+    return "";
+  }
+
+  if (parsed.protocol !== "https:" || parsed.hostname !== "github.com" || parsed.username !== "" ||
+    parsed.password !== "") {
+    return "";
+  }
+
+  return parsed.href;
+}
+
+// releaseNoteNodes lays the notes of a release out as headings, lists and
+// paragraphs.
+//
+// The notes are Markdown written for GitHub, and what is read of it here is
+// the little the releases use: a line that starts with # is a heading, one that
+// starts with "- " or "* " is an item of a list, a blank line ends a paragraph,
+// and inside a line **bold** and `code` are marked. Everything else is text.
+//
+// Every node is made with createElement and every piece of text goes in as a
+// text node, so nothing in the notes is ever read as markup: a <script> or an
+// <img onerror> in them is shown as the characters it is written in. A link is
+// not made out of an address in the notes either; the one link is to the
+// release page, under the notes.
+function releaseNoteNodes(body) {
+  const nodes = [];
+  const lines = String(body === null || body === undefined ? "" : body).replace(/\r\n?/g, "\n").split("\n");
+
+  let list = null;
+  let item = null;
+  let paragraph = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    if (trimmed === "") {
+      list = null;
+      item = null;
+      paragraph = null;
+      continue;
+    }
+
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+    if (heading !== null) {
+      const node = document.createElement(heading[1].length <= 2 ? "h3" : "h4");
+
+      markInline(node, heading[2].replace(/\s+#+$/, ""));
+      nodes.push(node);
+      list = null;
+      item = null;
+      paragraph = null;
+      continue;
+    }
+
+    const bullet = /^[-*+]\s+(.*)$/.exec(trimmed);
+    if (bullet !== null) {
+      if (list === null) {
+        list = document.createElement("ul");
+        nodes.push(list);
+      }
+
+      item = document.createElement("li");
+      markInline(item, bullet[1]);
+      list.appendChild(item);
+      paragraph = null;
+      continue;
+    }
+
+    // A line under an item that is not an item of its own goes on with it, the
+    // way a long item wrapped by hand reads on GitHub.
+    if (item !== null) {
+      item.appendChild(document.createTextNode(" "));
+      markInline(item, trimmed);
+      continue;
+    }
+
+    if (paragraph === null) {
+      paragraph = document.createElement("p");
+      nodes.push(paragraph);
+    } else {
+      paragraph.appendChild(document.createTextNode(" "));
+    }
+
+    markInline(paragraph, trimmed);
+  }
+
+  return nodes;
+}
+
+// markInline appends text to parent with **bold** and `code` marked. A marker
+// that is not closed on the line is text. Code inside bold is marked as code;
+// nothing inside code is marked at all.
+function markInline(parent, text) {
+  let plain = "";
+  let at = 0;
+
+  function flush() {
+    if (plain !== "") {
+      parent.appendChild(document.createTextNode(plain));
+      plain = "";
+    }
+  }
+
+  while (at < text.length) {
+    if (text.charAt(at) === "`") {
+      const end = text.indexOf("`", at + 1);
+      if (end > at + 1) {
+        flush();
+        parent.appendChild(element("code", text.slice(at + 1, end)));
+        at = end + 1;
+        continue;
+      }
+    }
+
+    if (text.startsWith("**", at)) {
+      const end = text.indexOf("**", at + 2);
+      if (end > at + 2) {
+        flush();
+
+        const strong = document.createElement("strong");
+
+        markInline(strong, text.slice(at + 2, end));
+        parent.appendChild(strong);
+        at = end + 2;
+        continue;
+      }
+    }
+
+    plain += text.charAt(at);
+    at++;
+  }
+
+  flush();
+}
+
+// showUpdateNotes brings the notes card into view with the newest release
+// open, for the link in the panel that asks before an install.
+function showUpdateNotes() {
+  const card = document.querySelector('[data-card="update-notes"]');
+  if (card === null) {
+    return;
+  }
+
+  const first = card.querySelector("details.release-note");
+  if (first !== null) {
+    first.open = true;
+  }
+
+  card.scrollIntoView({ block: "start" });
+
+  const summary = first === null ? null : first.querySelector("summary");
+  if (summary !== null) {
+    summary.focus({ preventScroll: true });
+  }
+}
+
 // versionTag writes a version the way a release tag is written. A value that
 // already carries the v is left as it is, so this says the same thing whether
 // it is handed the constant or a tag.
@@ -9128,16 +9405,45 @@ async function updateInstallPanel(update) {
     t("update.password.label"), t("update.password.hint"));
 
   let started = false;
+  let closePanel = null;
+
+  const body = [element("p", t("update.confirm.text", { tag: update.tag }))];
+
+  // What the release changes is a reason to install it or to wait, so the
+  // panel that asks leads to it. The notes are on the screen behind the panel
+  // rather than copied into it: the panel is closed, and the card is brought
+  // into view with the newest release open.
+  if (Array.isArray(update.notes) && update.notes.length > 0) {
+    const link = document.createElement("a");
+
+    link.href = "#update-notes";
+    link.dataset.action = "update-notes";
+    link.textContent = t("update.notes-show.link");
+    link.addEventListener("click", function (event) {
+      event.preventDefault();
+
+      if (closePanel !== null) {
+        closePanel(null);
+      }
+
+      showUpdateNotes();
+    });
+
+    const line = document.createElement("p");
+
+    line.appendChild(link);
+    body.push(line);
+  }
+
+  body.push(element("p", t("update.confirm-restart.text")), problem, password.row);
 
   await openModal({
     name: "update-install",
     title: t("update.confirm.title"),
-    body: [
-      element("p", t("update.confirm.text", { tag: update.tag })),
-      element("p", t("update.confirm-restart.text")),
-      problem,
-      password.row
-    ],
+    body: body,
+    opened: function (close) {
+      closePanel = close;
+    },
     buttons: [
       {
         label: t("update.install.button"),

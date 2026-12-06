@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -20,18 +21,53 @@ import (
 // screen draws what the timer found rather than making a request of its own
 // every time it is opened.
 //
-// It is held in memory and not in the database. What it says is true of a
-// moment that has passed, a restart is the one thing that makes it certainly
-// stale, and the loop looks again an interval after the last look: a row would
-// be a stored answer about the outside world that nothing keeps true. Only the
-// time of the last look outlives a restart, in a file of its own that main
-// keeps for the loop to measure the interval from, and it is not drawn here.
+// It is held in memory and not in the database, and every look hands it to
+// keep, which main writes into the data directory beside the time of the look.
+// A restart reads it back (RestoreLook). The loop looks again only an interval
+// after the last look, and a day is a long time for the screen to say nothing
+// was ever looked at after an update restarted the service, or after a machine
+// that is stopped every night came up: that read as a check that does not run
+// on its own. What is read back is said with the time it was found at, which
+// the screen shows beside it.
 type checkResult struct {
 	At         time.Time
 	Tag        string
 	Newer      bool
 	Comparable bool
 	Problem    string
+	Notes      []install.ReleaseNote
+}
+
+// keptLook is a checkResult as it is written into the data directory.
+//
+// Newer is not among it. Whether the release is newer is a question about the
+// version that is running, and the version running after a restart may be the
+// very release the look found, installed since: kept, newer would go on
+// offering an update to what is already in place. It is worked out again from
+// Tag when the look is read back, and so is Comparable, which is written down
+// only so that the file says what the screen said.
+type keptLook struct {
+	At         time.Time    `json:"checked_at"`
+	Tag        string       `json:"tag"`
+	Comparable bool         `json:"comparable"`
+	Problem    string       `json:"problem"`
+	Notes      []UpdateNote `json:"notes"`
+}
+
+// UpdateNote is the notes of one release as GET /api/update answers them.
+type UpdateNote struct {
+	// Tag is the tag of the release, "v3.7.4".
+	Tag string `json:"tag"`
+	// Published is when the release was published, the zero time where GitHub
+	// did not say.
+	Published time.Time `json:"published_at"`
+	// Body is the notes as the release was written, in Markdown and in
+	// English, and cut after 32 KiB. It is text: a screen that shows it puts
+	// it on the page as text and runs none of it as markup.
+	Body string `json:"body"`
+	// URL is the page of the release on github.com, empty where GitHub named
+	// anything else.
+	URL string `json:"url"`
 }
 
 // UpdateHandler serves the Update tab of Settings.
@@ -56,6 +92,11 @@ type UpdateHandler struct {
 
 	mu   sync.Mutex
 	last *checkResult
+	// keep is handed what every look found, written out as a keptLook, for a
+	// restart to read back. It is nil until KeepLooks is called. keepMu keeps
+	// two looks that end together from writing over each other halfway.
+	keep   func(saved []byte)
+	keepMu sync.Mutex
 	// installing is up from the moment an install is handed to start until
 	// InstallEnded is called, or until start fails. A press and the loop that
 	// installs on its own both go through it, so that one install this process
@@ -111,6 +152,12 @@ type updateView struct {
 	// check that failed is not a version that is up to date, and this is what
 	// keeps the two apart on the screen.
 	Problem string `json:"problem"`
+	// Notes are the release notes the last look read: every release after the
+	// running version up to tag, newest first, where tag is newer, and the
+	// notes of the running version alone where it is not. At most 30. Empty
+	// where the look failed, where the versions do not compare, and where the
+	// notes could not be read, which leaves the rest of the answer as it is.
+	Notes []UpdateNote `json:"notes"`
 	// Installable says whether the press that installs is offered. See the
 	// field of the same name on the handler.
 	Installable bool `json:"installable"`
@@ -135,7 +182,7 @@ func (h *UpdateHandler) view() updateView {
 	defer h.mu.Unlock()
 
 	view := updateView{Version: h.version, Installable: h.installable, InstallProblem: h.installProblem,
-		DevBuild: install.DevBuild}
+		DevBuild: install.DevBuild, Notes: []UpdateNote{}}
 
 	if h.last != nil {
 		view.Checked = h.last.At
@@ -143,9 +190,34 @@ func (h *UpdateHandler) view() updateView {
 		view.Newer = h.last.Newer
 		view.Comparable = h.last.Comparable
 		view.Problem = h.last.Problem
+		view.Notes = updateNotes(h.last.Notes)
 	}
 
 	return view
+}
+
+// updateNotes is notes as the API answers them, an empty list and not null
+// where there are none.
+func updateNotes(notes []install.ReleaseNote) []UpdateNote {
+	answer := make([]UpdateNote, 0, len(notes))
+
+	for _, note := range notes {
+		answer = append(answer, UpdateNote{Tag: note.Tag, Published: note.Published, Body: note.Body, URL: note.URL})
+	}
+
+	return answer
+}
+
+// releaseNotes is updateNotes the other way, for a look read back.
+func releaseNotes(notes []UpdateNote) []install.ReleaseNote {
+	answer := make([]install.ReleaseNote, 0, len(notes))
+
+	for _, note := range notes {
+		answer = append(answer, install.ReleaseNote{Tag: note.Tag, Published: note.Published, Body: note.Body,
+			URL: note.URL})
+	}
+
+	return answer
 }
 
 // Look reads the newest release and keeps what it found.
@@ -168,20 +240,123 @@ func (h *UpdateHandler) Look(ctx context.Context) checkResult {
 		result.Tag = latest.Tag
 		result.Newer = latest.Newer
 		result.Comparable = latest.Comparable
+		result.Notes = latest.Notes
 
 		h.logger.Info("read the newest release",
 			logid.UpdateChecked.Field(),
 			zap.String("running", h.version),
 			zap.String("latest", latest.Tag),
 			zap.Bool("newer", latest.Newer),
-			zap.Bool("comparable", latest.Comparable))
+			zap.Bool("comparable", latest.Comparable),
+			zap.Int("notes", len(latest.Notes)))
+
+		if latest.NotesErr != nil {
+			h.logger.Warn("the release notes could not be read. The newest release was, and the Update "+
+				"tab shows it without them",
+				logid.UpdateNotesFailed.Field(), zap.Error(latest.NotesErr))
+		}
 	}
 
 	h.mu.Lock()
 	h.last = &result
 	h.mu.Unlock()
 
+	h.keepLast()
+
 	return result
+}
+
+// KeepLooks hands keep what every look from here on found, written out as a
+// keptLook, for main to put in the data directory. RestoreLook reads it back.
+//
+// keep is called after the look has been taken in, and outside the lock the
+// screen reads under, so that writing a file does not hold up the answer to
+// GET /api/update. A keep that fails says so itself: the look is answered all
+// the same, and what is lost is only that a restart before the next one shows
+// nothing.
+func (h *UpdateHandler) KeepLooks(keep func(saved []byte)) {
+	h.mu.Lock()
+	h.keep = keep
+	h.mu.Unlock()
+}
+
+// keepLast hands keep what is the last look at the moment of the call. Two
+// looks that end together write one after the other, and the one written last
+// is the one held then, so the file never ends on a look the screen has moved
+// past.
+func (h *UpdateHandler) keepLast() {
+	h.keepMu.Lock()
+	defer h.keepMu.Unlock()
+
+	h.mu.Lock()
+	keep := h.keep
+	last := h.last
+	h.mu.Unlock()
+
+	if keep == nil || last == nil {
+		return
+	}
+
+	saved, err := json.Marshal(keptLook{
+		At:         last.At,
+		Tag:        last.Tag,
+		Comparable: last.Comparable,
+		Problem:    last.Problem,
+		Notes:      updateNotes(last.Notes),
+	})
+	if err != nil {
+		return
+	}
+
+	keep(saved)
+}
+
+// RestoreLook takes in a look an earlier process kept (KeepLooks), as what the
+// last look found. main calls it at startup.
+//
+// What it found is worked out again against the version running now rather
+// than taken as it was written: whether the release is newer, whether the two
+// compare, and which notes go with them (keptLook). The release itself and the
+// time it was read stay as they were.
+//
+// A look taken by this process before the call is newer than anything read
+// back, so the call leaves it in place. Nothing read back starts an install:
+// the loop installs on its own only on a look it has just made.
+//
+// What cannot be read as a look is refused with an error and nothing is taken
+// in, for main to say in the log.
+func (h *UpdateHandler) RestoreLook(saved []byte) error {
+	var kept keptLook
+
+	err := json.Unmarshal(saved, &kept)
+	if err != nil {
+		return fmt.Errorf("it is not a look that was kept: %w", err)
+	}
+
+	if kept.At.IsZero() {
+		return errors.New("it names no time it was found at")
+	}
+
+	if kept.Problem == "" && kept.Tag == "" {
+		return errors.New("it names neither a release nor why none was read")
+	}
+
+	result := checkResult{At: kept.At, Problem: kept.Problem}
+
+	if kept.Problem == "" {
+		result.Tag = kept.Tag
+		result.Newer, result.Comparable = install.Newer(h.version, kept.Tag)
+		result.Notes = install.NotesFor(h.version, kept.Tag, releaseNotes(kept.Notes))
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.last == nil {
+		h.last = &result
+	}
+
+	return nil
 }
 
 // NewerAvailable reports whether the last look found a release that is both
@@ -300,7 +475,8 @@ func (h *UpdateHandler) InstallEndedBefore(problem string) {
 // GetUpdate answers with what is known, without looking again.
 //
 // @Summary      What the last look for a newer release found
-// @Description  The version running, the newest release, whether it is newer, whether an install can be started from here, and why the last install started from here did not go through.
+// @Description  The version running, the newest release, whether it is newer, the release notes, whether an install can be started from here, and why the last install started from here did not go through.
+// @Description  What the last look found is kept in the data directory and answered again after a restart, with newer and comparable worked out again against the version running then and notes picked again for it.
 // @Tags         update
 // @Produce  json
 // @Success  200  {object}  models.Response{data=api.updateView}

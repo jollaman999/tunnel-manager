@@ -2578,6 +2578,51 @@ pre.pem {
   user-select: all;
 }
 
+/* The notes of the releases on the Update tab. The box has a height of its own
+   and scrolls, so that a version many releases behind does not push the
+   settings under it off the page. */
+.release-notes {
+  max-height: 28rem;
+  overflow-y: auto;
+  margin: 0.5rem 0 0;
+}
+
+.release-note {
+  margin: 0 0 0.5rem;
+}
+
+.release-note > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.25rem 0;
+}
+
+.release-note-day {
+  margin-inline-start: 0.75rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.release-note-body {
+  overflow-wrap: anywhere;
+}
+
+.release-note-body h3,
+.release-note-body h4 {
+  font-size: 1rem;
+  margin: 0.75rem 0 0.25rem;
+}
+
+.release-note-body ul {
+  margin: 0.25rem 0;
+  padding-inline-start: 1.25rem;
+}
+
+.release-note-body code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
 /* The panel that a choice is made in, and the sheet behind it that dims the
    screen it was opened from. The backdrop is what is clicked to dismiss, so it
    is what is laid over the whole viewport; the panel sits in the middle of it.

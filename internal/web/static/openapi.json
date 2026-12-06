@@ -3067,7 +3067,7 @@
         },
         "/update": {
             "get": {
-                "description": "The version running, the newest release, whether it is newer, whether an install can be started from here, and why the last install started from here did not go through.",
+                "description": "The version running, the newest release, whether it is newer, the release notes, whether an install can be started from here, and why the last install started from here did not go through.\nWhat the last look found is kept in the data directory and answered again after a restart, with newer and comparable worked out again against the version running then and notes picked again for it.",
                 "produces": [
                     "application/json"
                 ],
@@ -3199,6 +3199,27 @@
         }
     },
     "definitions": {
+        "api.UpdateNote": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "description": "Body is the notes as the release was written, in Markdown and in\nEnglish, and cut after 32 KiB. It is text: a screen that shows it puts\nit on the page as text and runs none of it as markup.",
+                    "type": "string"
+                },
+                "published_at": {
+                    "description": "Published is when the release was published, the zero time where GitHub\ndid not say.",
+                    "type": "string"
+                },
+                "tag": {
+                    "description": "Tag is the tag of the release, \"v3.7.4\".",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the page of the release on github.com, empty where GitHub named\nanything else.",
+                    "type": "string"
+                }
+            }
+        },
         "api.accountChanged": {
             "type": "object",
             "properties": {
@@ -5255,6 +5276,13 @@
                 },
                 "newer": {
                     "type": "boolean"
+                },
+                "notes": {
+                    "description": "Notes are the release notes the last look read: every release after the\nrunning version up to tag, newest first, where tag is newer, and the\nnotes of the running version alone where it is not. At most 30. Empty\nwhere the look failed, where the versions do not compare, and where the\nnotes could not be read, which leaves the rest of the answer as it is.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.UpdateNote"
+                    }
                 },
                 "problem": {
                     "description": "Problem is why the last look found nothing, empty where it worked. A\ncheck that failed is not a version that is up to date, and this is what\nkeeps the two apart on the screen.",

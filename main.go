@@ -2740,6 +2740,10 @@ func serve() bool {
 		keptUpdateChecks(logger, updateDataDir, install.Check), func() error {
 			return startUpdateInstall(logger, updateTarget, databaseNamed, updateHandler.InstallEnded)
 		})
+	// What every look found is kept beside its time, and what the last one
+	// before this start found is read back, so that the Update tab does not say
+	// nothing was ever looked at for the interval until the loop looks again.
+	keepUpdateLooks(logger, updateDataDir, updateHandler)
 	// An install that failed after it stopped this service started it again,
 	// and this process may be what it started. The reason it left is answered
 	// here, since the process that would have read it is the one it stopped.

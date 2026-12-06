@@ -919,7 +919,7 @@ in.
     initial-password           written on the first startup, deleted by the setup
     install.lock               held by an -install while it runs, removed when it ends
     update-install.problem     why the last update the service started failed, removed when the next install starts
-    update-check.last          when the last look for a newer release was made, written at every look
+    update-check.last          when the last look for a newer release was made and what it found, written at every look
     keys/tunnel-manager.key    the key the SSH passwords are encrypted with
     logs/tunnel-manager.log    the log file and the rotated files beside it
 ```
@@ -2328,8 +2328,8 @@ The Update tab of Settings says what the Tunnel Manager server is running and wh
 the newest
 release is, and it can install that release.
 
-**What is read is the release page of this repository, and nothing else.** The
-request carries no credentials, because the repository is public; a request that
+**What is read is the releases of this repository, and nothing else.** The
+requests carry no credentials, because the repository is public; a request that
 needed them would mean the release is not reachable the way an operator's
 machine reaches it.
 
@@ -2350,8 +2350,20 @@ the interval from it. A server stopped every night still looks once a day with
 the interval at a day; counted from every start, it would never look at all.
 Where the file is not there, cannot be read or holds a time ahead of the clock,
 the interval is counted from the start, and the first look is one interval
-after it. Only the time is kept: until the first look after a restart, the tab
-says that nothing has been looked at yet.
+after it.
+
+**What the last look found outlives a restart as well.** It is kept on the
+second line of `update-check.last`, under the time, and read back at startup, so
+the tab says after a restart what it said before it, with the time of that look:
+the newest release, a failure, and the notes. Whether the release is newer is
+worked out again against the version that is running then, so once an update
+has put that release in place the tab says the version is up to date rather
+than offering it again, and the notes are picked again for it. What is read back
+never starts an install: [Installing without being asked](#installing-without-being-asked)
+acts only on a look the loop has just made. A file that holds the time alone, as
+one written by an earlier version does, has nothing to read back. One whose
+second line cannot be read back is said in the log, and the tab says nothing
+has been looked at yet until the next look.
 
 **A check that failed is not the same as being up to date**, and the screen says
 which of the two it is. A failure is kept and drawn as a failure rather than
@@ -2363,6 +2375,34 @@ tag with four parts and a tag that is a word all answer "cannot tell", which the
 screen says and which never starts an install. An answer of newer is what
 replaces the executable of a running service, so a version this does not
 understand is not grounds for one.
+
+### Release notes
+
+Every look reads the release list as well as the newest release, one more
+request, for the notes of the 30 newest releases. What is kept is the notes that
+go with the answer: where a newer release is out, those of every release after
+the one running up to it, newest first, since an update brings what each of them
+brought; where the one running is the newest, its own. Drafts and prereleases
+are left out, the notes of one release are cut after 32 KiB, and a version more
+than 30 releases behind gets the notes of the 30 newest. `GET /api/update`
+answers them as `notes`, each with `tag`, `published_at`, `body` and `url`, and
+as an empty list where there are none.
+
+The tab shows them in a **Changes** card under the versions: one fold for each
+release with the newest open, or, where nothing is newer, one closed fold that
+says what changed in the version running. The card scrolls on its own rather
+than growing with the number of releases, and each fold ends with a link to the
+release page on GitHub. The panel that asks before an install has a link that
+closes it and opens the card. There is no card where there are no notes.
+
+**The notes are shown as the release wrote them, in English,** whatever the
+language of the page, and as text: headings, list items, **bold** and `code` are
+drawn, an address is not made into a link, and nothing in them is read as HTML.
+
+A list that cannot be read leaves the notes out and nothing else. The newest
+release is still read, compared and offered, and the log says why the notes are
+missing. Versions that cannot be compared have no releases between them, and the
+list is not asked for.
 
 ### Installing
 
@@ -3693,7 +3733,7 @@ refused with `409` under `service_port.local_port.taken`, with `local_port` and
 | `POST` | `/api/uninstall` | Takes `password`, uninstalls tunnel-manager and ends the process |
 | `GET` | `/api/logs` | The end of the log file. `lines` says how many, up to 2000 |
 | `POST` | `/api/logs/clear` | Takes `password`, empties the file the log is being written to and leaves the rotated files beside it alone |
-| `GET` | `/api/update` | What the last look found: the version running, the newest release, whether it is newer, whether an install can be started from here, why the last install started from here did not go through (`install_problem`), and whether this is the development build, which does not check the signature of a release (`dev_build`) |
+| `GET` | `/api/update` | What the last look found: the version running, the newest release, whether it is newer, the release notes (`notes`), whether an install can be started from here, why the last install started from here did not go through (`install_problem`), and whether this is the development build, which does not check the signature of a release (`dev_build`) |
 | `POST` | `/api/update/check` | Reads the newest release now and answers what `GET /api/update` would then answer |
 | `POST` | `/api/update/install` | Takes `password` and starts the install. It answers that the install started and never that it finished: what the install ends with is a restart of the service answering the request |
 

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/api"
@@ -520,9 +521,54 @@ var updateCheckTick = time.Minute
 var updateCheckNow = time.Now
 
 // updateCheckPath is where the time of the last look for a newer release is
-// kept, in the data directory beside the lock.
+// kept, in the data directory beside the lock, and what that look found.
+//
+// The first line is the time, as it was before anything else was kept there,
+// so that a file written by an earlier version is read the same way. The
+// second, where there is one, is what the look found, as the Update handler
+// wrote it out (api.UpdateHandler.KeepLooks). The two are written at different
+// moments: the time before the request goes out and what it found once it has
+// been answered, and each write keeps the other line as it was.
 func updateCheckPath(dataDir string) string {
 	return filepath.Join(dataDir, "update-check.last")
+}
+
+// updateCheckFile is held round every write of updateCheckPath, so that the
+// time written before a look and what an earlier look found, written after it,
+// do not each keep the other's line from before the other wrote it.
+var updateCheckFile sync.Mutex
+
+// readUpdateCheck answers the two lines of updateCheckPath, the time and what
+// was found, each without the line break. A file of one line has no second.
+func readUpdateCheck(path string) (string, string, error) {
+	said, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", err
+	}
+
+	at, found, _ := strings.Cut(string(said), "\n")
+
+	return strings.TrimSpace(at), strings.TrimSpace(found), nil
+}
+
+// writeUpdateCheck writes the two lines into path, leaving the second off where
+// it is empty.
+//
+// On Windows the file is made with the DACL of the owner, SYSTEM and
+// Administrators first, as the reason an install leaves beside it is. On Unix
+// that does nothing.
+func writeUpdateCheck(path string, at string, found string) error {
+	content := at
+	if found != "" {
+		content += "\n" + found
+	}
+
+	err := crypto.ReservePrivateFile(path)
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(path, []byte(content+"\n"), installReportMode)
 }
 
 // keptUpdateChecks is check with the time of every call written into
@@ -548,7 +594,8 @@ func keptUpdateChecks(logger *zap.Logger, dataDir string,
 	}
 }
 
-// keepUpdateCheck writes at into updateCheckPath.
+// keepUpdateCheck writes at into updateCheckPath, and keeps what the last look
+// found where the file holds it.
 //
 // A time that cannot be kept is said in the log and the look goes ahead. The
 // look is what was asked for; what is lost is only that a restart before the
@@ -556,14 +603,14 @@ func keptUpdateChecks(logger *zap.Logger, dataDir string,
 func keepUpdateCheck(logger *zap.Logger, dataDir string, at time.Time) {
 	path := updateCheckPath(dataDir)
 
-	// On Windows the file is made with the DACL of the owner, SYSTEM and
-	// Administrators first, as the reason an install leaves beside it is. On
-	// Unix this does nothing.
-	err := crypto.ReservePrivateFile(path)
-	if err == nil {
-		err = os.WriteFile(path, []byte(at.UTC().Format(time.RFC3339Nano)), installReportMode)
-	}
+	updateCheckFile.Lock()
+	defer updateCheckFile.Unlock()
 
+	// A file that is not there or cannot be read has nothing to keep, and the
+	// time is written all the same: it is what the interval is measured from.
+	_, found, _ := readUpdateCheck(path)
+
+	err := writeUpdateCheck(path, at.UTC().Format(time.RFC3339Nano), found)
 	if err != nil {
 		logger.Warn("the time of this look for a newer release could not be kept. A restart before "+
 			"the interval has gone by counts the interval from its start",
@@ -584,7 +631,7 @@ func keepUpdateCheck(logger *zap.Logger, dataDir string, at time.Time) {
 func lastUpdateCheck(logger *zap.Logger, dataDir string, start time.Time) time.Time {
 	path := updateCheckPath(dataDir)
 
-	said, err := os.ReadFile(path)
+	said, _, err := readUpdateCheck(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return start
 	}
@@ -592,7 +639,7 @@ func lastUpdateCheck(logger *zap.Logger, dataDir string, start time.Time) time.T
 	var last time.Time
 
 	if err == nil {
-		last, err = time.Parse(time.RFC3339Nano, strings.TrimSpace(string(said)))
+		last, err = time.Parse(time.RFC3339Nano, said)
 	}
 
 	if err == nil && last.After(start) {
@@ -611,4 +658,78 @@ func lastUpdateCheck(logger *zap.Logger, dataDir string, start time.Time) time.T
 	}
 
 	return last
+}
+
+// keepUpdateLooks has handler keep what every look finds in dataDir from here
+// on, and reads back what the last look before this start found. main calls
+// it once the handler is made and before the loop or the screen can look.
+func keepUpdateLooks(logger *zap.Logger, dataDir string, handler *api.UpdateHandler) {
+	handler.KeepLooks(keptUpdateResults(logger, dataDir))
+	restoreUpdateResult(logger, dataDir, handler)
+}
+
+// keptUpdateResults is what the Update handler is handed to keep what every
+// look found (api.UpdateHandler.KeepLooks): it writes it into updateCheckPath
+// under the time of the look.
+//
+// The time is the one already in the file, which keepUpdateCheck wrote before
+// the request went out. Where there is none, because it could not be written,
+// the time of this write stands in for it, which is the end of the same look.
+//
+// What cannot be kept is said in the log. The look is answered all the same;
+// what is lost is only that a restart before the next one shows nothing on
+// the Update tab.
+func keptUpdateResults(logger *zap.Logger, dataDir string) func(saved []byte) {
+	return func(saved []byte) {
+		path := updateCheckPath(dataDir)
+
+		updateCheckFile.Lock()
+		defer updateCheckFile.Unlock()
+
+		at, _, err := readUpdateCheck(path)
+		if err != nil || at == "" {
+			at = updateCheckNow().UTC().Format(time.RFC3339Nano)
+		}
+
+		err = writeUpdateCheck(path, at, string(saved))
+		if err != nil {
+			logger.Warn("what this look for a newer release found could not be kept. A restart before "+
+				"the next look shows nothing on the Update tab until it is made",
+				logid.UpdateCheckResultNotKept.Field(),
+				zap.String("path", path),
+				zap.Error(err))
+		}
+	}
+}
+
+// restoreUpdateResult hands handler what the last look found as keptUpdateResults
+// wrote it into dataDir, so that the Update tab answers it after a restart.
+//
+// No file, and a file of the time alone, which is one written before anything
+// else was kept there, are a service with nothing to read back, and nothing is
+// said. What is there and cannot be read back is said in the log and left: the
+// next look writes over it.
+func restoreUpdateResult(logger *zap.Logger, dataDir string, handler *api.UpdateHandler) {
+	path := updateCheckPath(dataDir)
+
+	_, found, err := readUpdateCheck(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+
+	if err == nil && found == "" {
+		return
+	}
+
+	if err == nil {
+		err = handler.RestoreLook([]byte(found))
+	}
+
+	if err != nil {
+		logger.Warn("what the last look for a newer release found could not be read back. The Update "+
+			"tab shows nothing until the next look",
+			logid.UpdateCheckResultNotRead.Field(),
+			zap.String("path", path),
+			zap.Error(err))
+	}
 }
