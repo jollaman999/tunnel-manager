@@ -782,7 +782,8 @@ func prohibitedChannel(err error) bool {
 // dialHop connects to one hop, from here when through is nil and over a
 // channel of through when it is not, and hands back the client and the
 // connection it runs over. A failure closes whatever was opened for this hop,
-// and leaves through to the caller.
+// and leaves through to the caller, which closes it. A handshake that runs out
+// of time has closed through already, which is how it was cut short.
 func dialHop(through *ssh.Client, hop sshHop) (*ssh.Client, net.Conn, error) {
 	if through == nil {
 		return dialFirstHop(hop)
@@ -803,20 +804,30 @@ func dialHop(through *ssh.Client, hop sshHop) (*ssh.Client, net.Conn, error) {
 	conn := &chainedConn{Conn: channel, through: through}
 
 	// A channel takes no deadline (x/crypto/ssh, chanConn.SetReadDeadline), so
-	// the handshake is bounded by closing the channel under it once the
-	// timeout passes. The bound is there for the reason dialFirstHop sets a
-	// deadline.
+	// the handshake is bounded by closing what it runs on once the timeout
+	// passes. The bound is there for the reason dialFirstHop sets a deadline.
+	//
+	// Closing the channel alone does not end a read of it: that sends the
+	// close message and waits for the far end to answer (x/crypto/ssh,
+	// channel.Close), and a Host passed through that stopped answering never
+	// does, holding the handshake for as long as it stays that way. Closing
+	// the connection the channel was opened on ends every read of its
+	// channels at once. That connection is closed by the caller on any
+	// failure here anyway, so nothing is lost by closing it first, and
+	// closing it before the channel spares the close message a write that
+	// waits behind a Host that stopped reading (chainedConn.Close).
 	var timer *time.Timer
 	if hop.config.Timeout > 0 {
 		timer = time.AfterFunc(hop.config.Timeout, func() {
+			_ = through.Close()
 			_ = channel.Close()
 		})
 	}
 
 	c, chans, reqs, err := ssh.NewClientConn(conn, hop.addr, hop.config)
 
-	// Stop reports false once the timer has fired, which is a channel that was
-	// closed under the handshake, whether the handshake noticed or not.
+	// Stop reports false once the timer has fired, which is a connection that
+	// was closed under the handshake, whether the handshake noticed or not.
 	timedOut := timer != nil && !timer.Stop()
 	if timedOut {
 		if err == nil {
@@ -829,7 +840,8 @@ func dialHop(through *ssh.Client, hop sshHop) (*ssh.Client, net.Conn, error) {
 
 	if err != nil {
 		// NewClientConn closed conn, which is the channel alone: the
-		// connection it was opened on is the caller's.
+		// connection it was opened on is the caller's, unless the timer
+		// closed it.
 		return nil, nil, err
 	}
 
