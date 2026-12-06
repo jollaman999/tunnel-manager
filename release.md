@@ -1,3 +1,16 @@
+# v5.3.1
+
+## Add/fix features:
+
+- **The Update tab shows what a release changes.** A look for a newer release also reads the release notes. Where a newer release is out, the notes of every release from the one after this version up to the newest are shown under the versions, the newest opened and the others folded; where this version is the newest, its own notes are there folded. The install panel links to them. The notes are shown in English, as text.
+- **The last look for a newer release is kept across a restart.** It lived in memory, and the next timed look waits out the interval from the last one, so after a restart, the one an update install makes among them, the Update tab said nothing had been checked for up to a day unless Check now was pressed. The result is now kept beside the time of the look and shown again at the start, compared once more with the version running.
+- **The private key box says what a key file begins with in any of its forms.** It named only one form of the first line, so a key whose first line carries RSA, EC, OPENSSH or, locked with a passphrase, ENCRYPTED read as the wrong file although the form takes it.
+
+## Notes:
+
+- **A look for a newer release makes two requests to the GitHub API instead of one**, the second for the list of releases the notes come from. It is still one look per interval.
+- **The file that keeps the time of the last look holds its result on a second line.** A release before v5.3.1 that reads it writes a warning once and counts the interval from its start.
+
 # v5.3.0
 
 ## Add/fix features:
