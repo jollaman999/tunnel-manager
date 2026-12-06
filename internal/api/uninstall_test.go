@@ -1346,3 +1346,214 @@ func TestAWrongPasswordDoesNotHoldTheUninstallBack(t *testing.T) {
 		}
 	}
 }
+
+// uninstallRouterToken is the API token the route tests send. It carries the
+// operations scope, which is what opens the uninstall to a token.
+const uninstallRouterToken = apiTokenPrefix + "uninstall-route-test-token" // hook:allow
+
+// uninstallRouter is the uninstall hung the way main hangs it: on the /api
+// group behind the session middleware, with the login beside it to open a
+// session with. The handler tests above call the handler itself and never see
+// what the middleware does with a request before the handler is reached.
+type uninstallRouter struct {
+	e       *echo.Echo
+	cookies []*http.Cookie
+}
+
+// newUninstallRouter builds the route on the database of h and opens a session
+// on it. underWay is what the middleware is told an uninstall is under way by,
+// which is h.UnderWay in main.
+func newUninstallRouter(t *testing.T, inst *installation, h *UninstallHandler, db *gorm.DB,
+	underWay func() bool) *uninstallRouter {
+	t.Helper()
+
+	err := db.AutoMigrate(&models.APIToken{})
+	if err != nil {
+		t.Fatalf("failed to migrate the tokens: %v", err)
+	}
+
+	err = db.Create(&models.APIToken{Name: "script", Hash: hashAPIToken(uninstallRouterToken),
+		Scopes: TokenScopeOperations}).Error
+	if err != nil {
+		t.Fatalf("failed to write the token: %v", err)
+	}
+
+	authHandler := NewAuthHandler(db, zap.NewNop(), filepath.Join(inst.dir, "initial"))
+	authHandler.WatchUninstall(underWay)
+
+	e := echo.New()
+	e.Use(middleware.Recover())
+
+	g := e.Group("/api")
+	g.Use(authHandler.RequireSession())
+	g.POST("/login", authHandler.Login)
+	g.POST("/uninstall", h.Uninstall)
+
+	cookies := csrfLoginCookies(t, e, loginBody(t, "operator", uninstallPassword))
+
+	return &uninstallRouter{e: e, cookies: cookies}
+}
+
+// withSession sends an uninstall on the session the router opened.
+func (r *uninstallRouter) withSession(password string) *httptest.ResponseRecorder {
+	return do(r.e, http.MethodPost, "/api/uninstall", `{"password":"`+password+`"}`, r.cookies...)
+}
+
+// withToken sends an uninstall with the API token and no session.
+func (r *uninstallRouter) withToken(password string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/uninstall",
+		strings.NewReader(`{"password":"`+password+`"}`))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	req.Header.Set(echo.HeaderAuthorization, bearerScheme+" "+uninstallRouterToken)
+
+	rec := httptest.NewRecorder()
+	r.e.ServeHTTP(rec, req)
+
+	return rec
+}
+
+// withNothing sends an uninstall with neither a session nor a token.
+func (r *uninstallRouter) withNothing(password string) *httptest.ResponseRecorder {
+	return do(r.e, http.MethodPost, "/api/uninstall", `{"password":"`+password+`"}`)
+}
+
+// TestAnUninstallAfterTheOneThatRanIsRefusedAsRunningOnTheRoute is the second
+// press of TestAnUninstallAfterTheOneThatRanIsRefusedAsRunning sent through the
+// session middleware, which is where a press from the screen or a script goes.
+// The middleware reads the account and the token from the database the first
+// uninstall has closed, so it is what answers the second one, and what it
+// answers has to be the conflict and not that the account could not be read.
+// It is answered before any credential is looked at, since none can be checked
+// against a database that is gone.
+func TestAnUninstallAfterTheOneThatRanIsRefusedAsRunningOnTheRoute(t *testing.T) {
+	inst := newInstallation(t)
+	h, steps, _, db := newUninstallHandler(t, inst)
+	exits := countExits(h)
+	r := newUninstallRouter(t, inst, h, db, h.UnderWay)
+
+	first := r.withSession(uninstallPassword)
+	if first.Code != http.StatusOK {
+		t.Fatalf("the first POST /api/uninstall = %d (%s), want %d", first.Code, first.Body.String(),
+			http.StatusOK)
+	}
+
+	for _, sent := range []struct {
+		name string
+		rec  *httptest.ResponseRecorder
+	}{
+		{"on the session", r.withSession(uninstallPassword)},
+		{"with a token", r.withToken(uninstallPassword)},
+		{"with no session and no token", r.withNothing(uninstallPassword)},
+		{"with a wrong password", r.withSession("not the password")}, // hook:allow
+	} {
+		if sent.rec.Code != http.StatusConflict || errorCodeOf(t, sent.rec) != errUninstallRunning {
+			t.Errorf("a later POST /api/uninstall %s = %d (%s), want %d with error_code %q", sent.name,
+				sent.rec.Code, sent.rec.Body.String(), http.StatusConflict, errUninstallRunning)
+		}
+	}
+
+	if taken := stepsTaken(steps)["tunnels"]; taken != 1 {
+		t.Fatalf("the tunnels were stopped %d times, want once", taken)
+	}
+
+	time.Sleep(4 * h.exitAfter)
+
+	if exits.Load() != 1 {
+		t.Fatalf("the process was ended %d times, want once", exits.Load())
+	}
+}
+
+// TestAnUninstallTheMiddlewareLetThroughBeforeTheCloseIsRefusedAsRunning is a
+// call that was looked at a moment before the first uninstall took its place,
+// and whose read of the database came after that one closed it. The read fails
+// because of the uninstall and not on its own, so the answer is the conflict.
+func TestAnUninstallTheMiddlewareLetThroughBeforeTheCloseIsRefusedAsRunning(t *testing.T) {
+	inst := newInstallation(t)
+	h, _, _, db := newUninstallHandler(t, inst)
+	countExits(h)
+
+	var looked atomic.Int32
+
+	r := newUninstallRouter(t, inst, h, db, func() bool {
+		return looked.Add(1) > 1
+	})
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("failed to reach the connection pool: %v", err)
+	}
+
+	err = sqlDB.Close()
+	if err != nil {
+		t.Fatalf("failed to close the database: %v", err)
+	}
+
+	for _, sent := range []struct {
+		name string
+		send func(string) *httptest.ResponseRecorder
+	}{
+		{"on the session", r.withSession},
+		{"with a token", r.withToken},
+	} {
+		looked.Store(0)
+
+		rec := sent.send(uninstallPassword)
+		if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != errUninstallRunning {
+			t.Errorf("POST /api/uninstall %s with the database closed under it = %d (%s), want %d "+
+				"with error_code %q", sent.name, rec.Code, rec.Body.String(), http.StatusConflict,
+				errUninstallRunning)
+		}
+	}
+}
+
+// TestUninstallsSentApartOnTheRouteRunOnce is two presses a little apart, on
+// one session and through the middleware. A second press that lands while the
+// first is still checking its password, or after the first closed the
+// database, is answered with the conflict whatever the gap.
+func TestUninstallsSentApartOnTheRouteRunOnce(t *testing.T) {
+	for _, gap := range []time.Duration{0, 25 * time.Millisecond, 50 * time.Millisecond,
+		100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond, time.Second} {
+		inst := newInstallation(t)
+		h, steps, _, db := newUninstallHandler(t, inst)
+		countExits(h)
+		r := newUninstallRouter(t, inst, h, db, h.UnderWay)
+
+		answers := make([]*httptest.ResponseRecorder, 2)
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			answers[0] = r.withSession(uninstallPassword)
+		}()
+
+		time.Sleep(gap)
+
+		answers[1] = r.withSession(uninstallPassword)
+
+		<-done
+
+		ran, refused := 0, 0
+
+		for i, rec := range answers {
+			switch {
+			case rec.Code == http.StatusOK:
+				ran++
+			case rec.Code == http.StatusConflict && errorCodeOf(t, rec) == errUninstallRunning:
+				refused++
+			default:
+				t.Errorf("gap %v: call %d answered %d (%s), want %d or %d with error_code %q", gap, i+1,
+					rec.Code, rec.Body.String(), http.StatusOK, http.StatusConflict, errUninstallRunning)
+			}
+		}
+
+		if ran != 1 || refused != 1 {
+			t.Errorf("gap %v: two uninstalls answered %d and %d, want one %d and one %d", gap,
+				answers[0].Code, answers[1].Code, http.StatusOK, http.StatusConflict)
+		}
+
+		if taken := stepsTaken(steps)["tunnels"]; taken != 1 {
+			t.Errorf("gap %v: the tunnels were stopped %d times, want once", gap, taken)
+		}
+	}
+}

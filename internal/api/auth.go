@@ -27,9 +27,10 @@ import (
 // that is added separately and a request for a path with no route at all still
 // has to be answered the same way.
 const (
-	loginPath  = "/api/login"
-	logoutPath = "/api/logout"
-	setupPath  = "/api/setup"
+	loginPath     = "/api/login"
+	logoutPath    = "/api/logout"
+	setupPath     = "/api/setup"
+	uninstallPath = "/api/uninstall"
 )
 
 // sessionCookieName is the cookie the session token is carried in. It is the
@@ -438,6 +439,13 @@ type AuthHandler struct {
 	// on: a header anyone can send is only worth reading when the operator has
 	// said that a proxy they run is the only thing that can send it.
 	trustProxyHeaders bool
+	// uninstallUnderWay reports whether an uninstall got past its password and
+	// is stopping and removing things. An uninstall sent while it is on is
+	// answered with the conflict before the middleware reads anything, because
+	// what it would read the session's account and the token from is the
+	// database that uninstall closes. It is nil where nothing was handed in,
+	// and nothing is answered early then.
+	uninstallUnderWay func() bool
 }
 
 func NewAuthHandler(db *gorm.DB, logger *zap.Logger, initialPasswordFile string) *AuthHandler {
@@ -459,6 +467,34 @@ func NewAuthHandler(db *gorm.DB, logger *zap.Logger, initialPasswordFile string)
 // the flag is never written while a request is reading it.
 func (h *AuthHandler) TrustProxyHeaders(trust bool) {
 	h.trustProxyHeaders = trust
+}
+
+// WatchUninstall hands the middleware what says an uninstall is under way,
+// which is UninstallHandler.UnderWay. It is a call of its own for the reason
+// TrustProxyHeaders is, and it is meant to be called at the startup in the same
+// way, before anything is listening.
+func (h *AuthHandler) WatchUninstall(underWay func() bool) {
+	h.uninstallUnderWay = underWay
+}
+
+// uninstallRunning reports whether the request is an uninstall sent while
+// another one is under way.
+//
+// It is answered with the conflict whatever credential the request carries or
+// lacks. A credential cannot be checked any more by then: the session's account
+// and the token are read from the database the running uninstall closes. What
+// the answer tells a client that has none is that the process is going away,
+// which the port going quiet a few seconds later tells it as well.
+func (h *AuthHandler) uninstallRunning(c *echo.Context) bool {
+	if h.uninstallUnderWay == nil {
+		return false
+	}
+
+	if c.Request().Method != http.MethodPost || c.Request().URL.Path != uninstallPath {
+		return false
+	}
+
+	return h.uninstallUnderWay()
 }
 
 type loginRequest struct {
@@ -998,6 +1034,12 @@ func (h *AuthHandler) RequireSession() echo.MiddlewareFunc {
 				return next(c)
 			}
 
+			// An uninstall behind one that is under way is answered before
+			// any credential is read. uninstallRunning says why.
+			if h.uninstallRunning(c) {
+				return failure(c, http.StatusConflict, errUninstallRunning)
+			}
+
 			// A request that brings an API token is served on the token alone,
 			// whatever cookies it carries as well. The top of token.go says
 			// why the key of a session is not asked of it.
@@ -1032,6 +1074,13 @@ func (h *AuthHandler) RequireSession() echo.MiddlewareFunc {
 			// holds is the one from before.
 			user, err := h.readUser(userID)
 			if err != nil {
+				// An uninstall that took its place after the check above can
+				// have closed the database under this read. The read did not
+				// fail on its own then, and the answer is the conflict.
+				if h.uninstallRunning(c) {
+					return failure(c, http.StatusConflict, errUninstallRunning)
+				}
+
 				h.logger.Error("failed to read the account", logid.AccountReadFailed.Field(), zap.Error(err))
 				return failure(c, http.StatusInternalServerError, errAccountReadFailed)
 			}

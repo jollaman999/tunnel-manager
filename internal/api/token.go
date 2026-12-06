@@ -328,6 +328,12 @@ func (h *AuthHandler) serveToken(c *echo.Context, next echo.HandlerFunc, token s
 
 	result := h.db.Where("hash = ?", hashAPIToken(token)).Limit(1).Find(&found)
 	if result.Error != nil {
+		// RequireSession says why an uninstall is answered with the conflict
+		// when the database was closed under it.
+		if h.uninstallRunning(c) {
+			return failure(c, http.StatusConflict, errUninstallRunning)
+		}
+
 		h.logger.Error("failed to read the API tokens", logid.TokenReadFailed.Field(), zap.Error(result.Error))
 		return failure(c, http.StatusInternalServerError, errTokenReadFailed)
 	}
@@ -364,6 +370,10 @@ func (h *AuthHandler) serveToken(c *echo.Context, next echo.HandlerFunc, token s
 	// row, so the token names no account of its own.
 	user, err := h.readUser()
 	if err != nil {
+		if h.uninstallRunning(c) {
+			return failure(c, http.StatusConflict, errUninstallRunning)
+		}
+
 		h.logger.Error("failed to read the account", logid.AccountReadFailed.Field(), zap.Error(err))
 		return failure(c, http.StatusInternalServerError, errAccountReadFailed)
 	}

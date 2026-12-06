@@ -2647,6 +2647,10 @@ func serve() bool {
 			UpdateCheckFile:     updateCheckPath(updateDataDir),
 			InstallReportFile:   installReportPath(databaseFile, false),
 		}, beginUninstall, install.RemoveThisService, closeLog, endAfterUninstall)
+	// The session middleware is told when that uninstall is under way, so that
+	// an uninstall sent behind it is answered with the conflict before the
+	// middleware reads the database it closes.
+	authHandler.WatchUninstall(uninstallHandler.UnderWay)
 	// The restart is handed the shutdown above and what this build can do about
 	// coming back. canReexec and serviceStartsAgain are asked here, in the one
 	// place that knows it is the process, rather than in the handler: the

@@ -3025,7 +3025,7 @@
                         }
                     },
                     "409": {
-                        "description": "Another uninstall got past its password first and is under way. This one stopped nothing and removed nothing",
+                        "description": "Another uninstall got past its password first and is under way. This one stopped nothing and removed nothing. It is answered before the session or the token is looked at, since the database they are checked against is being closed",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }

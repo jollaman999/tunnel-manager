@@ -159,6 +159,16 @@ func NewUninstallHandler(db *gorm.DB, logger *zap.Logger, manager tunnelStopper,
 	}
 }
 
+// UnderWay reports whether an uninstall got past its password and is stopping
+// and removing things, which it goes on reporting until the process ends. The
+// session middleware is handed it through AuthHandler.WatchUninstall, because
+// it reads the database ahead of this handler, and an uninstall sent behind
+// the running one would otherwise be answered that the account could not be
+// read instead of with the conflict.
+func (h *UninstallHandler) UnderWay() bool {
+	return h.begun.Load()
+}
+
 // uninstallRequest is what the screen sends. The password of the account is
 // asked for again because a session that is open on an unattended screen is
 // otherwise one click away from removing the installation.
@@ -281,7 +291,7 @@ type uninstallResult struct {
 // @Param   body  body  api.uninstallRequest  true  "The account password"
 // @Success  200  {object}  models.Response{data=api.uninstallResult}
 // @Failure  401  {object}  api.errorBody  "The password does not open this account. Nothing was stopped and nothing was removed"
-// @Failure  409  {object}  api.errorBody  "Another uninstall got past its password first and is under way. This one stopped nothing and removed nothing"
+// @Failure  409  {object}  api.errorBody  "Another uninstall got past its password first and is under way. This one stopped nothing and removed nothing. It is answered before the session or the token is looked at, since the database they are checked against is being closed"
 // @Router       /uninstall [post]
 func (h *UninstallHandler) Uninstall(c *echo.Context) error {
 	var req uninstallRequest

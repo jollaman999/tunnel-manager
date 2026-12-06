@@ -2411,7 +2411,9 @@ goes on and every other one, sent beside it or in the seconds before the process
 ends, answers `409` with `error_code` `uninstall.running` and stops nothing. The
 place is taken only once the password has been checked, so a wrong password
 never holds it: the right one sent after it, or at the same moment, still goes
-through.
+through. Once one is under way, every `POST /api/uninstall` is answered `409`
+before its session or its token is looked at, and so is one that carries
+neither: the database they would be checked against is being closed.
 
 The order matters and is fixed: the reconcile loop is stopped first, because it
 is what starts tunnels again; then the tunnels come down, so no listener is left
