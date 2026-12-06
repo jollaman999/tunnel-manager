@@ -734,7 +734,7 @@
   "log.alert.dropped.text": "보낼 알림이 너무 많이 쌓여서 이 알림은 버렸습니다",
   "log.alert.mail_failed.text": "메일로 알림을 보내지 못했습니다",
   "log.alert.mail_sent.text": "메일로 알림을 보냈습니다",
-  "log.alert.settings_read_failed.text": "알림 설정을 읽지 못해서 연결 상태를 살피지 않았습니다",
+  "log.alert.settings_read_failed.text": "알림 설정을 읽지 못해서 읽을 수 있게 될 때까지 연결 상태를 살피지 않습니다. 같은 실패는 살필 때마다 남기지 않고 한 번만 남깁니다",
   "log.alert.test_failed.text": "시험 알림을 전달하지 못했습니다",
   "log.alert.test_sent.text": "시험 알림을 보냈습니다",
   "log.alert.up.text": "끊겼다고 알린 연결이 다시 연결돼서 알림을 보냅니다",

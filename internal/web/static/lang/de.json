@@ -734,7 +734,7 @@
   "log.alert.dropped.text": "zu viele Benachrichtigungen warten auf den Versand, diese wurde verworfen",
   "log.alert.mail_failed.text": "Benachrichtigung konnte nicht per E-Mail gesendet werden",
   "log.alert.mail_sent.text": "Benachrichtigung per E-Mail gesendet",
-  "log.alert.settings_read_failed.text": "die Benachrichtigungseinstellungen konnten nicht gelesen werden, daher wurde keine Verbindung geprüft",
+  "log.alert.settings_read_failed.text": "die Benachrichtigungseinstellungen konnten nicht gelesen werden, daher wird keine Verbindung geprüft, bis sie sich lesen lassen. Derselbe Fehler wird einmal protokolliert, nicht bei jeder Prüfung",
   "log.alert.test_failed.text": "eine Testbenachrichtigung wurde nicht zugestellt",
   "log.alert.test_sent.text": "Testbenachrichtigung gesendet",
   "log.alert.up.text": "eine als getrennt gemeldete Verbindung steht wieder, eine Benachrichtigung wird gesendet",

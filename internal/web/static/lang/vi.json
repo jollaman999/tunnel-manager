@@ -734,7 +734,7 @@
   "log.alert.dropped.text": "có quá nhiều cảnh báo đang chờ gửi, nên cảnh báo này bị bỏ",
   "log.alert.mail_failed.text": "không gửi được cảnh báo bằng thư",
   "log.alert.mail_sent.text": "đã gửi cảnh báo bằng thư",
-  "log.alert.settings_read_failed.text": "không đọc được cài đặt cảnh báo, nên không kiểm tra kết nối nào",
+  "log.alert.settings_read_failed.text": "không đọc được cài đặt cảnh báo, nên không kiểm tra kết nối nào cho đến khi đọc được. Cùng một lỗi chỉ được ghi một lần, không ghi ở mỗi lần kiểm tra",
   "log.alert.test_failed.text": "một cảnh báo thử không được gửi tới nơi",
   "log.alert.test_sent.text": "đã gửi cảnh báo thử",
   "log.alert.up.text": "một kết nối đã được báo là mất nay đã kết nối lại, đang gửi cảnh báo",

@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jollaman999/tunnel-manager/internal/logid"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // fakeForwards is what the watcher under test is told is running.
@@ -332,5 +335,70 @@ func TestSMTPAloneTurnsAlertsOn(t *testing.T) {
 
 	if !(Config{WebhookURL: "https://hooks.example.com/"}).Enabled() {
 		t.Fatal("a set with only a webhook reads as off")
+	}
+}
+
+// TestAFailedSettingsReadIsLoggedOncePerFailure drives scans one ScanInterval
+// apart against stored settings that do not open, the way they fail when the
+// key file in use is not the one they were sealed with. The read gives the same
+// answer every time, so it is said on the first scan and not again on every
+// one after it. A failure that reads differently is said once of its own, and
+// after a read that succeeds the old failure coming back is said again.
+func TestAFailedSettingsReadIsLoggedOncePerFailure(t *testing.T) {
+	doesNotOpen := errors.New("the stored webhook and mail settings do not open with the encryption key in use")
+	locked := errors.New("database is locked")
+
+	forwards := &fakeForwards{}
+	forwards.set(down("a"))
+
+	// readErrs is what the read of the settings fails with, by scan, and nil
+	// where it succeeds. perScan is how many lines saying it failed that scan
+	// is to write.
+	readErrs := []error{doesNotOpen, doesNotOpen, doesNotOpen, doesNotOpen, doesNotOpen, doesNotOpen,
+		locked, locked, nil, doesNotOpen, doesNotOpen}
+	perScan := []int{1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0}
+
+	var readErr error
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	w := NewWatcher(zap.New(core), forwards.read, func() (Config, error) {
+		if readErr != nil {
+			return Config{}, readErr
+		}
+
+		return webhookOn(), nil
+	}, nil, "tm.example.com")
+
+	start := time.Date(2026, time.December, 6, 1, 0, 0, 0, time.UTC)
+
+	for scan := range readErrs {
+		readErr = readErrs[scan]
+		w.Scan(start.Add(time.Duration(scan) * ScanInterval))
+
+		failed := 0
+
+		for _, entry := range logs.TakeAll() {
+			if entry.ContextMap()["log_id"] != string(logid.AlertSettingsReadFailed) {
+				continue
+			}
+
+			failed++
+
+			if entry.Level != zapcore.WarnLevel {
+				t.Errorf("scan %d: the failed read is logged at %s, want warn", scan, entry.Level)
+			}
+
+			if got := entry.ContextMap()["error"]; readErr == nil || got != readErr.Error() {
+				t.Errorf("scan %d: the failed read names %v, want %v", scan, got, readErr)
+			}
+		}
+
+		if failed != perScan[scan] {
+			t.Errorf("scan %d: the failed read was logged %d times, want %d", scan, failed, perScan[scan])
+		}
+
+		if readErr == nil && len(tracked(w)) != 1 {
+			t.Errorf("scan %d: a read that succeeds tracks %v, want the forward that is down", scan, tracked(w))
+		}
 	}
 }

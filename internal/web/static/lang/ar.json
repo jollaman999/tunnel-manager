@@ -734,7 +734,7 @@
   "log.alert.dropped.text": "تنبيهات كثيرة جدًا تنتظر الإرسال، فأُهمل هذا التنبيه",
   "log.alert.mail_failed.text": "تعذّر إرسال تنبيه بالبريد",
   "log.alert.mail_sent.text": "أُرسل تنبيه بالبريد",
-  "log.alert.settings_read_failed.text": "تعذّرت قراءة إعدادات التنبيه، فلم يُفحص أي اتصال",
+  "log.alert.settings_read_failed.text": "تعذّرت قراءة إعدادات التنبيه، فلن يُفحص أي اتصال حتى تمكن قراءتها. يُسجَّل الإخفاق نفسه مرة واحدة، لا في كل فحص",
   "log.alert.test_failed.text": "لم يُسلَّم تنبيه اختباري",
   "log.alert.test_sent.text": "أُرسل تنبيه اختباري",
   "log.alert.up.text": "عاد اتصال سبق التنبيه بانقطاعه، يُرسل تنبيه",

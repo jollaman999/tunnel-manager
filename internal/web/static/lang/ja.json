@@ -734,7 +734,7 @@
   "log.alert.dropped.text": "送信待ちの通知が多すぎるため、この通知は捨てました",
   "log.alert.mail_failed.text": "メールで通知を送れませんでした",
   "log.alert.mail_sent.text": "メールで通知を送りました",
-  "log.alert.settings_read_failed.text": "通知の設定を読めなかったので、接続の状態を確認しませんでした",
+  "log.alert.settings_read_failed.text": "通知の設定を読めないので、読めるようになるまで接続の状態を確認しません。同じ失敗は確認のたびではなく一度だけ記録します",
   "log.alert.test_failed.text": "テスト通知を届けられませんでした",
   "log.alert.test_sent.text": "テスト通知を送りました",
   "log.alert.up.text": "切断を通知した接続がつながり直したので、通知を送ります",

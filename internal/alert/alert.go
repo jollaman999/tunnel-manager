@@ -123,6 +123,18 @@ type Watcher struct {
 
 	outages map[string]*outage
 	queue   chan queued
+
+	// settingsReadFailure is the error the last read of the alert settings
+	// failed with and was logged, and empty after a read that succeeded.
+	//
+	// A read that fails gives the same answer on every scan until something
+	// changes: sealed settings that do not open with the encryption key in use
+	// stay that way for the life of the process, since the key is fixed and a
+	// save or an import reads them opened first and is refused. Logged on every
+	// scan, that is a line every few seconds saying nothing new. A failure is
+	// logged once, a failure that reads differently is logged afresh, and a
+	// read that succeeds lets it go, so the next failure is logged again.
+	settingsReadFailure string
 }
 
 // queued is an alert waiting to be sent, with the settings it is sent under.
@@ -182,12 +194,18 @@ func (w *Watcher) deliver(ctx context.Context) {
 func (w *Watcher) Scan(now time.Time) {
 	config, err := w.config()
 	if err != nil {
-		w.logger.Warn("failed to read the alert settings, so no forward was looked at",
-			logid.AlertSettingsReadFailed.Field(),
-			zap.Error(err))
+		if err.Error() != w.settingsReadFailure {
+			w.settingsReadFailure = err.Error()
+			w.logger.Warn("failed to read the alert settings, so no forward is looked at until they can be read. "+
+				"The same failure is logged once, not on every scan",
+				logid.AlertSettingsReadFailed.Field(),
+				zap.Error(err))
+		}
 
 		return
 	}
+
+	w.settingsReadFailure = ""
 
 	// With nowhere to send to, nothing is tracked either. An outage that began
 	// while alerts were off is counted from the scan that finds them on, so

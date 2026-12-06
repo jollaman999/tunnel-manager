@@ -734,7 +734,7 @@
   "log.alert.dropped.text": "há alertas demais esperando envio, então este foi descartado",
   "log.alert.mail_failed.text": "não foi possível enviar um alerta por e-mail",
   "log.alert.mail_sent.text": "alerta enviado por e-mail",
-  "log.alert.settings_read_failed.text": "não foi possível ler as configurações de alerta, então nenhuma conexão foi verificada",
+  "log.alert.settings_read_failed.text": "não foi possível ler as configurações de alerta, então nenhuma conexão é verificada até que elas possam ser lidas. A mesma falha é registrada uma vez, não a cada verificação",
   "log.alert.test_failed.text": "um alerta de teste não foi entregue",
   "log.alert.test_sent.text": "alerta de teste enviado",
   "log.alert.up.text": "uma conexão avisada como caída voltou a conectar, enviando um alerta",

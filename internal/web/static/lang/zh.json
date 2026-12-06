@@ -734,7 +734,7 @@
   "log.alert.dropped.text": "等待发送的告警太多，这条已丢弃",
   "log.alert.mail_failed.text": "无法通过邮件发送告警",
   "log.alert.mail_sent.text": "已通过邮件发送告警",
-  "log.alert.settings_read_failed.text": "无法读取告警设置，因此没有检查任何连接",
+  "log.alert.settings_read_failed.text": "无法读取告警设置，因此在能够读取之前不检查任何连接。同样的失败只记录一次，不会每次检查都记录",
   "log.alert.test_failed.text": "测试告警未送达",
   "log.alert.test_sent.text": "已发送测试告警",
   "log.alert.up.text": "已告警断开的连接重新连上，正在发送告警",

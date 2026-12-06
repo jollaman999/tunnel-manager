@@ -734,7 +734,7 @@
   "log.alert.dropped.text": "trop d'alertes attendent d'être envoyées, celle-ci a donc été abandonnée",
   "log.alert.mail_failed.text": "impossible d'envoyer une alerte par courriel",
   "log.alert.mail_sent.text": "alerte envoyée par courriel",
-  "log.alert.settings_read_failed.text": "impossible de lire les paramètres d'alerte, aucune connexion n'a donc été examinée",
+  "log.alert.settings_read_failed.text": "impossible de lire les paramètres d'alerte, aucune connexion n'est donc examinée tant qu'ils ne peuvent pas être lus. Le même échec est journalisé une seule fois, et non à chaque examen",
   "log.alert.test_failed.text": "une alerte de test n'a pas été remise",
   "log.alert.test_sent.text": "alerte de test envoyée",
   "log.alert.up.text": "une connexion signalée coupée est de nouveau établie, envoi d'une alerte",

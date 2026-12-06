@@ -734,7 +734,7 @@
   "log.alert.dropped.text": "too many alerts are waiting to be sent, so this one was dropped",
   "log.alert.mail_failed.text": "failed to send an alert by mail",
   "log.alert.mail_sent.text": "sent an alert by mail",
-  "log.alert.settings_read_failed.text": "failed to read the alert settings, so no forward was looked at",
+  "log.alert.settings_read_failed.text": "failed to read the alert settings, so no forward is looked at until they can be read. The same failure is logged once, not on every scan",
   "log.alert.test_failed.text": "a test alert was not delivered",
   "log.alert.test_sent.text": "sent a test alert",
   "log.alert.up.text": "a forward that was reported down is connected again, sending an alert",
