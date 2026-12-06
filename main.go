@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -1991,6 +1992,61 @@ func endOnServiceStop() {
 	})
 }
 
+// gcPercent and gcMemoryLimit are what the garbage collector runs with when
+// GOGC is not given.
+//
+// What a forwarded connection carries goes through x/crypto/ssh, which takes a
+// buffer of its own for every packet it reads, so a transfer leaves garbage at
+// the rate it moves bytes while what stays live is a few megabytes. At the
+// default of 100 the collector then runs every few megabytes moved, and on a
+// loopback transfer it was a fifth of the CPU the receiving side took. At 200
+// that CPU came down by about a sixth for a few megabytes more at the peak.
+// 400 took off a quarter, but with a thousand idle connections held open the
+// process kept three times the memory, for no more bytes moved.
+//
+// The limit is there because 200 lets the heap grow to three times what is
+// live, and what is live grows with the connections held open. It has to sit
+// well above anything live: the collector runs at once whenever the heap
+// reaches the limit, so a live heap close to it keeps the collector running
+// all the time, which on a loopback transfer cost thirty times the CPU. An idle
+// connection keeps about 80 kilobytes live, so a gigabyte is three times the
+// live heap of some four thousand of them, and the live heap of more than
+// ten thousand.
+const (
+	gcPercent     = 200
+	gcMemoryLimit = 1 << 30
+)
+
+// tuneGC sets the garbage collector to gcPercent and gcMemoryLimit, leaving
+// what the environment of the process gives it as it is. A GOGC that is given
+// leaves both alone, since the limit is there for the percent set here. A
+// GOMEMLIMIT that is given is kept under gcPercent, which only ever runs the
+// collector less often than the default under the same limit.
+func tuneGC() {
+	percent, limit := gcTuning(os.Getenv)
+	if percent > 0 {
+		debug.SetGCPercent(percent)
+	}
+	if limit > 0 {
+		debug.SetMemoryLimit(limit)
+	}
+}
+
+// gcTuning is what tuneGC sets, read through getenv: the percent and the limit,
+// each 0 where it is left to the runtime. A variable that is empty counts as
+// not given, the way the runtime reads it.
+func gcTuning(getenv func(string) string) (int, int64) {
+	if getenv("GOGC") != "" {
+		return 0, 0
+	}
+
+	if getenv("GOMEMLIMIT") != "" {
+		return gcPercent, 0
+	}
+
+	return gcPercent, gcMemoryLimit
+}
+
 // The general information the OpenAPI description carries. It sits above main
 // because that is the file `make openapi` points swag at, and swag reads the
 // general information from the file it was given and the operations from the
@@ -2065,6 +2121,8 @@ func endOnServiceStop() {
 // @description                 A request that carries one needs no session
 // @description                 and no X-CSRF-Token.
 func main() {
+	tuneGC()
+
 	if runningAsService() {
 		// Started by a service manager that expects a protocol of it, which is
 		// Windows and nowhere else. What the program does is the same; what is
