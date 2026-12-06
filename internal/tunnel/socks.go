@@ -702,7 +702,7 @@ func (p *socksTunnel) serve(conn net.Conn, client *ssh.Client, idleTimeout time.
 
 	_ = conn.SetDeadline(time.Time{})
 
-	joinConns(conn, remoteConn, idleTimeout, p.logger)
+	joinConns(conn, remoteConn, client, idleTimeout, p.logger)
 }
 
 // Start runs the proxy until Stop, and gives up early on the refusals that

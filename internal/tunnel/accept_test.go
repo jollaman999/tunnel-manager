@@ -337,7 +337,7 @@ func TestAcceptForwardEndsOnEveryError(t *testing.T) {
 
 		ended := make(chan error, 1)
 		go func() {
-			ended <- tun.acceptForward(listener)
+			ended <- tun.acceptForward(listener, nil)
 		}()
 
 		select {
@@ -441,7 +441,7 @@ func TestTheLimitIsSharedAcrossForwards(t *testing.T) {
 		_ = p.accept(proxyListener, nil, make(chan struct{}))
 	}()
 	go func() {
-		_ = tun.acceptForward(serviceListener)
+		_ = tun.acceptForward(serviceListener, nil)
 	}()
 	t.Cleanup(func() {
 		_ = proxyListener.Close()

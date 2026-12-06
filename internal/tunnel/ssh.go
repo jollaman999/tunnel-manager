@@ -465,14 +465,23 @@ const forwardProbeTimeout = 10 * time.Second
 // countingReader counts what was read from src, which is how forward tells a
 // connection that is idle from one that is merely slow. The count only has to
 // change while bytes flow, so a plain atomic add is enough.
+//
+// It also keeps whether reading src failed, which is how a copy that broke
+// tells a src that failed from a dst that did: the copy returns either error
+// alike.
 type countingReader struct {
-	src   io.Reader
-	moved *atomic.Int64
+	src        io.Reader
+	moved      *atomic.Int64
+	readFailed bool
 }
 
 func (r *countingReader) Read(p []byte) (int, error) {
 	n, err := r.src.Read(p)
 	r.moved.Add(int64(n))
+
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.readFailed = true
+	}
 
 	return n, err
 }
@@ -491,8 +500,8 @@ func isSelfClosed(err error) bool {
 // closed only its writing side is still waiting to receive, and returning on
 // the first of the two copies would close the connection under that answer.
 // idleTimeout bounds a connection on which nothing moves at all, see
-// forwardIdleTimeout.
-func (t *SSHTunnel) forward(localConn net.Conn, idleTimeout time.Duration) {
+// forwardIdleTimeout. client is the SSH connection localConn came over.
+func (t *SSHTunnel) forward(localConn net.Conn, client *ssh.Client, idleTimeout time.Duration) {
 	defer func() {
 		_ = localConn.Close()
 	}()
@@ -511,21 +520,37 @@ func (t *SSHTunnel) forward(localConn net.Conn, idleTimeout time.Duration) {
 		_ = remoteConn.Close()
 	}()
 
-	joinConns(localConn, remoteConn, idleTimeout, t.logger)
+	joinConns(remoteConn, localConn, client, idleTimeout, t.logger)
 }
 
-// joinConns carries bytes between the two connections until both directions
-// have ended, the way forward describes, and is shared with the local forwards,
-// which join the same two kinds of connection the other way round. It closes
-// both where nothing more can be carried, and leaves closing them on the way out
-// to the caller.
-func joinConns(localConn, remoteConn net.Conn, idleTimeout time.Duration, logger *zap.Logger) {
+// joinConns carries bytes between conn, a connection of this machine, and
+// channel, a channel of client, until both directions have ended, the way
+// forward describes. It is shared with the local forwards and the SOCKS5
+// proxies, which join the same two kinds of connection the other way round. It
+// closes both where nothing more can be carried, and leaves closing them on
+// the way out to the caller.
+func joinConns(conn, channel net.Conn, client *ssh.Client, idleTimeout time.Duration, logger *zap.Logger) {
+	under := clientUnder(client)
+
 	// closeBoth ends the connection in both directions. It is called where
 	// nothing can be carried any further, and it is also what releases a copy
 	// that is blocked in a read.
 	closeBoth := func() {
-		_ = localConn.Close()
-		_ = remoteConn.Close()
+		_ = conn.Close()
+		_ = channel.Close()
+	}
+
+	// cutOff is closeBoth for a stream the SSH connection went away under.
+	// conn is closed with a reset rather than the end of its stream: what came
+	// through before the loss is not the whole of what was sent, and a peer
+	// handed an orderly end would take it for the whole. A reset is the one
+	// thing a TCP peer reads as a stream that broke.
+	cutOff := func() {
+		if tcp, ok := conn.(interface{ SetLinger(sec int) error }); ok {
+			_ = tcp.SetLinger(0)
+		}
+
+		closeBoth()
 	}
 
 	var moved atomic.Int64
@@ -536,15 +561,47 @@ func joinConns(localConn, remoteConn net.Conn, idleTimeout time.Duration, logger
 			ended <- struct{}{}
 		}()
 
-		_, err := io.Copy(dst, &countingReader{src: src, moved: &moved})
+		reader := &countingReader{src: src, moved: &moved}
+
+		_, err := io.Copy(dst, reader)
 		if err != nil && !errors.Is(err, io.EOF) {
-			if !isSelfClosed(err) {
+			selfClosed := isSelfClosed(err)
+			if !selfClosed {
 				logger.Debug("copy error", logid.TunnelForwardCopyFailed.Field(), zap.Error(err))
 			}
 
 			// The stream broke. What is left of it cannot be delivered, and
 			// the other direction has no peer left to deliver it to either.
+			//
+			// Where the channel is what failed, the SSH connection failed
+			// under it: a channel fails a read or a write other than at its
+			// end only with an error of writing to the connection, a read
+			// included, since a read hands the window back with a write
+			// (x/crypto/ssh, channel.ReadExtended). That write can fail
+			// before the read of the connection does, so the record of the
+			// read is not there yet. conn is told the stream broke, as cutOff
+			// describes, then and wherever the connection is gone.
+			channelFailed := !selfClosed && (src == channel) == reader.readFailed
+			if under != nil && (channelFailed || under.readEnded()) {
+				cutOff()
+
+				return
+			}
+
 			closeBoth()
+
+			return
+		}
+
+		// A channel reads as ended both when the far end ended it and when
+		// the SSH connection went away, since the library ends every channel
+		// of a connection it stops reading (x/crypto/ssh, mux.loop). Only the
+		// first is the end of the stream. The connection underneath records
+		// that its read failed before the library stops reading, so by the
+		// time the channel reads as ended the record tells the two apart
+		// (watchedConn).
+		if src == channel && under.readEnded() {
+			cutOff()
 
 			return
 		}
@@ -567,8 +624,8 @@ func joinConns(localConn, remoteConn net.Conn, idleTimeout time.Duration, logger
 		_ = dstHalf.CloseWrite()
 	}
 
-	go copyOneWay(localConn, remoteConn)
-	go copyOneWay(remoteConn, localConn)
+	go copyOneWay(conn, channel)
+	go copyOneWay(channel, conn)
 
 	timer := time.NewTimer(idleTimeout)
 	defer timer.Stop()
@@ -919,10 +976,22 @@ func dialFirstHop(hop sshHop) (*ssh.Client, net.Conn, error) {
 // messages to the connection under that channel and none to the channel, so a
 // read here comes from the hop itself and not from a Host on the way to it.
 // sendKeepalive reads the time from the last hop of a route.
+//
+// It also keeps whether a read of it failed, which joinConns asks of the last
+// hop. The SSH connection reads from nothing else, so a failed read is that
+// connection ending: the far end dropping it, the connection under a later hop
+// ending with the hop before it, or this side closing it, which fails the read
+// in progress. The record is set before the read returns, and the library
+// stops reading on that error and only then ends the channels of the
+// connection (x/crypto/ssh, handshakeTransport.readLoop closing incoming,
+// mux.loop ending every channel once its read fails), so a channel that reads
+// as ended because the connection went away finds the record already there.
 type watchedConn struct {
 	net.Conn
 	// lastRead is when the last read returned bytes, on readClock.
 	lastRead atomic.Int64
+	// failed is whether a read returned an error.
+	failed atomic.Bool
 }
 
 func (c *watchedConn) Read(b []byte) (int, error) {
@@ -930,8 +999,18 @@ func (c *watchedConn) Read(b []byte) (int, error) {
 	if n > 0 {
 		c.lastRead.Store(int64(readClock()))
 	}
+	if err != nil {
+		c.failed.Store(true)
+	}
 
 	return n, err
+}
+
+// readEnded reports whether a read of the connection failed. A nil connection
+// is one a client not built by dialHop runs over, which keeps no record, and
+// reports it never did.
+func (c *watchedConn) readEnded() bool {
+	return c != nil && c.failed.Load()
 }
 
 // sinceLastRead is how long ago the connection last read anything.
@@ -954,6 +1033,21 @@ func readClock() time.Duration {
 type watchedClientConn struct {
 	ssh.Conn
 	under *watchedConn
+}
+
+// clientUnder is the watchedConn client runs over, or nil for a client that
+// was not built on one, a nil client included.
+func clientUnder(client *ssh.Client) *watchedConn {
+	if client == nil {
+		return nil
+	}
+
+	watched, ok := client.Conn.(*watchedClientConn)
+	if !ok {
+		return nil
+	}
+
+	return watched.under
 }
 
 // newWatchedClient is ssh.NewClient for a connection run over under.
@@ -1433,7 +1527,7 @@ func (t *SSHTunnel) acceptForwards(m *Manager, tunnel *models.Tunnel, client *ss
 		go func(listener net.Listener) {
 			defer accepting.Done()
 
-			ends <- t.acceptForward(listener)
+			ends <- t.acceptForward(listener, client)
 		}(listener)
 	}
 
@@ -1505,13 +1599,13 @@ func (t *SSHTunnel) acceptForwards(m *Manager, tunnel *models.Tunnel, client *ss
 // the error of writing the confirmation of the channel, which the transport
 // keeps and returns for every write after it (handshakeTransport.writeError).
 // Both are the connection gone, and returning them is what starts the
-// reconnect.
-func (t *SSHTunnel) acceptForward(listener net.Listener) error {
+// reconnect. client is the SSH connection the listener is of.
+func (t *SSHTunnel) acceptForward(listener net.Listener, client *ssh.Client) error {
 	return acceptLoop{
 		limit: t.conns.orShared(),
 		over:  t.closedOverLimit,
 		serve: func(conn net.Conn) {
-			t.forward(conn, forwardIdleTimeout)
+			t.forward(conn, client, forwardIdleTimeout)
 		},
 	}.run(listener)
 }

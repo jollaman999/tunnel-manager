@@ -534,7 +534,7 @@ func (f *localTunnel) forward(localConn net.Conn, client *ssh.Client, idleTimeou
 		_ = remoteConn.Close()
 	}()
 
-	joinConns(localConn, remoteConn, idleTimeout, f.logger)
+	joinConns(localConn, remoteConn, client, idleTimeout, f.logger)
 }
 
 // probeLocalForwardReach reports whether the target answers a connection

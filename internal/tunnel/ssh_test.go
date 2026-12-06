@@ -1968,7 +1968,7 @@ func runForward(t *testing.T, tun *SSHTunnel, deadline time.Time) (net.Conn, <-c
 	returned := make(chan struct{})
 	go func() {
 		defer close(returned)
-		tun.forward(tunnelSide, forwardIdleTimeout)
+		tun.forward(tunnelSide, nil, forwardIdleTimeout)
 	}()
 
 	return remoteSide, returned
@@ -2021,7 +2021,7 @@ func runForwardOverTCP(t *testing.T, tun *SSHTunnel, deadline time.Time, idleTim
 	returned := make(chan struct{})
 	go func() {
 		defer close(returned)
-		tun.forward(tunnelSide, idleTimeout)
+		tun.forward(tunnelSide, nil, idleTimeout)
 	}()
 
 	tcp, ok := remoteSide.(*net.TCPConn)
