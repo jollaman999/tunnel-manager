@@ -324,8 +324,13 @@ exists at all.
 **The monitor waits as long as the monitoring interval for the keepalive
 reply**, and never less than 3 seconds. The SSH server answers the keepalive
 behind whatever traffic the connection is carrying, so a live server on a busy
-link can take a while. A reply that does not arrive in that time closes the
-connection and it is built again.
+link can take a while. **What the server sends meanwhile counts as an answer
+as well**: the wait goes on while data keeps arriving on the connection, so a
+bulk transfer on a slow link that holds the reply back for longer than the
+interval does not drop a connection that is alive. When neither the reply nor
+anything else has arrived for that long, the connection is closed and built
+again. Over a jump route only what arrives from the Host at the end counts, not
+what a jump host sends.
 
 **A connection that keeps failing waits longer each time.** The first wait
 before it is tried again is the monitoring interval, and every failure in a row

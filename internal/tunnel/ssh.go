@@ -238,7 +238,9 @@ const minMonitorCheckTimeout = 3 * time.Second
 // the forwarded traffic on the same connection, and its reply behind what the
 // server sends back, so on a busy or slow link a live server can take a while
 // to answer. One interval, and never less than minMonitorCheckTimeout, gives
-// it that time without adding a setting of its own.
+// it that time without adding a setting of its own. On a link slow enough that
+// the queue takes longer than that, what the server keeps sending meanwhile is
+// what shows it is there (sendKeepalive).
 func monitorCheckTimeout(interval time.Duration) time.Duration {
 	if interval < minMonitorCheckTimeout {
 		return minMonitorCheckTimeout
@@ -247,11 +249,24 @@ func monitorCheckTimeout(interval time.Duration) time.Duration {
 	return interval
 }
 
-// sendKeepalive asks the SSH server for a reply and gives up after timeout.
+// sendKeepalive asks the SSH server for a reply and gives up once timeout has
+// passed with neither the reply nor anything else arriving from the server.
 // SendRequest waits on a channel the connection's read loop fills and offers no
 // way to stop waiting, so it runs on a goroutine of its own and the wait here is
 // on a timer. A peer that neither answers nor refuses would otherwise hold the
 // call until TCP gives up retransmitting, which takes minutes.
+//
+// The reply is not the only sign of a live server. On a slow link carrying a
+// bulk transfer the request waits behind the forwarded data on its way out and
+// the reply behind it on its way back, and that queue can take longer than any
+// timeout short enough to notice a dead link soon. Whatever the connection
+// reads while the reply is awaited came from the server, so the wait goes on
+// while it keeps reading, and ends timeout after the last read, which is what
+// OpenSSH's ServerAliveInterval does with the traffic it sees. A link that went
+// silent gets no longer than it did before: a server that sends nothing after
+// the request is given up on timeout after it, and one that stops sending
+// during the wait timeout after its last bytes. A client that was not built by
+// dialHop has no record of its reads, and only the reply counts for it.
 //
 // No deadline goes on the connection underneath. A deadline there applies to
 // every write in progress, the forwarded traffic the client carries included,
@@ -261,6 +276,8 @@ func monitorCheckTimeout(interval time.Duration) time.Duration {
 // ends the read loop and fails a write that is still waiting, so SendRequest
 // returns and the goroutine does not outlive the client.
 func sendKeepalive(client *ssh.Client, timeout time.Duration) error {
+	watched, _ := client.Conn.(*watchedClientConn)
+
 	result := make(chan error, 1)
 	go func() {
 		_, _, err := client.SendRequest("keepalive@tunnel", true, nil)
@@ -270,12 +287,21 @@ func sendKeepalive(client *ssh.Client, timeout time.Duration) error {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
-	select {
-	case err := <-result:
-		return err
-	case <-timer.C:
-		_ = client.Close()
-		return fmt.Errorf("no reply to the keepalive within %v", timeout)
+	for {
+		select {
+		case err := <-result:
+			return err
+		case <-timer.C:
+			if watched != nil {
+				if quiet := watched.under.sinceLastRead(); quiet < timeout {
+					timer.Reset(timeout - quiet)
+					continue
+				}
+			}
+
+			_ = client.Close()
+			return fmt.Errorf("no reply to the keepalive and nothing received within %v", timeout)
+		}
 	}
 }
 
@@ -801,7 +827,8 @@ func dialHop(through *ssh.Client, hop sshHop) (*ssh.Client, net.Conn, error) {
 		return nil, nil, err
 	}
 
-	conn := &chainedConn{Conn: channel, through: through}
+	chained := &chainedConn{Conn: channel, through: through}
+	conn := &watchedConn{Conn: chained}
 
 	// A channel takes no deadline (x/crypto/ssh, chanConn.SetReadDeadline), so
 	// the handshake is bounded by closing what it runs on once the timeout
@@ -845,9 +872,9 @@ func dialHop(through *ssh.Client, hop sshHop) (*ssh.Client, net.Conn, error) {
 		return nil, nil, err
 	}
 
-	conn.owned.Store(true)
+	chained.owned.Store(true)
 
-	return ssh.NewClient(c, chans, reqs), conn, nil
+	return newWatchedClient(c, chans, reqs, conn), conn, nil
 }
 
 // dialFirstHop connects to the hop this machine reaches on its own.
@@ -867,7 +894,9 @@ func dialFirstHop(hop sshHop) (*ssh.Client, net.Conn, error) {
 		}
 	}
 
-	c, chans, reqs, err := ssh.NewClientConn(conn, hop.addr, hop.config)
+	watched := &watchedConn{Conn: conn}
+
+	c, chans, reqs, err := ssh.NewClientConn(watched, hop.addr, hop.config)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -879,7 +908,58 @@ func dialFirstHop(hop sshHop) (*ssh.Client, net.Conn, error) {
 		return nil, nil, err
 	}
 
-	return ssh.NewClient(c, chans, reqs), conn, nil
+	return newWatchedClient(c, chans, reqs, watched), watched, nil
+}
+
+// watchedConn is the connection the SSH connection to a hop runs over, keeping
+// the time it last read anything. What it reads is that hop's side of the SSH
+// connection and nothing else: for the first hop it is the TCP connection, and
+// for a hop after it the channel the hop before it opened, which carries the
+// bytes of the hop at its far end alone. A Host passed through adds its own
+// messages to the connection under that channel and none to the channel, so a
+// read here comes from the hop itself and not from a Host on the way to it.
+// sendKeepalive reads the time from the last hop of a route.
+type watchedConn struct {
+	net.Conn
+	// lastRead is when the last read returned bytes, on readClock.
+	lastRead atomic.Int64
+}
+
+func (c *watchedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if n > 0 {
+		c.lastRead.Store(int64(readClock()))
+	}
+
+	return n, err
+}
+
+// sinceLastRead is how long ago the connection last read anything.
+func (c *watchedConn) sinceLastRead() time.Duration {
+	return readClock() - time.Duration(c.lastRead.Load())
+}
+
+// readClockStart is what readClock counts from. Reading the time as a
+// duration since it keeps the monotonic clock, which a wall clock that is set
+// back or forward does not move.
+var readClockStart = time.Now()
+
+func readClock() time.Duration {
+	return time.Since(readClockStart)
+}
+
+// watchedClientConn is the ssh.Conn of a client built on a watchedConn. The
+// client holds it as its Conn, which is how sendKeepalive gets from the client
+// to the connection it reads from.
+type watchedClientConn struct {
+	ssh.Conn
+	under *watchedConn
+}
+
+// newWatchedClient is ssh.NewClient for a connection run over under.
+func newWatchedClient(c ssh.Conn, chans <-chan ssh.NewChannel, reqs <-chan *ssh.Request,
+	under *watchedConn) *ssh.Client {
+	return ssh.NewClient(&watchedClientConn{Conn: c, under: under}, chans, reqs)
 }
 
 // chainedConn is the channel a hop after the first runs over. Closing it
