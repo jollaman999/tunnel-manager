@@ -398,6 +398,15 @@ const forwardIdleTimeout = time.Hour
 // being allowed for but a backend that is not answering.
 const forwardDialTimeout = 10 * time.Second
 
+// forwardCopyStartSize and forwardCopyBufferSize are how much one direction
+// of a forwarded connection moves in one read and one write: the first while
+// little comes at a time, the second once a read fills the first, see
+// copyStream.
+const (
+	forwardCopyStartSize  = 32 << 10
+	forwardCopyBufferSize = 256 << 10
+)
+
 // The three readings models.Tunnel.ForwardReach carries. A forwarded port is
 // reachable from here, is not, or has not been measured yet, and the third is
 // a value of its own because a port nobody has tried must not read as one that
@@ -486,6 +495,45 @@ func (r *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// copyStream copies src to dst until src ends, which it reports as nil, or
+// either fails.
+//
+// It reads into a buffer of forwardCopyStartSize and moves to one of
+// forwardCopyBufferSize once a read fills it. Every read of a channel hands its
+// size back to the window of the channel (x/crypto/ssh, channel.adjustWindow)
+// and every write to a socket is a system call, so a bulk transfer costs less
+// CPU in larger pieces. A buffer is held for as long as its connection is open,
+// and most connections never carry that much at a time, so only one that does
+// is given the larger buffer. io.Copy is not used for the same reason: a
+// *net.TCPConn takes the copy over through its ReadFrom, which reads in pieces
+// of its own size.
+func copyStream(dst io.Writer, src io.Reader) error {
+	buf := make([]byte, forwardCopyStartSize)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			written, writeErr := dst.Write(buf[:n])
+			if writeErr != nil {
+				return writeErr
+			}
+			if written != n {
+				return io.ErrShortWrite
+			}
+
+			if n == len(buf) && len(buf) < forwardCopyBufferSize {
+				buf = make([]byte, forwardCopyBufferSize)
+			}
+		}
+
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
 // isSelfClosed reports whether a copy ended because forward closed the
 // connection under it. That is a teardown forward started itself, not a
 // failure of a peer, and logging it would make every closed connection look
@@ -563,7 +611,7 @@ func joinConns(conn, channel net.Conn, client *ssh.Client, idleTimeout time.Dura
 
 		reader := &countingReader{src: src, moved: &moved}
 
-		_, err := io.Copy(dst, reader)
+		err := copyStream(dst, reader)
 		if err != nil && !errors.Is(err, io.EOF) {
 			selfClosed := isSelfClosed(err)
 			if !selfClosed {
