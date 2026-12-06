@@ -1083,16 +1083,8 @@ func stopRace(t *testing.T, start func(port int) func()) int {
 		time.Sleep(time.Duration(i%30) * 100 * time.Microsecond)
 		stop()
 
-		// The attempt that kept the port closes it a moment after Stop
-		// returned. A port that is still held well after that is held by a
-		// listener of something else, which opened it in between the port
-		// being picked and being taken back, and says nothing about Stop.
-		if !portIsFree(port) {
-			time.Sleep(100 * time.Millisecond)
-
-			if portIsFree(port) {
-				held++
-			}
+		if heldAfterStop(t, port) {
+			held++
 		}
 	}
 
