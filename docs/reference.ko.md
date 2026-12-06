@@ -831,7 +831,7 @@ is available: neither $XDG_CONFIG_HOME nor $HOME are defined. Give -db an absolu
 ```bash
 git clone https://github.com/jollaman999/tunnel-manager.git
 cd tunnel-manager
-docker-compose up -d
+docker compose up -d
 ```
 
 이미지는 바이너리를 `-db /data/tunnel-manager.db` 로 띄우고, compose 파일이 `/data` 를

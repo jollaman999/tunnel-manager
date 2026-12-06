@@ -746,7 +746,7 @@ is available: neither $XDG_CONFIG_HOME nor $HOME are defined. Give -db an absolu
 ```bash
 git clone https://github.com/jollaman999/tunnel-manager.git
 cd tunnel-manager
-docker-compose up -d
+docker compose up -d
 ```
 
 镜像用 `-db /data/tunnel-manager.db` 启动这个可执行文件，compose 文件把 `/data` 绑到宿主机

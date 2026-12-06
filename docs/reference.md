@@ -974,7 +974,7 @@ the log file it opened, so the log always says which files are in use.
 ```bash
 git clone https://github.com/jollaman999/tunnel-manager.git
 cd tunnel-manager
-docker-compose up -d
+docker compose up -d
 ```
 
 The image starts the binary with `-db /data/tunnel-manager.db`, and the compose
