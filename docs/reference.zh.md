@@ -1088,13 +1088,27 @@ Settings 页面上按 PEM 显示它就是为了这个，那和服务器在握手
 （`certificate.account_password.required`）拒绝，打不开账号以 `401`
 （`certificate.account_password.wrong`）拒绝，这种情况太多则以 `429` 拒绝，用的是和登录相同的
 计数器。用令牌的请求也要发它。密码先于粘贴的内容核对，所以因密码被拒的应答不会透露证书的任何
-情况。下面的 **Make a new certificate** 不要求密码：它生成的密钥不会离开进程。
+情况。下面的 **Make a new certificate** 也要求密码。
 
 ### 更换证书
 
 Settings 页面上的 **Make a new certificate** 会把正在使用的那张换成另一张自签证书。这和
 第一次启动时生成的是同一套流程，所以新证书签给的是 Tunnel Manager 服务器**现在**响应的那些名字和地址，换了地址的机器要的正是这个。
 从脚本上做同一件事是 `POST /api/certificate/renew`。
+
+**每次都要求账号密码。** 新证书会取代正在使用的那张（即使那张是证书颁发机构签名的），而且没有人为它
+签名，所以在信任它之前，所有浏览器都会对这台服务器发出警告。访问服务器的人习惯了点过警告，正是想插在
+他们和服务器之间的人所需要的。页面在确认之后弹出密码输入框，脚本则在请求体里用 `account_password`
+发送。为空以 `400`（`certificate.renew.account_password.required`）拒绝，打不开账号以 `401`
+（`certificate.renew.account_password.wrong`）拒绝，这种情况太多则以 `429` 拒绝，用的是和登录相同的
+计数器。用令牌的请求也要发它。
+
+```bash
+curl -s -b cookies.txt -X POST "$BASE/api/certificate/renew" \
+  -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $CSRF" \
+  -d '{"account_password":"<账号密码>"}'
+```
 
 **不用重启。** 证书在每次握手时选择，所以下一个连接收到的就是新证书。指纹变了，随之有两件事：
 
@@ -1508,11 +1522,20 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" "$BASE/api/settings"
 | `logging_level` | 改为记录更少的级别，顺序是 `debug`、`info`、`warn`、`error`、`dpanic`、`panic`、`fatal` | 少记的那些行，正是能看出一个会话做过什么的行 |
 | `logging_file_max_backups`、`logging_file_max_age` | 从 `0` 改为某个数，或改为更小的数 | `0` 不会按这一项删除任何东西，所以任何数都比它保留得少 |
 | `logging_file_max_size` | 在 `logging_file_max_backups` 不为 `0` 时改为更小的大小，`0` 按 `100` 计 | 文件个数有上限时，文件越小留下的行越少。没有个数上限时，不论大小所有文件都会留下 |
+| `logging_file_path` | 改为任何别的路径 | 一直被关注的那个文件不再收到之后的任何一行。哪个文件有人在看，这边无从得知 |
 | `update_auto_install` | 从 `false` 改为 `true` | 它会安装发布并重启服务，这正是 **Install** 要求密码的事 |
+| `alert_after_sec` | 在设了 webhook 或邮件服务器时改为更长的时间 | 故障会更晚才知道，若在那之前结束就根本不知道 |
+| `alert_webhook_url` | 删除或替换已保存的地址 | 告警不再送到原来的地方 |
+| `smtp_host` | 删除或替换已保存的邮件服务器 | 邮件也一样 |
+| `smtp_port` | `smtp_host` 不变而改为别的端口 | 一样 |
+| `smtp_to` | `smtp_host` 不变而去掉某个地址 | 去掉的地址从此收不到故障告警 |
 
-**反方向的更改不要求密码**：打开 HTTPS、记录更多的级别、保留更多的个数或天数（包括 `0`），以及关闭
-自动安装。原样再发一遍已保存的值也不要求，所以把读到的内容原样发回的卡片，不弹输入框就能保存。更改
-比较的是请求到达时已保存的值，而不是页面读到的值。
+**反方向的更改不要求密码**：打开 HTTPS、记录更多的级别、保留更多的个数或天数（包括 `0`）、关闭
+自动安装、更短的告警时间、在原本没有时设置 webhook 或邮件服务器，以及往 `smtp_to` 里加地址。原样再发
+一遍已保存的值也不要求，所以把读到的内容原样发回的卡片（包括 webhook 框留空的情况），不弹输入框就能
+保存。更改比较的是请求到达时已保存的值，而不是页面读到的值。发件地址、连接安全、登录方式、邮件密码
+等其他邮件设置说的是怎么发而不是发到哪里，不要求密码；会把已保存的邮件密码发到别处的更改，改为要求
+`smtp_password`，参见[告警](#告警)。
 
 服务器回答需要密码时，页面会弹出输入框。脚本在同一个请求体里用 `account_password` 发送。不带它时
 以 `400`（`settings.account_password.required`）拒绝，并在 `error_args.settings` 里列出相关设置；
@@ -1529,7 +1552,7 @@ curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
 ```
 
 设置导入也会和这里已保存的值比较，对同样的更改要求密码，参见[导出与导入](#导出与导入)。
-注册自己的证书每次都要求，参见[注册自己的证书](#注册自己的证书)。
+注册自己的证书和重新生成证书每次都要求，参见[注册自己的证书](#注册自己的证书)和[更换证书](#更换证书)。
 
 ### 告警
 
@@ -2786,7 +2809,7 @@ Host 的地址一样，比较时不区分大小写，也不管 IP 地址怎么�
 | `POST` | `/api/settings/alert/test-webhook` | 把请求体里的设置叠加到已保存的设置上，向 webhook 发一条 `test` 告警。什么都不保存，见[告警](#告警) |
 | `POST` | `/api/settings/alert/test-smtp` | 用同样的方式通过邮件发一条 `test` 告警 |
 | `GET` | `/api/certificate` | 正在使用的证书：指纹、主体、签发者、覆盖的名字、有效期和剩余天数 |
-| `POST` | `/api/certificate/renew` | 重新生成一张自签证书，从下一个连接起使用它 |
+| `POST` | `/api/certificate/renew` | 接收 `account_password`，重新生成一张自签证书，从下一个连接起使用它 |
 | `PUT` | `/api/certificate` | 收 `cert_pem`、`key_pem` 和 `account_password`，保存并从下一个连接起使用它们 |
 | `GET` | `/api/restart` | 在这里重启会发生什么：服务多久之后停，以及它会不会自己回来 |
 | `POST` | `/api/restart` | 按顺序停止服务，在有 exec 的平台上原地重新运行程序 |

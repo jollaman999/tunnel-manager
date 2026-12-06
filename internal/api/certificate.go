@@ -133,6 +133,17 @@ type certificateInstall struct {
 	AccountPassword string `json:"account_password"`
 }
 
+// certificateRenew is the body of a renewal. AccountPassword is the password of
+// the account, asked for again for the reason certificateInstall asks for it.
+// A renewal puts a certificate nobody signed in place of whatever was served,
+// one an authority signed included, so every browser warns about this server
+// until the new one is trusted; a warning the people who reach this server
+// have been told to click through is what somebody standing between them and
+// it needs.
+type certificateRenew struct {
+	AccountPassword string `json:"account_password"`
+}
+
 // GetCertificate answers with the certificate this process is serving with.
 //
 // @Summary      The certificate being served
@@ -168,13 +179,48 @@ func (h *CertificateHandler) GetCertificate(c *echo.Context) error {
 //
 // @Summary      Make another self-signed certificate and serve it from the next connection on
 // @Description  A replacement takes effect on the next connection and not on the ones already open, so the answer to this arrives over the old certificate.
+// @Description  account_password is the password of the account, asked for again. Without it the request is refused with 400 under certificate.renew.account_password.required, with one that does not open the account with 401 under certificate.renew.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         certificate
+// @Accept   json
 // @Produce  json
 // @Security  CSRFToken
+// @Param   body  body  api.certificateRenew  true  "The password of the account"
 // @Success  200  {object}  models.Response{data=api.certificateReplaced}
+// @Failure  400  {object}  api.errorBody  "account_password is empty"
+// @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  409  {object}  api.errorBody  "api_https_enabled is off, so no certificate is in use"
+// @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
 // @Router       /certificate/renew [post]
 func (h *CertificateHandler) RenewCertificate(c *echo.Context) error {
+	if h.holder.Current() == nil {
+		return h.noCertificate(c)
+	}
+
+	var body certificateRenew
+
+	err := c.Bind(&body)
+	if err != nil {
+		return unreadableBody(err).answer(c)
+	}
+
+	// Checked before the lock is taken, for the reason InstallCertificate
+	// checks its own there.
+	if body.AccountPassword == "" {
+		return failure(c, http.StatusBadRequest, errCertificateRenewAccountPasswordRequired)
+	}
+
+	refused := accountPasswordRefused(c, h.db, h.logger, body.AccountPassword, errCertificateRenewAccountPasswordWrong)
+	if refused != nil {
+		if refused.code == errCertificateRenewAccountPasswordWrong {
+			h.logger.Warn("a new certificate was asked for with a password that does not open the "+
+				"account. Nothing was changed",
+				logid.CertificateRenewAccountPasswordWrong.Field(),
+				zap.String("client", c.RealIP()))
+		}
+
+		return refused.answer(c)
+	}
+
 	h.replaceMu.Lock()
 	defer h.replaceMu.Unlock()
 

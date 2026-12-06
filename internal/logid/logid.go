@@ -299,9 +299,10 @@ const (
 	CertificateNewUnparsable    ID = "certificate.new_unparsable"
 	CertificateReplaced         ID = "certificate.replaced"
 	CertificateNotUsableYet     ID = "certificate.not_usable_yet"
-	// A certificate of the operator's own, sent with a password that does
-	// not open the account.
+	// A certificate of the operator's own, or a new one, asked for with a
+	// password that does not open the account.
 	CertificateInstallAccountPasswordWrong ID = "certificate.install_account_password_wrong"
+	CertificateRenewAccountPasswordWrong   ID = "certificate.renew_account_password_wrong"
 )
 
 // api_server: the server that answers the API and the web UI.

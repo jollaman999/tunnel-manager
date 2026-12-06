@@ -2771,7 +2771,7 @@ func (h *TransferHandler) importProtectionPasswordRefused(c *echo.Context, passw
 	settings.LowerIntervals(&updated)
 	settings.LowerLogLimits(&updated)
 
-	if updated.Validate() != nil {
+	if updated.Validate() != nil || updated.ValidateFiles(h.databaseFile) != nil {
 		return false, nil
 	}
 

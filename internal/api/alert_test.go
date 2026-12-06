@@ -236,7 +236,7 @@ func TestTheWebhookURLIsNeverAnswered(t *testing.T) {
 // address, which is every save of a screen that read the settings, a new
 // address put over the stored one, and the tick that removes it.
 func TestASaveWithoutAWebhookURLKeepsTheStoredOne(t *testing.T) {
-	db := newSettingsDB(t)
+	db := protectionSettingsDB(t)
 	h, _, _, _ := newSettingsHandler(t, db)
 
 	rec := settingsRequest(t, h, `{"alert_webhook_url":`+jsonString(t, webhookSecret)+`}`)
@@ -269,7 +269,8 @@ func TestASaveWithoutAWebhookURLKeepsTheStoredOne(t *testing.T) {
 
 	const replaced = "https://hooks.example.com/services/T000/B000/replaced" // hook:allow
 
-	rec = settingsRequest(t, h, `{"alert_webhook_url":`+jsonString(t, replaced)+`,"alert_webhook_url_clear":true}`)
+	rec = protectedSave(t, h, carryingAccountPassword(t,
+		`{"alert_webhook_url":`+jsonString(t, replaced)+`,"alert_webhook_url_clear":true}`, testPassword))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the replace answered %d: %s", rec.Code, rec.Body.String())
 	}
@@ -299,7 +300,7 @@ func TestASaveWithoutAWebhookURLKeepsTheStoredOne(t *testing.T) {
 		t.Error("the replace does not report the webhook address")
 	}
 
-	rec = settingsRequest(t, h, `{"alert_webhook_url_clear":true}`)
+	rec = protectedSave(t, h, carryingAccountPassword(t, `{"alert_webhook_url_clear":true}`, testPassword))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the clear answered %d: %s", rec.Code, rec.Body.String())
 	}
@@ -1107,7 +1108,7 @@ func (s *capturingMailServer) seen() (int, string) {
 func storeMailLogin(t *testing.T) (*SettingsHandler, *gorm.DB) {
 	t.Helper()
 
-	db := newSettingsDB(t)
+	db := protectionSettingsDB(t)
 	h, _, _, _ := newSettingsHandler(t, db)
 
 	rec := settingsRequest(t, h, mailBody(t))
@@ -1215,7 +1216,8 @@ func TestASaveThatMovesTheMailTargetWithAPasswordIsStored(t *testing.T) {
 		t.Fatal("a save that moves nothing changed the stored password")
 	}
 
-	rec = settingsRequest(t, h, `{"smtp_host":"mail.example.net","smtp_password":"new-password"}`)
+	rec = protectedSave(t, h, carryingAccountPassword(t,
+		`{"smtp_host":"mail.example.net","smtp_password":"new-password"}`, testPassword)) // hook:allow
 	if rec.Code != http.StatusOK {
 		t.Fatalf("a move with a new password answered %d: %s", rec.Code, rec.Body.String())
 	}
@@ -1230,7 +1232,8 @@ func TestASaveThatMovesTheMailTargetWithAPasswordIsStored(t *testing.T) {
 	// Turning the login off while moving drops the password rather than
 	// keeping it for a server it was not given for, where turning the login
 	// back on would send it.
-	rec = settingsRequest(t, h, `{"smtp_host":"relay.example.com","smtp_auth":"none"}`)
+	rec = protectedSave(t, h, carryingAccountPassword(t, `{"smtp_host":"relay.example.com","smtp_auth":"none"}`,
+		testPassword))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("a move with the login off answered %d: %s", rec.Code, rec.Body.String())
 	}
@@ -1274,7 +1277,7 @@ func TestAnImportThatMovesTheMailTargetWithoutAPasswordDropsIt(t *testing.T) {
 	}
 
 	rec := install.call(t, install.handler.ImportSettings,
-		`{"password":`+jsonString(t, testExportPassword)+`,"file":`+jsonString(t, file)+`}`) // hook:allow
+		carryingAccountPassword(t, importSettingsBody(t, file), testPassword))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the import answered %d: %s", rec.Code, rec.Body.String())
 	}
@@ -1318,7 +1321,7 @@ func requireNoModeChange(t *testing.T, what string, changes []settingsChange) {
 // only the server stores them without listing them as changed: the operator
 // did not change them. One that does change them is listed.
 func TestAFirstMailServerIsNotReportedAsChangingTheModes(t *testing.T) {
-	db := newSettingsDB(t)
+	db := protectionSettingsDB(t)
 	storeOlderFirstStartModes(t, db)
 
 	h, _, _, _ := newSettingsHandler(t, db)
@@ -1359,7 +1362,8 @@ func TestAFirstMailServerIsNotReportedAsChangingTheModes(t *testing.T) {
 		t.Errorf("the save stored port %d, want 465", stored.SMTPPort)
 	}
 
-	rec = settingsRequest(t, h, `{"smtp_security":"starttls","smtp_port":587}`)
+	rec = protectedSave(t, h, carryingAccountPassword(t, `{"smtp_security":"starttls","smtp_port":587}`,
+		testPassword))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the save answered %d: %s", rec.Code, rec.Body.String())
 	}

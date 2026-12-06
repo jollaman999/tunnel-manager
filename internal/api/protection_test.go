@@ -29,6 +29,8 @@ const (
 	protectionCertificateWrong    = "certificate.account_password.wrong"
 	protectionImportRequired      = "import.settings.account_password.required"
 	protectionImportWrong         = "import.account_password.wrong"
+	protectionRenewRequired       = "certificate.renew.account_password.required"
+	protectionRenewWrong          = "certificate.renew.account_password.wrong"
 )
 
 // protectionSettingsDB is the database of newSettingsDB with the one account
@@ -210,6 +212,70 @@ func lowerProtectionCases() []protectionCase {
 			body: `{"monitoring_interval_sec":30,"api_https_enabled":false}`,
 			made: func(s *settings.Settings) bool { return !s.APIHTTPSEnabled || s.MonitoringIntervalSec == 30 },
 		},
+		{
+			name:   "the log written to another file",
+			stored: func(s *settings.Settings) { s.LoggingFilePath = "logs/tunnel-manager.log" },
+			body:   `{"logging_file_path":"logs/elsewhere.log"}`,
+			made:   func(s *settings.Settings) bool { return s.LoggingFilePath == "logs/elsewhere.log" },
+		},
+		{
+			name:   "the webhook removed",
+			stored: storeMailSettings,
+			body:   `{"alert_webhook_url_clear":true}`,
+			made:   func(s *settings.Settings) bool { return s.AlertWebhookURL == "" },
+		},
+		{
+			name:   "the webhook replaced",
+			stored: storeMailSettings,
+			body:   `{"alert_webhook_url":"https://hooks.example.net/elsewhere"}`,
+			made:   func(s *settings.Settings) bool { return s.AlertWebhookURL == "https://hooks.example.net/elsewhere" },
+		},
+		{
+			name:   "mail turned off",
+			stored: storeMailSettings,
+			body:   `{"smtp_host":""}`,
+			made:   func(s *settings.Settings) bool { return s.SMTPHost == "" },
+		},
+		{
+			name:   "mail moved to another server",
+			stored: storeMailSettings,
+			body:   `{"smtp_host":"mail.example.net"}`,
+			made:   func(s *settings.Settings) bool { return s.SMTPHost == "mail.example.net" },
+		},
+		{
+			name:   "mail moved to another port",
+			stored: storeMailSettings,
+			body:   `{"smtp_port":2525}`,
+			made:   func(s *settings.Settings) bool { return s.SMTPPort == 2525 },
+		},
+		{
+			name: "a recipient left out",
+			stored: func(s *settings.Settings) {
+				storeMailSettings(s)
+				s.SMTPTo = "ops@example.com, oncall@example.com"
+			},
+			body: `{"smtp_to":"ops@example.com"}`,
+			made: func(s *settings.Settings) bool { return s.SMTPTo == "ops@example.com" },
+		},
+		{
+			name: "a longer delay while only the webhook is set",
+			stored: func(s *settings.Settings) {
+				s.AlertWebhookURL = "https://hooks.example.com/alert"
+				s.AlertAfterSec = 300
+			},
+			body: `{"alert_after_sec":3600}`,
+			made: func(s *settings.Settings) bool { return s.AlertAfterSec == 3600 },
+		},
+		{
+			name: "a longer delay while mail is set",
+			stored: func(s *settings.Settings) {
+				storeMailSettings(s)
+				s.AlertWebhookURL = ""
+				s.AlertAfterSec = 300
+			},
+			body: `{"alert_after_sec":301}`,
+			made: func(s *settings.Settings) bool { return s.AlertAfterSec == 301 },
+		},
 	}
 }
 
@@ -380,6 +446,57 @@ func TestASaveThatKeepsOrRaisesTheProtectionAsksForNothing(t *testing.T) {
 				`"monitoring_interval_sec":30}`,
 			made: func(s *settings.Settings) bool { return s.MonitoringIntervalSec == 30 },
 		},
+		{
+			name:   "the log file sent again as it is stored",
+			stored: func(s *settings.Settings) { s.LoggingFilePath = "logs/tunnel-manager.log" },
+			body:   `{"logging_file_path":"logs/tunnel-manager.log","logging_format":"console"}`,
+			made:   func(s *settings.Settings) bool { return s.LoggingFormat == "console" },
+		},
+		{
+			name:   "a webhook set where none was",
+			stored: func(s *settings.Settings) { s.AlertWebhookURL = "" },
+			body:   `{"alert_webhook_url":"https://hooks.example.com/alert"}`,
+			made:   func(s *settings.Settings) bool { return s.AlertWebhookURL == "https://hooks.example.com/alert" },
+		},
+		{
+			name:   "mail turned on",
+			stored: func(s *settings.Settings) { s.SMTPHost = "" },
+			body: `{"smtp_host":"mail.example.com","smtp_port":587,"smtp_security":"starttls",` +
+				`"smtp_auth":"none","smtp_from":"tunnel-manager@example.com","smtp_to":"ops@example.com"}`,
+			made: func(s *settings.Settings) bool { return s.SMTPHost == "mail.example.com" },
+		},
+		{
+			name:   "the alert card sent back with the webhook box empty and a shorter delay",
+			stored: storeMailSettings,
+			body: `{"alert_after_sec":60,"alert_webhook_url":"","smtp_host":"mail.example.com",` +
+				`"smtp_port":587,"smtp_security":"starttls","smtp_auth":"none",` +
+				`"smtp_from":"tunnel-manager@example.com","smtp_to":"ops@example.com"}`,
+			made: func(s *settings.Settings) bool {
+				return s.AlertAfterSec == 60 && s.AlertWebhookURL == "https://hooks.example.com/alert"
+			},
+		},
+		{
+			name:   "a recipient added",
+			stored: storeMailSettings,
+			body:   `{"smtp_to":"ops@example.com, oncall@example.com"}`,
+			made:   func(s *settings.Settings) bool { return s.SMTPTo == "ops@example.com, oncall@example.com" },
+		},
+		{
+			name:   "another sender address",
+			stored: storeMailSettings,
+			body:   `{"smtp_from":"alerts@example.com"}`,
+			made:   func(s *settings.Settings) bool { return s.SMTPFrom == "alerts@example.com" },
+		},
+		{
+			name: "a longer delay with nowhere to send an alert",
+			stored: func(s *settings.Settings) {
+				s.AlertWebhookURL = ""
+				s.SMTPHost = ""
+				s.AlertAfterSec = 300
+			},
+			body: `{"alert_after_sec":3600}`,
+			made: func(s *settings.Settings) bool { return s.AlertAfterSec == 3600 },
+		},
 	}
 
 	for _, one := range cases {
@@ -468,6 +585,60 @@ func TestInstallingACertificateAsksForTheAccountPassword(t *testing.T) {
 
 	if fingerprintOf(t, h.holder.Current()) == served {
 		t.Fatalf("an install with the password did not replace the certificate")
+	}
+}
+
+// TestRenewingTheCertificateAsksForTheAccountPassword holds a renewal to the
+// password of the account, the way a registration is held to it. A renewal
+// puts a certificate nobody signed in place of the one being served, so a
+// refused one leaves the served one in place.
+func TestRenewingTheCertificateAsksForTheAccountPassword(t *testing.T) {
+	h, _, _, _, logs := newCertificateHandler(t)
+	served := fingerprintOf(t, h.holder.Current())
+
+	rec := certificateRequest(t, h, http.MethodPost, "")
+	if rec.Code != http.StatusBadRequest || refusalCode(t, rec) != protectionRenewRequired {
+		t.Fatalf("without a body: %d %q, want 400 %q: %s", rec.Code, refusalCode(t, rec),
+			protectionRenewRequired, rec.Body.String())
+	}
+
+	rec = certificateRequest(t, h, http.MethodPost, `{}`)
+	if rec.Code != http.StatusBadRequest || refusalCode(t, rec) != protectionRenewRequired {
+		t.Fatalf("without a password: %d %q, want 400 %q: %s", rec.Code, refusalCode(t, rec),
+			protectionRenewRequired, rec.Body.String())
+	}
+
+	if fingerprintOf(t, h.holder.Current()) != served {
+		t.Fatalf("a renewal without the password replaced the certificate")
+	}
+
+	rec = certificateRequest(t, h, http.MethodPost, `{"account_password":"not the password of this account"}`)
+	if rec.Code != http.StatusUnauthorized || refusalCode(t, rec) != protectionRenewWrong {
+		t.Fatalf("with a wrong password: %d %q, want 401 %q: %s", rec.Code, refusalCode(t, rec),
+			protectionRenewWrong, rec.Body.String())
+	}
+
+	if fingerprintOf(t, h.holder.Current()) != served {
+		t.Fatalf("a renewal with a wrong password replaced the certificate")
+	}
+
+	if logs.FilterField(protectionLogID("certificate.renew_account_password_wrong")).Len() != 1 {
+		t.Errorf("the wrong password was not written down")
+	}
+
+	for _, entry := range logs.All() {
+		if strings.Contains(fmt.Sprint(entry.Message, entry.ContextMap()), "not the password") {
+			t.Errorf("the password that was sent is on a line of the log: %v", entry.ContextMap())
+		}
+	}
+
+	rec = certificateRequest(t, h, http.MethodPost, renewBody())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("with the password: %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	if fingerprintOf(t, h.holder.Current()) == served {
+		t.Fatalf("a renewal with the password did not replace the certificate")
 	}
 }
 
@@ -560,6 +731,104 @@ func TestAnImportThatLowersTheProtectionAsksForTheAccountPassword(t *testing.T) 
 
 	if unchanged() {
 		t.Fatalf("an import with the password was not stored")
+	}
+}
+
+// TestAnImportThatMovesTheLogOrSilencesAlertsAsksForTheAccountPassword holds
+// a file that writes the log elsewhere, or sends the alerts nowhere or later,
+// to the password the same change asks for on the Settings screen.
+func TestAnImportThatMovesTheLogOrSilencesAlertsAsksForTheAccountPassword(t *testing.T) {
+	files := []struct {
+		name    string
+		content map[string]interface{}
+		named   string
+	}{
+		{
+			name:    "the log written to another file",
+			content: map[string]interface{}{"logging_file_path": "logs/elsewhere.log"},
+			named:   "logging.file.path",
+		},
+		{
+			name:    "the webhook removed",
+			content: map[string]interface{}{"alert_webhook_url": ""},
+			named:   "alert.webhook_url",
+		},
+		{
+			name:    "mail turned off",
+			content: map[string]interface{}{"smtp_host": ""},
+			named:   "alert.smtp.host",
+		},
+		{
+			name:    "a longer delay",
+			content: map[string]interface{}{"alert_after_sec": 3600},
+			named:   "alert.after_sec",
+		},
+	}
+
+	for _, one := range files {
+		t.Run(one.name, func(t *testing.T) {
+			target := newTransferInstall(t)
+
+			stored, err := settings.LoadOpened(target.db, target.cipher)
+			if err != nil {
+				t.Fatalf("failed to read the settings: %v", err)
+			}
+
+			storeMailSettings(stored)
+			stored.AlertAfterSec = 300
+
+			err = settings.Save(target.db, stored, target.cipher)
+			if err != nil {
+				t.Fatalf("failed to store the settings: %v", err)
+			}
+
+			unchanged := func() bool {
+				s, err := settings.LoadOpened(target.db, target.cipher)
+				if err != nil {
+					t.Fatalf("failed to read the settings: %v", err)
+				}
+
+				return s.LoggingFilePath == stored.LoggingFilePath && s.AlertWebhookURL == stored.AlertWebhookURL &&
+					s.SMTPHost == stored.SMTPHost && s.AlertAfterSec == stored.AlertAfterSec
+			}
+
+			file := sealedSettingsFile(t, one.content, testExportPassword)
+
+			rec := target.call(t, target.handler.ImportSettings, importSettingsBody(t, file))
+			if rec.Code != http.StatusBadRequest || refusalCode(t, rec) != protectionImportRequired {
+				t.Fatalf("without a password: %d %q, want 400 %q: %s", rec.Code, refusalCode(t, rec),
+					protectionImportRequired, rec.Body.String())
+			}
+
+			if !strings.Contains(rec.Body.String(), one.named) {
+				t.Errorf("the refusal does not name %s: %s", one.named, rec.Body.String())
+			}
+
+			if !unchanged() {
+				t.Fatalf("an import without the password was stored")
+			}
+
+			rec = target.call(t, target.handler.ImportSettings,
+				carryingAccountPassword(t, importSettingsBody(t, file), "not the password of this account"))
+			if rec.Code != http.StatusUnauthorized || refusalCode(t, rec) != protectionImportWrong {
+				t.Fatalf("with a wrong password: %d %q, want 401 %q: %s", rec.Code, refusalCode(t, rec),
+					protectionImportWrong, rec.Body.String())
+			}
+
+			if !unchanged() {
+				t.Fatalf("an import with a wrong password was stored")
+			}
+
+			rec = target.call(t, target.handler.ImportSettings,
+				carryingAccountPassword(t, importSettingsBody(t, file), testPassword))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("with the password: %d, want 200: %s", rec.Code, rec.Body.String())
+			}
+
+			if unchanged() {
+				t.Fatalf("an import with the password was not stored")
+			}
+		})
 	}
 }
 

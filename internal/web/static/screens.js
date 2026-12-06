@@ -10138,7 +10138,8 @@ async function saveLogging(values) {
 //
 // The server takes a save that leaves this installation less protected only
 // with the password of the account: HTTPS turned off, the log written at a
-// higher level or kept for less, and the install turned automatic. Which of
+// higher level, kept for less or written to another file, alerts sent later or
+// no longer where they went, and the install turned automatic. Which of
 // those a body does is decided against what is stored, which this screen may
 // have read a while ago, so the save is sent as it is and the box is put up
 // only when the server answers that it wants one. A card that sends back what
@@ -10779,7 +10780,7 @@ async function renewCertificate() {
     return;
   }
 
-  certificateReplaceResult = await apiCall("POST", "/api/certificate/renew");
+  certificateReplaceResult = await sendCertificateRenewal();
   certificateProblem = "";
 
   setToast(function () {
@@ -10787,6 +10788,24 @@ async function renewCertificate() {
   });
 
   return drawSettings();
+}
+
+// sendCertificateRenewal asks for a new certificate. The server makes one only
+// with the password of the account, since it takes the place of the one being
+// served, one an authority signed included, and the box is put up on the answer
+// that asks for it, the way a registration puts it up.
+async function sendCertificateRenewal() {
+  try {
+    return await apiCall("POST", "/api/certificate/renew", {});
+  } catch (error) {
+    if (error instanceof Redirected || error.code !== certificateRenewPasswordRequiredCode) {
+      throw error;
+    }
+
+    return protectionPasswordPanel(t("certificate.renew-password.text"), error, function (password) {
+      return apiCall("POST", "/api/certificate/renew", { account_password: password });
+    });
+  }
 }
 
 // certificateForm is where a certificate from somewhere else is registered.

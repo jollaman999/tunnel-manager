@@ -399,8 +399,10 @@ func (r *updateSettingsRequest) applyPassword(s *settings.Settings, cipher *cryp
 // protectionLowered reads. A body that names none of them cannot lower the
 // protection, so the save reads nothing ahead of its transaction for it.
 func (r *updateSettingsRequest) namesProtection() bool {
-	return r.APIHTTPSEnabled != nil || r.LoggingLevel != nil || r.LoggingFileMaxSize != nil ||
-		r.LoggingFileMaxBackups != nil || r.LoggingFileMaxAge != nil || r.UpdateAutoInstall != nil
+	return r.APIHTTPSEnabled != nil || r.LoggingLevel != nil || r.LoggingFilePath != nil ||
+		r.LoggingFileMaxSize != nil || r.LoggingFileMaxBackups != nil || r.LoggingFileMaxAge != nil ||
+		r.UpdateAutoInstall != nil || r.AlertAfterSec != nil || r.AlertWebhookURL != nil ||
+		r.AlertWebhookURLClear != nil || r.SMTPHost != nil || r.SMTPPort != nil || r.SMTPTo != nil
 }
 
 // lumberjackDefaultMaxSizeMB is the size a log file is rotated at when the
@@ -419,12 +421,27 @@ const lumberjackDefaultMaxSizeMB = 100
 // session did, and a log kept for fewer files, fewer days or smaller files
 // throws away the lines that already did, which is what emptying the log asks
 // the password for. An install that runs on its own installs and restarts the
-// way the update asks the password for.
+// way the update asks the password for. A log written to another file leaves
+// the one that is watched without the lines that follow, and an alert sent
+// later, or no longer sent where it went, leaves the people who watch for it
+// not hearing of an outage that somebody working through a session that is not
+// theirs can cause.
 //
 // Only a change in that direction is named. Turning HTTPS on, writing more of
 // the log, keeping more of it and turning the install off are not, and neither
 // is a value sent again as it is stored, so that a screen that sends its whole
-// card back is not asked for the password over the boxes nobody touched.
+// card back is not asked for the password over the boxes nobody touched. The
+// log file is named whatever it is moved to, since this end cannot tell a file
+// somebody watches from one nobody does.
+//
+// An alert is named by where it goes: the webhook address and the mail server,
+// its port and its recipients. Setting one where none was, and adding a
+// recipient, are not named, since every place an alert went before is a place
+// it still goes. The delay is named only where an alert was sent somewhere
+// before, since with nowhere to send it a longer delay holds back nothing.
+// The other mail settings are not named: they say how a message is sent and
+// not where to, and the ones that move the stored mail password ask for that
+// password already.
 //
 // A 0 is read the way lumberjack reads it: a count or an age of 0 removes
 // nothing on its own account, so 0 to any number keeps less, and any number to
@@ -455,11 +472,68 @@ func protectionLowered(before *settings.Settings, after *settings.Settings) []st
 		lowered = append(lowered, "logging.file.max_size")
 	}
 
+	if before.LoggingFilePath != after.LoggingFilePath {
+		lowered = append(lowered, "logging.file.path")
+	}
+
 	if !before.UpdateAutoInstall && after.UpdateAutoInstall {
 		lowered = append(lowered, "update.auto_install")
 	}
 
+	return append(lowered, alertsLowered(before, after)...)
+}
+
+// alertsLowered names each alert setting a change from before to after leaves
+// an alert reaching fewer of the places it reached, or reaching them later, the
+// way protectionLowered describes.
+func alertsLowered(before *settings.Settings, after *settings.Settings) []string {
+	var lowered []string
+
+	if alert.ConfigOf(before).Enabled() && after.AlertAfterSec > before.AlertAfterSec {
+		lowered = append(lowered, "alert.after_sec")
+	}
+
+	if before.AlertWebhookURL != "" && after.AlertWebhookURL != before.AlertWebhookURL {
+		lowered = append(lowered, "alert.webhook_url")
+	}
+
+	if before.SMTPHost == "" {
+		return lowered
+	}
+
+	// Mail turned off, or moved to another server, is named once, under the
+	// server. The port and the recipients are named while the server stays.
+	if after.SMTPHost != before.SMTPHost {
+		return append(lowered, "alert.smtp.host")
+	}
+
+	if after.SMTPPort != before.SMTPPort {
+		lowered = append(lowered, "alert.smtp.port")
+	}
+
+	if recipientDropped(before.SMTPTo, after.SMTPTo) {
+		lowered = append(lowered, "alert.smtp.to")
+	}
+
 	return lowered
+}
+
+// recipientDropped says whether an address before sends mail to is not among
+// the ones after sends it to.
+func recipientDropped(before string, after string) bool {
+	kept := make(map[string]bool)
+
+	for _, recipient := range settings.MailRecipients(after) {
+		kept[recipient] = true
+	}
+
+	for _, recipient := range settings.MailRecipients(before) {
+		if !kept[recipient] {
+			return true
+		}
+	}
+
+	return false
 }
 
 // logLevelRaised says whether after writes fewer lines than before. A level
@@ -767,7 +841,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Description  A new api_port that the SOCKS5 proxy of a Host opens is refused with 409 under its own error_code; data then carries that Host in socks_host, local_forward left empty, and suggested_port.
 // @Description  smtp_password is write-only: a read says only smtp_password_set, an empty or missing one keeps the stored password, and smtp_password_clear removes it. While a password is stored, a body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password, or it is refused with 400 under settings.smtp_password.required; with smtp_auth none or smtp_password_clear the stored password is removed instead.
 // @Description  alert_webhook_url is write-only in the same way: a read says only alert_webhook_url_set, an empty or missing one keeps the stored address, and alert_webhook_url_clear removes it. A new address and the clear in one body store the address.
-// @Description  account_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), or update_auto_install from false to true. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.
+// @Description  account_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), logging_file_path to any other path, update_auto_install from false to true, alert_after_sec to a longer delay while a webhook or a mail server is set, a stored alert_webhook_url removed or replaced, a stored smtp_host removed or replaced, smtp_port changed while smtp_host stays, or an address of smtp_to left out while smtp_host stays. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a webhook or a mail server set where none was, an address added to smtp_to, or a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         settings
 // @Accept   json
 // @Produce  json
@@ -985,8 +1059,12 @@ func (h *SettingsHandler) protectionPasswordRefused(c *echo.Context, req *update
 
 	// A set the rules refuse is left to the refusal inside the transaction, so
 	// that a value that is wrong is answered as wrong and not as a password
-	// that is missing. Nothing of such a set is stored either way.
-	if updated.Validate() != nil {
+	// that is missing. Nothing of such a set is stored either way. The same
+	// goes for a mail server moved without its password, so that the screen
+	// asks for that one before it asks for the password of the account rather
+	// than after it, which would have the operator type the second one twice.
+	if updated.Validate() != nil || updated.ValidateFiles(h.databaseFile) != nil ||
+		guardStoredPassword(req, stored, &updated) != nil {
 		return false, nil
 	}
 

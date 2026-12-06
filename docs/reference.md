@@ -1420,8 +1420,8 @@ the screens among it. The screen puts up a box for it; a script sends it as
 account with `401` under `certificate.account_password.wrong`, and too many of
 those with `429`, on the counters the login uses. A token sends it too. The
 password is checked before what was pasted is read, so a refusal of it says
-nothing about the certificate. **Make a new certificate** below does not ask:
-the key it makes never leaves the process.
+nothing about the certificate. **Make a new certificate** below asks for it as
+well.
 
 ### Renewing the certificate
 
@@ -1430,6 +1430,24 @@ another self-signed one. It is the same generation the first startup performs, s
 the new certificate is made out to the names and addresses the Tunnel Manager
 server answers to **now**, which is what a machine that was given another address needs.
 `POST /api/certificate/renew` is the same thing from a script.
+
+**It asks for the password of your account**, every time. The new certificate
+takes the place of the one being served, one an authority signed included, and
+nobody signs it, so every browser warns about this server until it is trusted:
+a warning the people who reach the server learn to click through is what
+somebody standing between them and it needs. The screen puts up a box for it
+after the confirmation; a script sends it as `account_password` in the body. An
+empty one is refused with `400` under
+`certificate.renew.account_password.required`, one that does not open the
+account with `401` under `certificate.renew.account_password.wrong`, and too
+many of those with `429`, on the counters the login uses. A token sends it too.
+
+```bash
+curl -s -b cookies.txt -X POST "$BASE/api/certificate/renew" \
+  -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $CSRF" \
+  -d '{"account_password":"<the password of your account>"}'
+```
 
 **No restart.** The certificate is chosen per handshake, so the next connection
 is served the new one. Two things follow from a fingerprint that changed:
@@ -1982,13 +2000,24 @@ These are the changes that do:
 | `logging_level` | A level that writes fewer lines, in the order `debug`, `info`, `warn`, `error`, `dpanic`, `panic`, `fatal` | The lines left out are the ones that would show what a session did |
 | `logging_file_max_backups`, `logging_file_max_age` | `0` to a number, or a number to a smaller one | `0` deletes nothing on its own account, so any number keeps less than it does |
 | `logging_file_max_size` | A smaller size while `logging_file_max_backups` is not `0`, with `0` read as `100` | With a count of files, smaller files keep fewer lines. With no count every file is kept whatever its size |
+| `logging_file_path` | Any other path | The file that is watched gets none of the lines that follow. This end cannot tell a file somebody watches from one nobody does |
 | `update_auto_install` | `false` to `true` | It installs a release and restarts the service, which **Install** asks the password for |
+| `alert_after_sec` | A longer delay while a webhook or a mail server is set | An outage is heard of later, or not at all if it ends first |
+| `alert_webhook_url` | A stored address removed or replaced | The alerts no longer reach where they went |
+| `smtp_host` | A stored mail server removed or replaced | The same, for mail |
+| `smtp_port` | Another port while `smtp_host` stays | The same |
+| `smtp_to` | An address left out while `smtp_host` stays | That address hears of no outage from then on |
 
 **The other way round asks for nothing**: turning HTTPS on, a level that writes
-more, a count or an age that keeps more, `0` among them, and turning the
-install off. Neither does a value sent again as it is stored, so a card that
-sends back what it read is saved without the box. What a change is held
-against is what is stored when it arrives, not what the screen read.
+more, a count or an age that keeps more, `0` among them, turning the install
+off, a shorter delay, a webhook or a mail server set where none was, and an
+address added to `smtp_to`. Neither does a value sent again as it is stored, so
+a card that sends back what it read, the webhook box left empty among it, is
+saved without the box. What a change is held against is what is stored when it
+arrives, not what the screen read. The other mail settings, the sender, the
+security, the login and the mail password, say how a message is sent rather
+than where to, and do not ask; the ones that move a stored mail password ask
+for `smtp_password` instead, see [Alerts](#alerts).
 
 On the screen a box asks for the password when the server answers that it wants
 one. From a script, send it as `account_password` in the same body. Without it
@@ -2010,8 +2039,9 @@ curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
 
 The settings import is held to the same changes against what is stored here,
 see [Export and import](#export-and-import). Registering a certificate of your
-own asks for it every time, see
-[Registering a certificate of your own](#registering-a-certificate-of-your-own).
+own and making a new one ask for it every time, see
+[Registering a certificate of your own](#registering-a-certificate-of-your-own)
+and [Renewing the certificate](#renewing-the-certificate).
 
 ### Alerts
 
@@ -3579,7 +3609,7 @@ refused with `409` under `service_port.local_port.taken`, with `local_port` and
 | `POST` | `/api/settings/alert/test-webhook` | Posts a `test` alert to the webhook, with the settings in the body laid over the stored ones. Stores nothing; see [Alerts](#alerts) |
 | `POST` | `/api/settings/alert/test-smtp` | Sends a `test` alert by mail the same way |
 | `GET` | `/api/certificate` | The certificate being served: fingerprint, subject, issuer, the names it covers, the validity and the days left |
-| `POST` | `/api/certificate/renew` | Makes another self-signed certificate and serves it from the next connection on |
+| `POST` | `/api/certificate/renew` | Takes `account_password`, makes another self-signed certificate and serves it from the next connection on |
 | `PUT` | `/api/certificate` | Takes `cert_pem`, `key_pem` and `account_password`, stores them and serves them from the next connection on |
 | `GET` | `/api/restart` | What a restart would do here: how long before the service goes and whether it comes back on its own |
 | `POST` | `/api/restart` | Takes the service down in order and runs the program again in place of this process, where the platform has exec |

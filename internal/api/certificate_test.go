@@ -246,7 +246,7 @@ func TestNoAnswerCarriesThePrivateKey(t *testing.T) {
 		body   string
 	}{
 		{name: "the certificate that is being served", method: http.MethodGet},
-		{name: "a renewal", method: http.MethodPost},
+		{name: "a renewal", method: http.MethodPost, body: renewBody()},
 		{name: "a manual registration", method: http.MethodPut, body: installBody(pair)},
 	}
 
@@ -271,7 +271,7 @@ func TestRenewPutsTheNewCertificateInFrontOfTheNextClient(t *testing.T) {
 
 	before := fingerprintOf(t, holder.Current())
 
-	rec := certificateRequest(t, h, http.MethodPost, "")
+	rec := certificateRequest(t, h, http.MethodPost, renewBody())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the answer is %d, want 200. Body: %s", rec.Code, rec.Body.String())
 	}
@@ -339,7 +339,7 @@ func TestRenewPutsTheNewCertificateInFrontOfTheNextClient(t *testing.T) {
 func TestAReplacementNamesWhatItSays(t *testing.T) {
 	h, _, _, _, _ := newCertificateHandler(t)
 
-	rec := certificateRequest(t, h, http.MethodPost, "")
+	rec := certificateRequest(t, h, http.MethodPost, renewBody())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the renewal answered %d, want 200. Body: %s", rec.Code, rec.Body.String())
 	}
@@ -594,7 +594,7 @@ func TestReplacementsThatOverlapServeWhatIsStored(t *testing.T) {
 		return done
 	}
 
-	renewed := call(http.MethodPost, "")
+	renewed := call(http.MethodPost, renewBody())
 	<-stored
 
 	pair := issuedPair(t, time.Now())
@@ -739,6 +739,11 @@ func pairFrom(t *testing.T, template *x509.Certificate) testPair {
 // installBody is the request the screen sends.
 func installBody(pair testPair) string {
 	return `{"cert_pem":` + quote(pair.certPEM) + `,"key_pem":` + quote(pair.keyPEM) + installPassword() + `}`
+}
+
+// renewBody is a renewal carrying the password of the account.
+func renewBody() string {
+	return `{"account_password":` + quote(testPassword) + `}`
 }
 
 // installPassword is the password of the account as a registration carries it,

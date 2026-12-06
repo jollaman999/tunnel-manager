@@ -1288,10 +1288,11 @@ func TestSaveRefusesAPathOnAFileOfTheInstallation(t *testing.T) {
 // TestSaveTakesPathsOfTheirOwn is the other half: a path that only looks like a
 // file of the installation is stored.
 func TestSaveTakesPathsOfTheirOwn(t *testing.T) {
-	db := newSettingsDB(t)
+	db := protectionSettingsDB(t)
 	h, _, _, _ := newSettingsHandler(t, db)
 
-	rec := settingsRequest(t, h, `{"security_key_file":"secrets/tunnel-manager.db","logging_file_path":"logs/tunnel-manager.key"}`)
+	rec := protectedSave(t, h, carryingAccountPassword(t,
+		`{"security_key_file":"secrets/tunnel-manager.db","logging_file_path":"logs/tunnel-manager.key"}`, testPassword))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d, body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
