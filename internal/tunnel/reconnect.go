@@ -7,8 +7,9 @@ import (
 	"go.uber.org/zap"
 )
 
-// ReconnectCounts is how many forwards of one Host were running when it was
-// asked to reconnect, which is how many the next pass drops and makes again.
+// ReconnectCounts is how many forwards ran over one Host when it was asked to
+// reconnect, its own and those of the Hosts reached through it, which is how
+// many the next pass drops and makes again.
 type ReconnectCounts struct {
 	Tunnels       int `json:"tunnels"`
 	LocalForwards int `json:"local_forwards"`
@@ -16,13 +17,19 @@ type ReconnectCounts struct {
 }
 
 // RequestReconnect asks for every connection of one Host to be dropped and made
-// again: its service port tunnels, its local forwards and its SOCKS5 proxy.
+// again: its service port tunnels, its local forwards and its SOCKS5 proxy, and
+// those of every Host whose jump route passes through it.
 //
 // It is what a change made on the Host needs and nothing here can see. The SSH
 // server reads its configuration once for each connection, so a forward that
 // was opened before GatewayPorts was changed stays where it was opened, and a
 // request for it again on the same connection is answered under the old
-// setting. Only a new connection is served under the new one.
+// setting. Only a new connection is served under the new one. A Host on the
+// jump route of another carries the connections of that one as channels of its
+// own, so they are made again with it: its server answers the channels of a
+// connection under the setting it read when that connection was made, and a
+// connection that kept failing on it waits out the ceiling of its retries
+// before it tries again on its own.
 //
 // Nothing is stopped here. The Host is written down and the loop is woken, and
 // the pass that follows stops and starts what runs over it, the way it does
@@ -40,27 +47,86 @@ func (m *Manager) RequestReconnect(hostID uint) ReconnectCounts {
 	return counts
 }
 
-// runningOf counts what runs over one Host.
+// runningOf counts what runs over one Host. It reads the running forwards and
+// nothing else, since the request it answers is not to wait on the database.
 func (m *Manager) runningOf(hostID uint) ReconnectCounts {
-	var counts ReconnectCounts
+	over := map[uint]bool{hostID: true}
 
-	for _, key := range m.runningTunnelKeys() {
-		if id, _, ok := parseTunnelKey(key); ok && id == hostID {
-			counts.Tunnels++
+	return ReconnectCounts{
+		Tunnels:       len(m.tunnelsOver(over)),
+		LocalForwards: len(m.localForwardsOver(over)),
+		Socks:         len(m.socksOver(over)),
+	}
+}
+
+// runsOver reports whether a connection of hostID made through jumps runs over
+// one of hosts: it is a connection of one of them, or one of them is passed
+// through on the way. jumps is the route the connection was built on, which is
+// empty for one whose route is refused, and nothing is dialled for that one.
+func runsOver(hosts map[uint]bool, hostID uint, jumps []sshHop) bool {
+	if hosts[hostID] {
+		return true
+	}
+
+	for _, hop := range jumps {
+		if hosts[hop.hostID] {
+			return true
 		}
 	}
 
-	for key := range m.runningLocalForwardFingerprints() {
-		if key.HostID == hostID {
-			counts.LocalForwards++
+	return false
+}
+
+// tunnelsOver returns the running tunnels that run over one of hosts. A
+// tunnel registered under a key that cannot be read is left to the pass, which
+// reports it.
+func (m *Manager) tunnelsOver(hosts map[uint]bool) []tunnelRef {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var refs []tunnelRef
+	for key, t := range m.tunnels {
+		hostID, spID, ok := parseTunnelKey(key)
+		if !ok || !runsOver(hosts, hostID, t.jumps) {
+			continue
+		}
+
+		refs = append(refs, tunnelRef{hostID: hostID, spID: spID})
+	}
+
+	return refs
+}
+
+// localForwardsOver returns the running local forwards that run over one of
+// hosts.
+func (m *Manager) localForwardsOver(hosts map[uint]bool) []LocalForwardKey {
+	m.localMu.RLock()
+	defer m.localMu.RUnlock()
+
+	var keys []LocalForwardKey
+	for key, f := range m.localForwards {
+		if runsOver(hosts, key.HostID, f.jumps) {
+			keys = append(keys, key)
 		}
 	}
 
-	if _, ok := m.runningSocksFingerprints()[hostID]; ok {
-		counts.Socks = 1
+	return keys
+}
+
+// socksOver returns the Hosts whose running SOCKS5 proxy runs over one of
+// hosts.
+func (m *Manager) socksOver(hosts map[uint]bool) []uint {
+	m.socksMu.RLock()
+	defer m.socksMu.RUnlock()
+
+	var ids []uint
+	for id, p := range m.socksProxies {
+		if runsOver(hosts, id, p.jumps) {
+			ids = append(ids, id)
+		}
 	}
 
-	return counts
+	return ids
 }
 
 // takeReconnects hands back the Hosts asked to reconnect since the last pass
@@ -76,7 +142,8 @@ func (m *Manager) takeReconnects() map[uint]bool {
 }
 
 // dropReconnecting stops everything that runs over the Hosts asked to
-// reconnect. The pass it is called from starts them again, since they are
+// reconnect, the forwards of those Hosts and of every Host reached through one
+// of them (runsOver). The pass it is called from starts them again, since they are
 // still wanted and are no longer running, and each stop is counted as a
 // restart of what the pass then starts.
 //
@@ -91,15 +158,7 @@ func (m *Manager) dropReconnecting(result *ReconcileResult, wait *stopWait) {
 		return
 	}
 
-	var refs []tunnelRef
-	for _, key := range m.runningTunnelKeys() {
-		hostID, spID, ok := parseTunnelKey(key)
-		if !ok || !hosts[hostID] {
-			continue
-		}
-
-		refs = append(refs, tunnelRef{hostID: hostID, spID: spID})
-	}
+	refs := m.tunnelsOver(hosts)
 
 	for i, err := range m.stopTunnels(refs, wait) {
 		if err != nil && !errors.Is(err, ErrTunnelNotExist) {
@@ -112,11 +171,7 @@ func (m *Manager) dropReconnecting(result *ReconcileResult, wait *stopWait) {
 		}
 	}
 
-	for key := range m.runningLocalForwardFingerprints() {
-		if !hosts[key.HostID] {
-			continue
-		}
-
+	for _, key := range m.localForwardsOver(hosts) {
 		err := m.stopLocalForward(key)
 		if err != nil && !errors.Is(err, ErrTunnelNotExist) {
 			m.logger.Error("failed to stop a local forward to reconnect it",
@@ -128,11 +183,7 @@ func (m *Manager) dropReconnecting(result *ReconcileResult, wait *stopWait) {
 		}
 	}
 
-	for hostID := range m.runningSocksFingerprints() {
-		if !hosts[hostID] {
-			continue
-		}
-
+	for _, hostID := range m.socksOver(hosts) {
 		err := m.stopSocks(hostID)
 		if err != nil && !errors.Is(err, ErrTunnelNotExist) {
 			m.logger.Error("failed to stop a SOCKS5 proxy to reconnect it",

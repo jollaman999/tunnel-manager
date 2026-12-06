@@ -12,22 +12,28 @@ import (
 	"gorm.io/gorm"
 )
 
-// ReconnectHost drops every connection of one Host and makes it again.
+// ReconnectHost drops every connection of one Host, and of every Host reached
+// through it, and makes them again.
 //
 // It is what a change made on the Host itself needs, a change nothing here can
 // see. An SSH server reads its configuration once for each connection, so a
 // forward opened before GatewayPorts was changed stays on the addresses it was
 // opened on, and asking for it again on the same connection is answered under
-// the old setting. A new connection is served under the new one.
+// the old setting. A new connection is served under the new one. A Host whose
+// jump route passes through this one is reached over a connection to it, so
+// its connections are made again as well, and one that kept failing there,
+// AllowTcpForwarding off among the reasons, is tried again at once rather than
+// at the end of its wait.
 //
 // Nothing about the Host is written. Its tunnels, local forwards and SOCKS5
-// proxy are stopped by the next reconcile pass and started again by the same
-// pass, so a Host that is disabled, or that carries nothing, has nothing
-// dropped and is answered with zero counts rather than refused.
+// proxy, and those of the Hosts reached through it, are stopped by the next
+// reconcile pass and started again by the same pass, so a Host that is
+// disabled, or that nothing runs over, has nothing dropped and is answered
+// with zero counts rather than refused.
 //
-// @Summary      Drop every connection of this Host and make it again
-// @Description  Its service port tunnels, local forwards and SOCKS5 proxy are stopped and started again on new SSH connections by the reconcile pass this request wakes. That is what a change to the SSH server of the Host, GatewayPorts among them, needs: the server reads its configuration once for each connection.
-// @Description  The counts are what was running over the Host when the request came, which is what is made again. A Host that is disabled or carries nothing is answered with zero counts.
+// @Summary      Drop every connection of this Host and of the Hosts reached through it, and make them again
+// @Description  Its service port tunnels, local forwards and SOCKS5 proxy, and those of every Host whose jump route passes through it, are stopped and started again on new SSH connections by the reconcile pass this request wakes. That is what a change to the SSH server of the Host, GatewayPorts and AllowTcpForwarding among them, needs: the server reads its configuration once for each connection, and a Host reached through it is reached over a connection to it. One of those that kept failing on the Host is tried again at once rather than at the end of its wait.
+// @Description  The counts are what was running over the Host when the request came, its own and those of the Hosts reached through it, which is what is made again. A Host that is disabled or that nothing runs over is answered with zero counts.
 // @Tags         hosts
 // @Produce  json
 // @Security  CSRFToken

@@ -1353,14 +1353,14 @@
                         "CSRFToken": []
                     }
                 ],
-                "description": "Its service port tunnels, local forwards and SOCKS5 proxy are stopped and started again on new SSH connections by the reconcile pass this request wakes. That is what a change to the SSH server of the Host, GatewayPorts among them, needs: the server reads its configuration once for each connection.\nThe counts are what was running over the Host when the request came, which is what is made again. A Host that is disabled or carries nothing is answered with zero counts.",
+                "description": "Its service port tunnels, local forwards and SOCKS5 proxy, and those of every Host whose jump route passes through it, are stopped and started again on new SSH connections by the reconcile pass this request wakes. That is what a change to the SSH server of the Host, GatewayPorts and AllowTcpForwarding among them, needs: the server reads its configuration once for each connection, and a Host reached through it is reached over a connection to it. One of those that kept failing on the Host is tried again at once rather than at the end of its wait.\nThe counts are what was running over the Host when the request came, its own and those of the Hosts reached through it, which is what is made again. A Host that is disabled or that nothing runs over is answered with zero counts.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "hosts"
                 ],
-                "summary": "Drop every connection of this Host and make it again",
+                "summary": "Drop every connection of this Host and of the Hosts reached through it, and make them again",
                 "parameters": [
                     {
                         "type": "integer",
