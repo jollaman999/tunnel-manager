@@ -2396,8 +2396,11 @@ release page on GitHub. The panel that asks before an install has a link that
 closes it and opens the card. There is no card where there are no notes.
 
 **The notes are shown as the release wrote them, in English,** whatever the
-language of the page, and as text: headings, list items, **bold** and `code` are
-drawn, an address is not made into a link, and nothing in them is read as HTML.
+language of the page, and as text: headings, lists and the lists indented under
+their items, fenced blocks of code, tables, **bold** and `code` are drawn, and
+nothing in them is read as HTML. An http or https address, written bare or as
+`[text](address)`, is a link that opens in a new tab; one of any other kind,
+`javascript:` among them, or one with a user name in it, stays text.
 
 A list that cannot be read leaves the notes out and nothing else. The newest
 release is still read, compared and offered, and the log says why the notes are

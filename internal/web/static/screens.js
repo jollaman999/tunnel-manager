@@ -9204,33 +9204,70 @@ function releasePageURL(raw) {
   return parsed.href;
 }
 
-// releaseNoteNodes lays the notes of a release out as headings, lists and
-// paragraphs.
+// noteLinkURL answers raw where it is an http or https address with no name or
+// password written into it, and an empty string where it is anything else, a
+// javascript: address among them. It is what an address in the notes has to be
+// for a link to be made of it. A name is refused because it is what makes an
+// address that reads as github.com up to an @ go to the host after the @.
+function noteLinkURL(raw) {
+  let parsed;
+
+  try {
+    parsed = new URL(String(raw));
+  } catch (error) {
+    return "";
+  }
+
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username !== "" ||
+    parsed.password !== "") {
+    return "";
+  }
+
+  return parsed.href;
+}
+
+// releaseNoteNodes lays the notes of a release out as headings, lists, blocks
+// of code, tables and paragraphs.
 //
 // The notes are Markdown written for GitHub, and what is read of it here is
-// the little the releases use: a line that starts with # is a heading, one that
-// starts with "- " or "* " is an item of a list, a blank line ends a paragraph,
-// and inside a line **bold** and `code` are marked. Everything else is text.
+// what the releases use: a line that starts with # is a heading; one that
+// starts with "- ", "* " or "+ " is an item of a list, and one indented further
+// than the item over it is an item of a list inside that item; a line of three
+// or more ` or ~ opens a block of code that the same run of them closes, or the
+// end of the notes where nothing does; a line that starts with | over a line of
+// dashes between | is the head of a table whose rows are the lines under it
+// that start with |; and a blank line ends a paragraph. Inside a line **bold**,
+// `code` and links are marked (markInline). Everything else is text.
 //
 // Every node is made with createElement and every piece of text goes in as a
 // text node, so nothing in the notes is ever read as markup: a <script> or an
-// <img onerror> in them is shown as the characters it is written in. A link is
-// not made out of an address in the notes either; the one link is to the
-// release page, under the notes.
+// <img onerror> in them is shown as the characters it is written in, and so is
+// the code in a block.
 function releaseNoteNodes(body) {
   const nodes = [];
   const lines = String(body === null || body === undefined ? "" : body).replace(/\r\n?/g, "\n").split("\n");
 
-  let list = null;
-  let item = null;
+  // The lists open at the line, outermost first, each with how far its items
+  // are indented and the item last added to it.
+  let lists = [];
   let paragraph = null;
 
-  for (const line of lines) {
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at];
     const trimmed = line.trim();
 
     if (trimmed === "") {
-      list = null;
-      item = null;
+      lists = [];
+      paragraph = null;
+      continue;
+    }
+
+    // A run of ` with a ` after it on the line is code inside the line, not a
+    // fence, as on GitHub.
+    const fence = /^(\s*)(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence !== null && !(fence[2].charAt(0) === "`" && fence[3].includes("`"))) {
+      at = noteCode(nodes, lines, at, fence[1].length, fence[2]);
+      lists = [];
       paragraph = null;
       continue;
     }
@@ -9241,29 +9278,52 @@ function releaseNoteNodes(body) {
 
       markInline(node, heading[2].replace(/\s+#+$/, ""));
       nodes.push(node);
-      list = null;
-      item = null;
+      lists = [];
       paragraph = null;
       continue;
     }
 
-    const bullet = /^[-*+]\s+(.*)$/.exec(trimmed);
+    if (trimmed.startsWith("|") && at + 1 < lines.length && noteTableRule(lines[at + 1])) {
+      at = noteTable(nodes, lines, at);
+      lists = [];
+      paragraph = null;
+      continue;
+    }
+
+    const bullet = /^(\s*)[-*+]\s+(.*)$/.exec(line);
     if (bullet !== null) {
-      if (list === null) {
-        list = document.createElement("ul");
-        nodes.push(list);
+      const indent = bullet[1].replace(/\t/g, "    ").length;
+
+      while (lists.length > 0 && lists[lists.length - 1].indent > indent) {
+        lists.pop();
       }
 
-      item = document.createElement("li");
-      markInline(item, bullet[1]);
-      list.appendChild(item);
+      let open = lists.length > 0 ? lists[lists.length - 1] : null;
+      if (open === null || open.indent < indent) {
+        const list = document.createElement("ul");
+
+        if (open === null) {
+          nodes.push(list);
+        } else {
+          open.item.appendChild(list);
+        }
+
+        open = { indent: indent, list: list, item: null };
+        lists.push(open);
+      }
+
+      open.item = document.createElement("li");
+      markInline(open.item, bullet[2]);
+      open.list.appendChild(open.item);
       paragraph = null;
       continue;
     }
 
     // A line under an item that is not an item of its own goes on with it, the
     // way a long item wrapped by hand reads on GitHub.
-    if (item !== null) {
+    if (lists.length > 0) {
+      const item = lists[lists.length - 1].item;
+
       item.appendChild(document.createTextNode(" "));
       markInline(item, trimmed);
       continue;
@@ -9282,10 +9342,135 @@ function releaseNoteNodes(body) {
   return nodes;
 }
 
-// markInline appends text to parent with **bold** and `code` marked. A marker
-// that is not closed on the line is text. Code inside bold is marked as code;
-// nothing inside code is marked at all.
-function markInline(parent, text) {
+// noteCode adds to nodes the block of code whose fence is on lines[open],
+// indented by indent, and answers the index of the line that closes it, or of
+// the last line where nothing does. The lines are kept as they are written less
+// the indentation of the fence, so that a block written under an item of a
+// list is not shifted to the right.
+function noteCode(nodes, lines, open, indent, fence) {
+  const unindent = new RegExp("^ {0," + indent + "}");
+  const code = [];
+
+  let at = open + 1;
+
+  for (; at < lines.length; at++) {
+    const close = lines[at].trim();
+    if (close.length >= fence.length && close === fence.charAt(0).repeat(close.length)) {
+      break;
+    }
+
+    code.push(lines[at].replace(unindent, ""));
+  }
+
+  const pre = document.createElement("pre");
+
+  pre.appendChild(element("code", code.join("\n")));
+  nodes.push(pre);
+
+  return Math.min(at, lines.length - 1);
+}
+
+// noteTableRule says whether line is the rule under the head of a table: a |
+// and then dashes, colons and | alone.
+function noteTableRule(line) {
+  const rule = line.trim();
+
+  return rule.startsWith("|") && rule.includes("-") && /^[|:\-\s]+$/.test(rule);
+}
+
+// noteTable adds to nodes the table whose head is on lines[head], with its rule
+// on the line under it, and answers the index of its last row. Every row has as
+// many cells as the head, as on GitHub: a cell past them is dropped and one
+// short of them is empty.
+function noteTable(nodes, lines, head) {
+  const names = noteCells(lines[head]);
+  const table = document.createElement("table");
+  const top = document.createElement("tr");
+
+  for (const name of names) {
+    const cell = document.createElement("th");
+
+    markInline(cell, name);
+    top.appendChild(cell);
+  }
+
+  const thead = document.createElement("thead");
+
+  thead.appendChild(top);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+
+  let at = head + 2;
+
+  for (; at < lines.length && lines[at].trim().startsWith("|"); at++) {
+    const cells = noteCells(lines[at]);
+    const row = document.createElement("tr");
+
+    for (let i = 0; i < names.length; i++) {
+      const cell = document.createElement("td");
+
+      markInline(cell, i < cells.length ? cells[i] : "");
+      row.appendChild(cell);
+    }
+
+    tbody.appendChild(row);
+  }
+
+  if (at > head + 2) {
+    table.appendChild(tbody);
+  }
+
+  nodes.push(table);
+
+  return at - 1;
+}
+
+// noteCells splits a row of a table into its cells at every | that is not
+// written \|, which is a | inside a cell.
+function noteCells(line) {
+  let text = line.trim().slice(1);
+
+  if (text.endsWith("|") && !text.endsWith("\\|")) {
+    text = text.slice(0, -1);
+  }
+
+  const cells = [];
+
+  let cell = "";
+
+  for (let at = 0; at < text.length; at++) {
+    if (text.charAt(at) === "\\" && text.charAt(at + 1) === "|") {
+      cell += "|";
+      at++;
+      continue;
+    }
+
+    if (text.charAt(at) === "|") {
+      cells.push(cell.trim());
+      cell = "";
+      continue;
+    }
+
+    cell += text.charAt(at);
+  }
+
+  cells.push(cell.trim());
+
+  return cells;
+}
+
+// markInline appends text to parent with **bold**, `code` and links marked. A
+// marker that is not closed on the line is text. Code inside bold is marked as
+// code; nothing inside code is marked at all, and no link is made inside a
+// link, which is what inLink says parent is or is in.
+//
+// A link is made of [text](address), with a "title" after the address or not,
+// and of an address written bare, and only where the address is one
+// noteLinkURL lets through: any other is left as the characters it is written
+// in. A link opens in a tab of its own and is not told the address of this
+// page.
+function markInline(parent, text, inLink) {
   let plain = "";
   let at = 0;
 
@@ -9314,9 +9499,45 @@ function markInline(parent, text) {
 
         const strong = document.createElement("strong");
 
-        markInline(strong, text.slice(at + 2, end));
+        markInline(strong, text.slice(at + 2, end), inLink);
         parent.appendChild(strong);
         at = end + 2;
+        continue;
+      }
+    }
+
+    if (!inLink && text.charAt(at) === "[") {
+      const middle = text.indexOf("](", at + 1);
+      const end = middle < 0 ? -1 : text.indexOf(")", middle + 2);
+      const label = middle < 0 ? "" : text.slice(at + 1, middle);
+      const target = end < 0 ? null : /^(\S+)(\s+"[^"]*")?$/.exec(text.slice(middle + 2, end).trim());
+      const href = target === null ? "" : noteLinkURL(target[1]);
+
+      if (label !== "" && !label.includes("]") && href !== "") {
+        flush();
+
+        const link = noteLink(href);
+
+        markInline(link, label, true);
+        parent.appendChild(link);
+        at = end + 1;
+        continue;
+      }
+    }
+
+    if (!inLink && (text.startsWith("https://", at) || text.startsWith("http://", at)) &&
+      (at === 0 || !/[A-Za-z0-9]/.test(text.charAt(at - 1)))) {
+      const end = noteBareEnd(text, at);
+      const href = noteLinkURL(text.slice(at, end));
+
+      if (href !== "") {
+        flush();
+
+        const link = noteLink(href);
+
+        link.appendChild(document.createTextNode(text.slice(at, end)));
+        parent.appendChild(link);
+        at = end;
         continue;
       }
     }
@@ -9326,6 +9547,49 @@ function markInline(parent, text) {
   }
 
   flush();
+}
+
+// noteBareEnd answers where the address written bare at text[at] ends: at a
+// space or a <, less what it ends with that belongs to the sentence around it
+// rather than to it, the way GitHub reads one. That is a . , ; : ! ? * _ ~ or
+// quote, and a ) that no ( in the address opens.
+function noteBareEnd(text, at) {
+  let end = at;
+
+  while (end < text.length && !/\s/.test(text.charAt(end)) && text.charAt(end) !== "<") {
+    end++;
+  }
+
+  for (;;) {
+    const last = text.charAt(end - 1);
+
+    if (".,;:!?*_~'\"".includes(last)) {
+      end--;
+      continue;
+    }
+
+    if (last === ")") {
+      const address = text.slice(at, end);
+      if (address.split("(").length < address.split(")").length) {
+        end--;
+        continue;
+      }
+    }
+
+    return end;
+  }
+}
+
+// noteLink is a link to href, which noteLinkURL has let through, that opens in
+// a tab of its own and is told neither this page nor its address.
+function noteLink(href) {
+  const link = document.createElement("a");
+
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+
+  return link;
 }
 
 // showUpdateNotes brings the notes card into view with the newest release

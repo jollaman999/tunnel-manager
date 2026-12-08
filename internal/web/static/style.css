@@ -2618,9 +2618,47 @@ pre.pem {
   padding-inline-start: 1.25rem;
 }
 
+.release-note-body ul ul {
+  margin: 0;
+}
+
 .release-note-body code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.9em;
+}
+
+/* A block of code keeps its lines as they are written and scrolls sideways,
+   where the rest of the notes break a long word anywhere. */
+.release-note-body pre {
+  margin: 0.5rem 0;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.release-note-body pre code {
+  font-size: inherit;
+}
+
+/* A table scrolls sideways in a block of its own rather than widening the
+   card. */
+.release-note-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0.5rem 0;
+  border-collapse: collapse;
+}
+
+.release-note-body th,
+.release-note-body td {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.release-note-body th {
+  background: var(--bg-sunken);
 }
 
 /* The panel that a choice is made in, and the sheet behind it that dims the
