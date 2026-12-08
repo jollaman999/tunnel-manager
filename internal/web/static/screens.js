@@ -9230,14 +9230,25 @@ function noteLinkURL(raw) {
 // of code, tables and paragraphs.
 //
 // The notes are Markdown written for GitHub, and what is read of it here is
-// what the releases use: a line that starts with # is a heading; one that
-// starts with "- ", "* " or "+ " is an item of a list, and one indented further
-// than the item over it is an item of a list inside that item; a line of three
-// or more ` or ~ opens a block of code that the same run of them closes, or the
-// end of the notes where nothing does; a line that starts with | over a line of
-// dashes between | is the head of a table whose rows are the lines under it
-// that start with |; and a blank line ends a paragraph. Inside a line **bold**,
-// `code` and links are marked (markInline). Everything else is text.
+// what the releases use, read the way GitHub reads it:
+//
+//   - A line that starts with # is a heading.
+//   - One that starts with "- ", "* " or "+ " is an item of a list. An item
+//     indented as far as the text of the item over it starts is an item of a
+//     list inside that one; one indented less is the next item of the list
+//     whose items its indentation reaches, so a space more or less does not
+//     start a list of its own. A blank line between items does not end the
+//     list.
+//   - A line of three or more ` or ~ opens a block of code that the same run of
+//     them closes, or the end of the notes where nothing does.
+//   - A line indented as far as the text of an item, after a blank line or a
+//     block of code, is a paragraph or a block of code inside that item.
+//   - A line that starts with | over a line of dashes between | is the head of
+//     a table whose rows are the lines under it that start with |.
+//   - Any other line is text, and a line of text under a line of text goes on
+//     with it, in a paragraph or in an item, until a blank line.
+//
+// Inside a line **bold**, `code` and links are marked (markInline).
 //
 // Every node is made with createElement and every piece of text goes in as a
 // text node, so nothing in the notes is ever read as markup: a <script> or an
@@ -9247,28 +9258,47 @@ function releaseNoteNodes(body) {
   const nodes = [];
   const lines = String(body === null || body === undefined ? "" : body).replace(/\r\n?/g, "\n").split("\n");
 
-  // The lists open at the line, outermost first, each with how far its items
-  // are indented and the item last added to it.
+  // The items open at the line, outermost first, each with the list it is in
+  // and the column its text starts at, which is how far a line has to be
+  // indented to be inside it.
   let lists = [];
-  let paragraph = null;
+  // The paragraph or item a line of text goes on in, until a blank line or a
+  // line of another kind.
+  let flow = null;
 
   for (let at = 0; at < lines.length; at++) {
     const line = lines[at];
     const trimmed = line.trim();
 
     if (trimmed === "") {
-      lists = [];
-      paragraph = null;
+      flow = null;
       continue;
     }
 
+    const indent = noteWidth(/^[ \t]*/.exec(line)[0]);
+
+    // How many of the open items the line is indented into.
+    let depth = 0;
+    while (depth < lists.length && indent >= lists[depth].content) {
+      depth++;
+    }
+
     // A run of ` with a ` after it on the line is code inside the line, not a
-    // fence, as on GitHub.
-    const fence = /^(\s*)(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence !== null && !(fence[2].charAt(0) === "`" && fence[3].includes("`"))) {
-      at = noteCode(nodes, lines, at, fence[1].length, fence[2]);
-      lists = [];
-      paragraph = null;
+    // fence.
+    const fence = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence !== null && !(fence[1].charAt(0) === "`" && fence[2].includes("`"))) {
+      const code = noteCode(lines, at, indent, fence[1]);
+
+      if (depth > 0) {
+        lists.length = depth;
+        lists[depth - 1].item.appendChild(code.node);
+      } else {
+        lists = [];
+        nodes.push(code.node);
+      }
+
+      at = code.last;
+      flow = null;
       continue;
     }
 
@@ -9279,76 +9309,85 @@ function releaseNoteNodes(body) {
       markInline(node, heading[2].replace(/\s+#+$/, ""));
       nodes.push(node);
       lists = [];
-      paragraph = null;
+      flow = null;
       continue;
     }
 
     if (trimmed.startsWith("|") && at + 1 < lines.length && noteTableRule(lines[at + 1])) {
       at = noteTable(nodes, lines, at);
       lists = [];
-      paragraph = null;
+      flow = null;
       continue;
     }
 
-    const bullet = /^(\s*)[-*+]\s+(.*)$/.exec(line);
+    // The text of an item starts after the marker and the spaces after it,
+    // unless there are more than four of them: the text then starts one space
+    // after the marker and the rest is the text's own.
+    const bullet = /^[ \t]*[-*+]([ \t]+)(.*)$/.exec(line);
     if (bullet !== null) {
-      const indent = bullet[1].replace(/\t/g, "    ").length;
+      const spaces = noteWidth(bullet[1]);
 
-      while (lists.length > 0 && lists[lists.length - 1].indent > indent) {
-        lists.pop();
-      }
-
-      let open = lists.length > 0 ? lists[lists.length - 1] : null;
-      if (open === null || open.indent < indent) {
+      if (depth === lists.length) {
         const list = document.createElement("ul");
 
-        if (open === null) {
+        if (depth === 0) {
           nodes.push(list);
         } else {
-          open.item.appendChild(list);
+          lists[depth - 1].item.appendChild(list);
         }
 
-        open = { indent: indent, list: list, item: null };
-        lists.push(open);
+        lists.push({ list: list, item: null, content: 0 });
+      } else {
+        lists.length = depth + 1;
       }
 
+      const open = lists[lists.length - 1];
+
       open.item = document.createElement("li");
+      open.content = indent + 1 + (spaces > 4 ? 1 : spaces);
       markInline(open.item, bullet[2]);
       open.list.appendChild(open.item);
-      paragraph = null;
+      flow = open.item;
       continue;
     }
 
-    // A line under an item that is not an item of its own goes on with it, the
-    // way a long item wrapped by hand reads on GitHub.
-    if (lists.length > 0) {
-      const item = lists[lists.length - 1].item;
-
-      item.appendChild(document.createTextNode(" "));
-      markInline(item, trimmed);
+    // A line under a line of text goes on with it, the way a long item or
+    // paragraph wrapped by hand reads on GitHub.
+    if (flow !== null) {
+      flow.appendChild(document.createTextNode(" "));
+      markInline(flow, trimmed);
       continue;
     }
 
-    if (paragraph === null) {
-      paragraph = document.createElement("p");
-      nodes.push(paragraph);
+    const paragraph = document.createElement("p");
+
+    if (depth > 0) {
+      lists.length = depth;
+      lists[depth - 1].item.appendChild(paragraph);
     } else {
-      paragraph.appendChild(document.createTextNode(" "));
+      lists = [];
+      nodes.push(paragraph);
     }
 
     markInline(paragraph, trimmed);
+    flow = paragraph;
   }
 
   return nodes;
 }
 
-// noteCode adds to nodes the block of code whose fence is on lines[open],
-// indented by indent, and answers the index of the line that closes it, or of
-// the last line where nothing does. The lines are kept as they are written less
-// the indentation of the fence, so that a block written under an item of a
-// list is not shifted to the right.
-function noteCode(nodes, lines, open, indent, fence) {
-  const unindent = new RegExp("^ {0," + indent + "}");
+// noteWidth is how many columns the spaces and tabs in blank take, a tab
+// counted as four.
+function noteWidth(blank) {
+  return blank.replace(/\t/g, "    ").length;
+}
+
+// noteCode is the block of code whose fence is on lines[open], indented by
+// indent columns, as node, with last the index of the line that closes it, or
+// of the last line where nothing does. The lines are kept as they are written
+// less the indentation of the fence, so that a block written under an item of
+// a list is not shifted to the right.
+function noteCode(lines, open, indent, fence) {
   const code = [];
 
   let at = open + 1;
@@ -9359,15 +9398,36 @@ function noteCode(nodes, lines, open, indent, fence) {
       break;
     }
 
-    code.push(lines[at].replace(unindent, ""));
+    code.push(noteUnindent(lines[at], indent));
   }
 
   const pre = document.createElement("pre");
 
   pre.appendChild(element("code", code.join("\n")));
-  nodes.push(pre);
 
-  return Math.min(at, lines.length - 1);
+  return { node: pre, last: Math.min(at, lines.length - 1) };
+}
+
+// noteUnindent is line less the spaces and tabs at its start that take up to
+// width columns, a tab counted as four.
+function noteUnindent(line, width) {
+  let at = 0;
+  let gone = 0;
+
+  while (at < line.length && gone < width) {
+    const blank = line.charAt(at);
+    if (blank === " ") {
+      gone++;
+    } else if (blank === "\t") {
+      gone += 4;
+    } else {
+      break;
+    }
+
+    at++;
+  }
+
+  return line.slice(at);
 }
 
 // noteTableRule says whether line is the rule under the head of a table: a |
@@ -9465,11 +9525,11 @@ function noteCells(line) {
 // code; nothing inside code is marked at all, and no link is made inside a
 // link, which is what inLink says parent is or is in.
 //
-// A link is made of [text](address), with a "title" after the address or not,
-// and of an address written bare, and only where the address is one
-// noteLinkURL lets through: any other is left as the characters it is written
-// in. A link opens in a tab of its own and is not told the address of this
-// page.
+// A link is made of [text](address) (noteLinkTarget), of an address between <
+// and >, and of an address written bare (noteBareEnd), and only where the
+// address is one noteLinkURL lets through: any other is left as the characters
+// it is written in. A link opens in a tab of its own and is not told the
+// address of this page.
 function markInline(parent, text, inLink) {
   let plain = "";
   let at = 0;
@@ -9508,17 +9568,33 @@ function markInline(parent, text, inLink) {
 
     if (!inLink && text.charAt(at) === "[") {
       const middle = text.indexOf("](", at + 1);
-      const end = middle < 0 ? -1 : text.indexOf(")", middle + 2);
       const label = middle < 0 ? "" : text.slice(at + 1, middle);
-      const target = end < 0 ? null : /^(\S+)(\s+"[^"]*")?$/.exec(text.slice(middle + 2, end).trim());
-      const href = target === null ? "" : noteLinkURL(target[1]);
+      const target = label === "" || label.includes("]") ? null : noteLinkTarget(text, middle + 2);
+      const href = target === null ? "" : noteLinkURL(target.address);
 
-      if (label !== "" && !label.includes("]") && href !== "") {
+      if (href !== "") {
         flush();
 
         const link = noteLink(href);
 
         markInline(link, label, true);
+        parent.appendChild(link);
+        at = target.end;
+        continue;
+      }
+    }
+
+    if (!inLink && text.charAt(at) === "<") {
+      const end = text.indexOf(">", at + 1);
+      const address = end < 0 ? "" : text.slice(at + 1, end);
+      const href = /^https?:\/\/[^\s<]+$/.test(address) ? noteLinkURL(address) : "";
+
+      if (href !== "") {
+        flush();
+
+        const link = noteLink(href);
+
+        link.appendChild(document.createTextNode(address));
         parent.appendChild(link);
         at = end + 1;
         continue;
@@ -9549,14 +9625,92 @@ function markInline(parent, text, inLink) {
   flush();
 }
 
+// noteLinkTarget reads what is between the ( and ) of a link written
+// [text](...), from text[from], just past the (: an address, bare or between <
+// and >, and a title after it or not, between "", '' or (). It answers the
+// address and the index just past the ), or null where what is there is not
+// that. A ( in a bare address is matched with its ), so an address that has
+// them of its own is read whole.
+function noteLinkTarget(text, from) {
+  let at = from;
+  let address = "";
+
+  while (text.charAt(at) === " ") {
+    at++;
+  }
+
+  if (text.charAt(at) === "<") {
+    const end = text.indexOf(">", at + 1);
+    if (end < 0) {
+      return null;
+    }
+
+    address = text.slice(at + 1, end);
+    if (address.includes("<")) {
+      return null;
+    }
+
+    at = end + 1;
+  } else {
+    const start = at;
+
+    let open = 0;
+
+    for (; at < text.length; at++) {
+      const mark = text.charAt(at);
+      if (/\s/.test(mark)) {
+        break;
+      }
+
+      if (mark === "(") {
+        open++;
+      } else if (mark === ")") {
+        if (open === 0) {
+          break;
+        }
+
+        open--;
+      }
+    }
+
+    address = text.slice(start, at);
+  }
+
+  const before = at;
+
+  while (text.charAt(at) === " ") {
+    at++;
+  }
+
+  const opens = text.charAt(at);
+  if (at > before && (opens === '"' || opens === "'" || opens === "(")) {
+    const end = text.indexOf(opens === "(" ? ")" : opens, at + 1);
+    if (end < 0) {
+      return null;
+    }
+
+    at = end + 1;
+
+    while (text.charAt(at) === " ") {
+      at++;
+    }
+  }
+
+  if (address === "" || text.charAt(at) !== ")") {
+    return null;
+  }
+
+  return { address: address, end: at + 1 };
+}
+
 // noteBareEnd answers where the address written bare at text[at] ends: at a
-// space or a <, less what it ends with that belongs to the sentence around it
-// rather than to it, the way GitHub reads one. That is a . , ; : ! ? * _ ~ or
-// quote, and a ) that no ( in the address opens.
+// space, a < or >, or a ` that starts code, less what it ends with that belongs
+// to the sentence around it rather than to it, the way GitHub reads one. That
+// is a . , ; : ! ? * _ ~ or quote, and a ) that no ( in the address opens.
 function noteBareEnd(text, at) {
   let end = at;
 
-  while (end < text.length && !/\s/.test(text.charAt(end)) && text.charAt(end) !== "<") {
+  while (end < text.length && !/[\s<>`]/.test(text.charAt(end))) {
     end++;
   }
 

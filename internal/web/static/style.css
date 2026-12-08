@@ -2622,6 +2622,10 @@ pre.pem {
   margin: 0;
 }
 
+.release-note-body li > p {
+  margin: 0.25rem 0 0;
+}
+
 .release-note-body code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.9em;

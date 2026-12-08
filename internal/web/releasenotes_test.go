@@ -18,10 +18,11 @@ import (
 //
 // A list indented under an item is a list inside it, a fenced block is code
 // kept as it is written, a table is a table, and an http or https address is a
-// link, bare or written [text](address). An address of any other kind, or one
-// with a name in it, stays text, and so does anything in the notes that reads
-// as HTML: every piece of text is a text node, which is written out here with
-// its < and & escaped, so markup that got through would show as a tag.
+// link, bare, between < and > or written [text](address). An address of any
+// other kind, or one with a name in it, stays text, and so does anything in the
+// notes that reads as HTML: every piece of text is a text node, which is written
+// out here with its < and & escaped, so markup that got through would show as a
+// tag.
 func TestReleaseNotesAreDrawnFromTheirMarkdown(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -35,8 +36,8 @@ func TestReleaseNotesAreDrawnFromTheirMarkdown(t *testing.T) {
 
 	source.WriteString(scriptDeclaration(t, app, "element") + "\n")
 
-	for _, name := range []string{"noteLinkURL", "releaseNoteNodes", "noteCode", "noteTableRule", "noteTable",
-		"noteCells", "markInline", "noteBareEnd", "noteLink"} {
+	for _, name := range []string{"noteLinkURL", "releaseNoteNodes", "noteWidth", "noteCode", "noteUnindent",
+		"noteTableRule", "noteTable", "noteCells", "markInline", "noteLinkTarget", "noteBareEnd", "noteLink"} {
 		source.WriteString(scriptDeclaration(t, screens, name) + "\n")
 	}
 
@@ -75,7 +76,32 @@ func TestReleaseNotesAreDrawnFromTheirMarkdown(t *testing.T) {
 		{
 			Name: "a fence indented under an item",
 			Body: "- Install:\n  ```sh\n  make\n    indented\n  ```\n- Next",
-			Want: "<ul><li>Install:</li></ul><pre><code>make\n  indented</code></pre><ul><li>Next</li></ul>",
+			Want: "<ul><li>Install:<pre><code>make\n  indented</code></pre></li><li>Next</li></ul>",
+		},
+		{
+			Name: "a fence and a line after it inside an item",
+			Body: "- a\n  ```\n  code\n  ```\n  still a\n- b",
+			Want: "<ul><li>a<pre><code>code</code></pre><p>still a</p></li><li>b</li></ul>",
+		},
+		{
+			Name: "a fence indented with a tab",
+			Body: "\t```\n\tcode\n\t\tdeeper\n\t```",
+			Want: "<pre><code>code\n\tdeeper</code></pre>",
+		},
+		{
+			Name: "an item indented less than the text of the one over it",
+			Body: "- a\n - b\n- c",
+			Want: "<ul><li>a</li><li>b</li><li>c</li></ul>",
+		},
+		{
+			Name: "a first item indented",
+			Body: "  - a\n- b",
+			Want: "<ul><li>a</li><li>b</li></ul>",
+		},
+		{
+			Name: "blank lines between the items of a list",
+			Body: "- a\n  - b\n\n  - c\n\n- d\n\n  more of d\n\nafter",
+			Want: "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d<p>more of d</p></li></ul><p>after</p>",
 		},
 		{
 			Name: "a table",
@@ -106,6 +132,29 @@ func TestReleaseNotesAreDrawnFromTheirMarkdown(t *testing.T) {
 			Body: "- [#12](https://github.com/a/b/issues/12) and [**bold** text](http://example.com/)",
 			Want: `<ul><li><a href="https://github.com/a/b/issues/12"` + link + `>#12</a> and ` +
 				`<a href="http://example.com/"` + link + `><strong>bold</strong> text</a></li></ul>`,
+		},
+		{
+			Name: "an address between < and >",
+			Body: "<https://example.com/x> and <b>",
+			Want: `<p><a href="https://example.com/x"` + link + `>https://example.com/x</a> and &lt;b&gt;</p>`,
+		},
+		{
+			Name: "a bare address with code written right after it",
+			Body: "see https://example.com/a`b` c",
+			Want: `<p>see <a href="https://example.com/a"` + link + `>https://example.com/a</a><code>b</code> c</p>`,
+		},
+		{
+			Name: "a link whose address has ( ) of its own",
+			Body: "[wiki](https://en.wikipedia.org/wiki/Foo_(bar)) after",
+			Want: `<p><a href="https://en.wikipedia.org/wiki/Foo_(bar)"` + link + `>wiki</a> after</p>`,
+		},
+		{
+			Name: "the other ways a link's address and title are written",
+			Body: "[y](https://example.com/ \"a (b)\") [z](<https://example.com/a b>) [w](https://example.com/ 'q') " +
+				"[v](https://example.com/ (r))",
+			Want: `<p><a href="https://example.com/"` + link + `>y</a> <a href="https://example.com/a%20b"` + link +
+				`>z</a> <a href="https://example.com/"` + link + `>w</a> <a href="https://example.com/"` + link +
+				`>v</a></p>`,
 		},
 		{
 			Name: "addresses that are not made links",
