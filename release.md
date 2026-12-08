@@ -1,3 +1,10 @@
+# v5.3.2
+
+## Add/fix features:
+
+- **The release notes on the Update tab are drawn the way GitHub draws them.** A fenced block of code is kept as it is written and scrolls sideways, and a table is drawn as a table; they were shown as their backticks and as lines of `|`. A list indented under an item is shown inside that item, as GitHub reads it: an item goes inside the one over it when it is indented as far as that item's text starts, a blank line between items does not end the list, and a block of code or a line indented under an item stays in that item.
+- **An http or https address in the release notes is a link**, written bare, between `<` and `>` or as `[text](address)`, with a title after the address or not and with parentheses of its own in it. A bare address ends before code written right after it and before the punctuation of the sentence around it. A link opens in a new tab and is not told the address of the page. An address of any other kind, `javascript:` among them, or one with a user name in it, stays text, and nothing in the notes is read as HTML.
+
 # v5.3.1
 
 ## Add/fix features:
