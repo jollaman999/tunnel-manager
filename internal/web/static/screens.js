@@ -2510,6 +2510,7 @@ async function confirmHostKeyApprovals(chosen) {
       {
         label: t("status.host-keys-approve.button"),
         name: "approve",
+        enter: true,
         // A list that replaces a trusted key is painted as what cannot be
         // taken back, for the reason the single approval is.
         variant: changed.length === 0 ? "primary" : "danger",
@@ -2680,6 +2681,7 @@ async function openHostKeyPanel(hostID) {
       {
         label: t("status.host-key-approve.button"),
         name: "approve",
+        enter: true,
         // An approval that replaces a trusted key is painted as what cannot
         // be taken back, because the key it drops is the one thing that would
         // have caught a server answering in place of this one.
@@ -5877,6 +5879,7 @@ async function hostMovePasswordPanel(host, body, refusal) {
       {
         label: t("common.save.button"),
         name: "save",
+        enter: true,
         variant: "primary",
         press: async function (button, close) {
           // An empty box is answered here rather than by a round trip, the way
@@ -8742,6 +8745,7 @@ async function logClearPanel() {
       {
         label: t("logs.clear-confirm.button"),
         name: "clear",
+        enter: true,
         // Painted as what cannot be taken back, the way the list that replaces
         // a trusted host key is.
         variant: "danger",
@@ -9866,6 +9870,7 @@ async function updateInstallPanel(update) {
       {
         label: t("update.install.button"),
         name: "install",
+        enter: true,
         variant: "danger",
         press: function (node, close) {
           return sendUpdateInstall(password, node, close, problem, function () {
@@ -10937,6 +10942,7 @@ async function protectionPasswordPanel(text, refusal, send) {
       {
         label: t("common.save.button"),
         name: "save",
+        enter: true,
         variant: "primary",
         press: async function (button, close) {
           if (password.input.value === "") {
@@ -12048,6 +12054,7 @@ async function openTokenCreatePanel() {
       {
         label: t("tokens.create-confirm.button"),
         name: "create",
+        enter: true,
         press: function (node, close) {
           return sendTokenCreate(name, expiry, boxes, password, node, close, problem, function (data) {
             created = data;

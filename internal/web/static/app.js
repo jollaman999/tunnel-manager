@@ -3145,6 +3145,14 @@ function openModal(spec) {
     const buttons = document.createElement("div");
     buttons.className = "buttons modal-buttons";
 
+    // enterButton is the button an Enter in a box of the panel presses, for a
+    // panel that asks for something typed, such as the password of the
+    // account, and is sent by one of its buttons rather than by a form. A
+    // panel that marks none of its buttons does nothing on Enter, so that a
+    // panel that only asks yes or no is not answered by a key pressed by
+    // mistake.
+    let enterButton = null;
+
     for (const button of spec.buttons === undefined ? [] : spec.buttons) {
       // A button that carries a press of its own decides whether the panel
       // goes. It is handed the node it was pressed on, so that it can hold the
@@ -3161,6 +3169,10 @@ function openModal(spec) {
 
         return button.press(node, close);
       }, button.variant);
+
+      if (button.enter === true) {
+        enterButton = node;
+      }
 
       buttons.appendChild(node);
     }
@@ -3261,6 +3273,18 @@ function openModal(spec) {
 
       if (event.key === "Tab") {
         holdFocus(event, panel);
+
+        return;
+      }
+
+      if (event.key === "Enter" && enterButton !== null && pressesOnEnter(event, panel)) {
+        event.preventDefault();
+
+        // A button held down by a press still running is not pressed again,
+        // so a second Enter while the first is being answered sends nothing.
+        if (!enterButton.disabled) {
+          enterButton.click();
+        }
       }
     }
 
@@ -3354,6 +3378,46 @@ function holdFocus(event, panel) {
 
     first.focus();
   }
+}
+
+// enterKeepsItsOwnMeaning are the kinds of input on which Enter is not the
+// end of something typed: it ticks, picks or presses the box itself, or does
+// nothing there, the way it does on them in a form.
+const enterKeepsItsOwnMeaning = [
+  "button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"
+];
+
+// pressesOnEnter says whether an Enter is the end of what was typed into a
+// box of the panel, and so a press of the button the panel marks for it.
+//
+// An Enter that ends the composing of a character is not: a Hangul syllable
+// or a word typed through an input method is finished with Enter, and taking
+// that one as the press would send a password with its last character still
+// being put together. A box inside a form is left to the form, which sends
+// itself on Enter, and a textarea, a select and a button keep what Enter does
+// on them.
+function pressesOnEnter(event, panel) {
+  // 229 is what a browser reports for a key the input method took, in the
+  // browsers that do not set isComposing on the key that ends it.
+  if (event.isComposing || event.keyCode === 229) {
+    return false;
+  }
+
+  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
+    return false;
+  }
+
+  const target = event.target;
+
+  if (target === null || !panel.contains(target) || target.tagName !== "INPUT") {
+    return false;
+  }
+
+  if (target.form !== null) {
+    return false;
+  }
+
+  return enterKeepsItsOwnMeaning.indexOf(String(target.type).toLowerCase()) === -1;
 }
 
 // filterInput drops what may not be in a box, as it is typed and as it is
