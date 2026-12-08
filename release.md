@@ -1,3 +1,9 @@
+# v5.3.3
+
+## Add/fix features:
+
+- **Enter sends the panels that ask for the password of the account.** The panels that approve a host key, move a host, clear the log, install an update, change the protection of the settings and make an API token did nothing on Enter in their password box; only their button sent them. Enter in a box of those panels now presses that button. An Enter that finishes composing a character, such as a Hangul syllable, does not send the panel, and a second Enter while the first is being answered sends nothing more. A panel that only asks yes or no still does nothing on Enter.
+
 # v5.3.2
 
 ## Add/fix features:
