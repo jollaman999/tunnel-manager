@@ -26,7 +26,7 @@ ARG TARGETARCH
 # is what gets deployed; this is the build the release binaries are, which does.
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 go build -o tunnel-manager .
 
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS prod
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS prod
 
 RUN apk --no-cache add tzdata
 RUN echo "Asia/Seoul" >  /etc/timezone
