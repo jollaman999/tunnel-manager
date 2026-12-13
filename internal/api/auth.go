@@ -31,6 +31,9 @@ const (
 	logoutPath    = "/api/logout"
 	setupPath     = "/api/setup"
 	uninstallPath = "/api/uninstall"
+	// updateInstallPath is the install of an update, which an uninstall under
+	// way refuses for the reason it refuses a second uninstall.
+	updateInstallPath = "/api/update/install"
 )
 
 // sessionCookieName is the cookie the session token is carried in. It is the
@@ -440,8 +443,9 @@ type AuthHandler struct {
 	// said that a proxy they run is the only thing that can send it.
 	trustProxyHeaders bool
 	// uninstallUnderWay reports whether an uninstall got past its password and
-	// is stopping and removing things. An uninstall sent while it is on is
-	// answered with the conflict before the middleware reads anything, because
+	// is stopping and removing things. An uninstall or the install of an
+	// update sent while it is on is answered with the conflict before the
+	// middleware reads anything, because
 	// what it would read the session's account and the token from is the
 	// database that uninstall closes. It is nil where nothing was handed in,
 	// and nothing is answered early then.
@@ -491,6 +495,22 @@ func (h *AuthHandler) uninstallRunning(c *echo.Context) bool {
 	}
 
 	if c.Request().Method != http.MethodPost || c.Request().URL.Path != uninstallPath {
+		return false
+	}
+
+	return h.uninstallUnderWay()
+}
+
+// installDuringUninstall reports whether the request is the install of an
+// update sent while an uninstall is under way. It is answered the way
+// uninstallRunning is and for the same reason, and with a code of the Update
+// screen: what it tells the press is that nothing was installed.
+func (h *AuthHandler) installDuringUninstall(c *echo.Context) bool {
+	if h.uninstallUnderWay == nil {
+		return false
+	}
+
+	if c.Request().Method != http.MethodPost || c.Request().URL.Path != updateInstallPath {
 		return false
 	}
 
@@ -1035,9 +1055,14 @@ func (h *AuthHandler) RequireSession() echo.MiddlewareFunc {
 			}
 
 			// An uninstall behind one that is under way is answered before
-			// any credential is read. uninstallRunning says why.
+			// any credential is read, and so is the install of an update.
+			// uninstallRunning says why.
 			if h.uninstallRunning(c) {
 				return failure(c, http.StatusConflict, errUninstallRunning)
+			}
+
+			if h.installDuringUninstall(c) {
+				return failure(c, http.StatusConflict, errUpdateUninstallRunning)
 			}
 
 			// A request that brings an API token is served on the token alone,
@@ -1079,6 +1104,10 @@ func (h *AuthHandler) RequireSession() echo.MiddlewareFunc {
 				// fail on its own then, and the answer is the conflict.
 				if h.uninstallRunning(c) {
 					return failure(c, http.StatusConflict, errUninstallRunning)
+				}
+
+				if h.installDuringUninstall(c) {
+					return failure(c, http.StatusConflict, errUpdateUninstallRunning)
 				}
 
 				h.logger.Error("failed to read the account", logid.AccountReadFailed.Field(), zap.Error(err))

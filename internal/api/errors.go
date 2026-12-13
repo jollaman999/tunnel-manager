@@ -244,13 +244,14 @@ const (
 	errLogsClearPasswordWrong   errorCode = "logs.clear.password_wrong"
 	errLogsClearFailed          errorCode = "logs.clear.failed"
 
-	errUpdateCheckFailed     errorCode = "update.check_failed"
-	errUpdateNotInstallable  errorCode = "update.not_installable"
-	errUpdateNothingNewer    errorCode = "update.nothing_newer"
-	errUpdatePasswordMissing errorCode = "update.password_missing"
-	errUpdatePasswordWrong   errorCode = "update.password_wrong"
-	errUpdateInstallFailed   errorCode = "update.install_failed"
-	errUpdateInstallRunning  errorCode = "update.install_running"
+	errUpdateCheckFailed      errorCode = "update.check_failed"
+	errUpdateNotInstallable   errorCode = "update.not_installable"
+	errUpdateNothingNewer     errorCode = "update.nothing_newer"
+	errUpdatePasswordMissing  errorCode = "update.password_missing"
+	errUpdatePasswordWrong    errorCode = "update.password_wrong"
+	errUpdateInstallFailed    errorCode = "update.install_failed"
+	errUpdateInstallRunning   errorCode = "update.install_running"
+	errUpdateUninstallRunning errorCode = "update.uninstall_running"
 
 	errExportPasswordRequired        errorCode = "export.password.required"
 	errExportPasswordTooShort        errorCode = "export.password.too_short"
@@ -324,8 +325,9 @@ const (
 	errImportJumpTooMany      errorCode = "import.jump.too_many"
 	errImportJumpsStoreFailed errorCode = "import.jumps.store_failed"
 
-	errUninstallPasswordWrong errorCode = "uninstall.password.wrong"
-	errUninstallRunning       errorCode = "uninstall.running"
+	errUninstallPasswordWrong  errorCode = "uninstall.password.wrong"
+	errUninstallRunning        errorCode = "uninstall.running"
+	errUninstallInstallRunning errorCode = "uninstall.install_running"
 )
 
 // errorBody is the body of every answer that says no.
@@ -599,13 +601,14 @@ var errorMessages = map[errorCode]string{
 	errLogsClearPasswordWrong:   "That is not the password of this account. The log was not touched",
 	errLogsClearFailed:          "The log file at {path} could not be emptied: {reason}",
 
-	errUpdateCheckFailed:     "The newest release could not be read: {reason}",
-	errUpdateNotInstallable:  "An update cannot be installed from this screen. tunnel-manager runs on the Tunnel Manager server as a program somebody started rather than as a registered service, so there is nothing to restart it afterwards",
-	errUpdateNothingNewer:    "There is no newer release to install. The last check did not find a release after the version running, so nothing was installed. Check again, and install once a newer one is found",
-	errUpdatePasswordMissing: "Enter the password of your account to install the update",
-	errUpdatePasswordWrong:   "That is not the password of this account. Nothing was installed",
-	errUpdateInstallFailed:   "The install could not be started: {reason}",
-	errUpdateInstallRunning:  "An install is already running, and nothing else was started. This service is restarted at the end of it, so load the page again once it answers",
+	errUpdateCheckFailed:      "The newest release could not be read: {reason}",
+	errUpdateNotInstallable:   "An update cannot be installed from this screen. tunnel-manager runs on the Tunnel Manager server as a program somebody started rather than as a registered service, so there is nothing to restart it afterwards",
+	errUpdateNothingNewer:     "There is no newer release to install. The last check did not find a release after the version running, so nothing was installed. Check again, and install once a newer one is found",
+	errUpdatePasswordMissing:  "Enter the password of your account to install the update",
+	errUpdatePasswordWrong:    "That is not the password of this account. Nothing was installed",
+	errUpdateInstallFailed:    "The install could not be started: {reason}",
+	errUpdateInstallRunning:   "An install is already running, and nothing else was started. This service is restarted at the end of it, so load the page again once it answers",
+	errUpdateUninstallRunning: "An uninstall is under way, and it removes what the install would update. Nothing was installed",
 
 	// The export half of the transfer screens.
 	errExportPasswordRequired:        "A password is required. It is what encrypts the file, and the file cannot be opened without it",
@@ -694,8 +697,9 @@ var errorMessages = map[errorCode]string{
 	errImportJumpsStoreFailed: "Nothing was imported: failed to store the jump route of the Host {host}",
 
 	// Removing the installation.
-	errUninstallPasswordWrong: "The password does not open this account",
-	errUninstallRunning:       "Another uninstall is already under way, so this one stopped nothing and removed nothing",
+	errUninstallPasswordWrong:  "The password does not open this account",
+	errUninstallRunning:        "Another uninstall is already under way, so this one stopped nothing and removed nothing",
+	errUninstallInstallRunning: "An install of an update is running, so the uninstall stopped nothing and removed nothing. The install restarts this service at its end; uninstall once the page answers again",
 }
 
 // failure writes a refusal.

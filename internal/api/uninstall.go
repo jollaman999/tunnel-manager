@@ -138,6 +138,10 @@ type UninstallHandler struct {
 	// wrong password never holds the place, and the right one sent beside it
 	// or a moment after it still goes through.
 	begun atomic.Bool
+	// beginOverInstalls says whether no install is running, and if so keeps
+	// every install from starting from then on. It is nil where nothing is
+	// watched, and WatchInstalls says what main hands it.
+	beginOverInstalls func() bool
 }
 
 func NewUninstallHandler(db *gorm.DB, logger *zap.Logger, manager tunnelStopper,
@@ -167,6 +171,22 @@ func NewUninstallHandler(db *gorm.DB, logger *zap.Logger, manager tunnelStopper,
 // read instead of with the conflict.
 func (h *UninstallHandler) UnderWay() bool {
 	return h.begun.Load()
+}
+
+// WatchInstalls hands the uninstall what it asks, once its password opened the
+// account and before it touches anything, whether an install is running. It
+// is UpdateHandler.BeginUninstall together with the lock an install holds in
+// the data directory, and it answers false where one is running. It is meant
+// to be called at the startup before anything is listening, the way
+// AuthHandler.WatchUninstall is.
+//
+// An install runs in a process of its own, and what it does after the
+// download and the check of the release is make the data directory, register
+// the service and start it. Removed from under it, the installation comes back
+// as a service with no account, so the uninstall is refused instead, and
+// asked for again once the install has ended.
+func (h *UninstallHandler) WatchInstalls(begin func() bool) {
+	h.beginOverInstalls = begin
 }
 
 // uninstallRequest is what the screen sends. The password of the account is
@@ -291,7 +311,7 @@ type uninstallResult struct {
 // @Param   body  body  api.uninstallRequest  true  "The account password"
 // @Success  200  {object}  models.Response{data=api.uninstallResult}
 // @Failure  401  {object}  api.errorBody  "The password does not open this account. Nothing was stopped and nothing was removed"
-// @Failure  409  {object}  api.errorBody  "Another uninstall got past its password first and is under way. This one stopped nothing and removed nothing. It is answered before the session or the token is looked at, since the database they are checked against is being closed"
+// @Failure  409  {object}  api.errorBody  "Another uninstall got past its password first and is under way, or an install of an update is running. This one stopped nothing and removed nothing. Behind another uninstall it is answered before the session or the token is looked at, since the database they are checked against is being closed"
 // @Router       /uninstall [post]
 func (h *UninstallHandler) Uninstall(c *echo.Context) error {
 	var req uninstallRequest
@@ -359,6 +379,14 @@ func (h *UninstallHandler) Uninstall(c *echo.Context) error {
 	}
 
 	attempt.succeeded()
+
+	// An install that is running would put a service back on what this
+	// removes. It is asked after the password, for the reason the place below
+	// is taken after it, and an answer of true holds every install back from
+	// here on.
+	if h.beginOverInstalls != nil && !h.beginOverInstalls() {
+		return failure(c, http.StatusConflict, errUninstallInstallRunning)
+	}
 
 	// Of the calls whose password opened the account, one goes on from here.
 	// The place is taken after the password, the way the update takes its

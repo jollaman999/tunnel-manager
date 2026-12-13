@@ -122,6 +122,15 @@ type UpdateHandler struct {
 	// end of, and a reason read off the disk about one before it is not the
 	// last one's.
 	begun bool
+	// uninstalling is up once an uninstall has taken its place through
+	// BeginUninstall, and it is never lowered. The uninstall stops the tunnels,
+	// closes the database and removes the executable, the registration and the
+	// data directory, and an install let through beside it would put a service
+	// back on that removal: an empty installation with no account, registered
+	// and started. It is held under the same lock as installing, so that of an
+	// install and an uninstall that both got past their passwords one goes on
+	// and the other is refused, whichever came first.
+	uninstalling bool
 }
 
 func NewUpdateHandler(logger *zap.Logger, db *gorm.DB, version string, installable bool,
@@ -385,7 +394,12 @@ func (h *UpdateHandler) NewerAvailable() bool {
 // here and there is nobody to ask: what stands in its place is the setting,
 // which is off unless an operator turned it on.
 func (h *UpdateHandler) StartInstall() error {
-	if !h.beginInstall() {
+	refused := h.beginInstall()
+	if refused == errUpdateUninstallRunning {
+		return errors.New("an uninstall is under way, and it removes the installation the install would update")
+	}
+
+	if refused != "" {
 		return fmt.Errorf("an install started from this process has not ended yet: %w", install.ErrInstallRunning)
 	}
 
@@ -416,11 +430,47 @@ func (h *UpdateHandler) handOver() error {
 	return err
 }
 
-// beginInstall raises the flag that one install is out and says whether it was
-// down, which is whether this caller may start one. The reason the last one
-// ended with goes with it, since it is about an install that is no longer the
-// last.
-func (h *UpdateHandler) beginInstall() bool {
+// beginInstall raises the flag that one install is out, and answers nothing
+// where it was down and no uninstall has taken its place, which is when this
+// caller may start one. Otherwise it answers the code of the refusal and
+// raises nothing. The reason the last one ended with goes with the flag, since
+// it is about an install that is no longer the last.
+func (h *UpdateHandler) beginInstall() errorCode {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.uninstalling {
+		return errUpdateUninstallRunning
+	}
+
+	if h.installing {
+		return errUpdateInstallRunning
+	}
+
+	h.installing = true
+	h.begun = true
+	h.installProblem = ""
+
+	return ""
+}
+
+// BeginUninstall says that an uninstall got past its password and is about to
+// stop and remove things, and answers whether it may: false where an install
+// this process started is out. main hands it to the uninstall
+// (UninstallHandler.WatchInstalls), which is refused on false and touches
+// nothing.
+//
+// An install that is out is one this process handed to another process, and
+// that process goes on whatever happens here. It downloads and checks the
+// release while the uninstall would be removing the executable, the
+// registration and the data directory, and what it does next is make the data
+// directory again, register the service and start it, which is an installation
+// with no account in it. An install that ended makes way, so the uninstall
+// asked for again then goes through.
+//
+// Once it has answered true, every install is refused from then on: the press,
+// and the loop that installs on its own.
+func (h *UpdateHandler) BeginUninstall() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -428,11 +478,18 @@ func (h *UpdateHandler) beginInstall() bool {
 		return false
 	}
 
-	h.installing = true
-	h.begun = true
-	h.installProblem = ""
+	h.uninstalling = true
 
 	return true
+}
+
+// uninstallUnderWay reports whether an uninstall has taken its place through
+// BeginUninstall.
+func (h *UpdateHandler) uninstallUnderWay() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return h.uninstalling
 }
 
 // InstallEnded says that the install handed to start has ended without ending
@@ -530,7 +587,7 @@ type updateInstallRequest struct {
 // @Param   body  body  api.updateInstallRequest  true  "The account password"
 // @Success  200  {object}  models.Response{data=api.updateView}
 // @Failure  401  {object}  api.errorBody  "The password does not open this account"
-// @Failure  409  {object}  api.errorBody  "There is nothing newer, this build cannot install one, or an install is already running"
+// @Failure  409  {object}  api.errorBody  "There is nothing newer, this build cannot install one, an install is already running, or an uninstall is under way"
 // @Router       /update/install [post]
 func (h *UpdateHandler) InstallUpdate(c *echo.Context) error {
 	var req updateInstallRequest
@@ -538,6 +595,14 @@ func (h *UpdateHandler) InstallUpdate(c *echo.Context) error {
 	err := c.Bind(&req)
 	if err != nil {
 		return unreadableBody(err).answer(c)
+	}
+
+	// An uninstall that is under way removes what the install would update,
+	// and it closes the database the password is checked against. A press
+	// behind it is told so before anything is read, and nothing is counted
+	// against the limit of the password.
+	if h.uninstallUnderWay() {
+		return failure(c, http.StatusConflict, errUpdateUninstallRunning)
 	}
 
 	if !h.installable {
@@ -560,6 +625,13 @@ func (h *UpdateHandler) InstallUpdate(c *echo.Context) error {
 
 	refused := accountPasswordRefused(c, h.db, h.logger, req.Password, errUpdatePasswordWrong)
 	if refused != nil {
+		// An uninstall that took its place while the password was being
+		// checked can have closed the database under the read. The read did
+		// not fail on its own then, and the answer is the conflict.
+		if refused.code == errAccountReadFailed && h.uninstallUnderWay() {
+			return failure(c, http.StatusConflict, errUpdateUninstallRunning)
+		}
+
 		if refused.code == errUpdatePasswordWrong {
 			h.logger.Warn("an update was asked for with a password that does not open the account. "+
 				"Nothing was installed",
@@ -571,9 +643,11 @@ func (h *UpdateHandler) InstallUpdate(c *echo.Context) error {
 
 	// The flag is raised after the password, so that a press with the wrong
 	// one is told about the password and not about an install it could not
-	// have started anyway.
-	if !h.beginInstall() {
-		return failure(c, http.StatusConflict, errUpdateInstallRunning)
+	// have started anyway. An uninstall that took its place after the look
+	// above is found here, under the lock it takes its place under.
+	refusedBy := h.beginInstall()
+	if refusedBy != "" {
+		return failure(c, http.StatusConflict, refusedBy)
 	}
 
 	h.logger.Warn("an update was asked for on the Update tab of Settings. The newest release is being "+

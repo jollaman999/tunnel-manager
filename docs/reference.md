@@ -2491,6 +2491,14 @@ and is answered the same way. An install whose lock is still held after thirty
 minutes, three times what the bounds on its steps add up to, is taken as over
 and the log says so; a second `-install` is still refused by the lock itself.
 
+**No install starts behind an uninstall.** Once an uninstall has got past its
+password (see [Uninstall](#uninstall)), a press is
+answered `409` with `update.uninstall_running` and the loop starts nothing. The
+press is answered before its session or its token is looked at, since the
+database they are checked against is being closed. An install let through then
+would make the data directory again, register the service and start it, which
+is an installation with no account in it.
+
 ### Installing without being asked
 
 `update_auto_install` is off unless it is turned on. With it on, a release that
@@ -2556,6 +2564,15 @@ never holds it: the right one sent after it, or at the same moment, still goes
 through. Once one is under way, every `POST /api/uninstall` is answered `409`
 before its session or its token is looked at, and so is one that carries
 neither: the database they would be checked against is being closed.
+
+**No uninstall runs beside an install.** While an install of an update started
+from the Update tab or by the loop is running, or an `-install` typed at a
+terminal holds the lock of the installation, an uninstall whose password opens
+the account answers `409` with `error_code` `uninstall.install_running` and
+stops nothing. The install goes on in a process of its own whatever happens to
+this one, and what it does after the download is make the data directory again,
+register the service and start it. Once the install has ended, with the restart
+or without it, the uninstall goes through when it is asked again.
 
 The order matters and is fixed: the reconcile loop is stopped first, because it
 is what starts tunnels again; then the tunnels come down, so no listener is left
@@ -2806,6 +2823,7 @@ What goes wrong, and what it looks like:
 | `400 The field ip was renamed to address. Send address instead` | The body still names a field by the name it had before v3.14.0 (`ip`, `service_ip` or `target_ip`), and `error_code` is `request.field_renamed`. Nothing was stored. |
 | `401 The password does not open this account` | The uninstall carried the wrong password. Nothing was stopped and nothing was removed. |
 | `409 Another uninstall is already under way...` | Another uninstall got past its password first, and `error_code` is `uninstall.running`. This one stopped nothing and removed nothing; the other one ends the process a few seconds later. |
+| `409 An install of an update is running...` | The uninstall was asked for while an install of an update runs, and `error_code` is `uninstall.install_running`. It stopped nothing and removed nothing. The install restarts the service at its end; ask again once the page answers. |
 
 Every answer has the same shape: `{"success":true,"data":...}` or
 `{"success":false,"error":"..."}`. An answer that says no carries two fields

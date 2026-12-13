@@ -2746,6 +2746,17 @@ func serve() bool {
 	// before this start found is read back, so that the Update tab does not say
 	// nothing was ever looked at for the interval until the loop looks again.
 	keepUpdateLooks(logger, updateDataDir, updateHandler)
+	// The uninstall asks whether an install is running before it touches
+	// anything, and holds every install back once it goes on. The handler
+	// knows the installs this process started; the lock in the data directory
+	// is what an install typed at a terminal holds.
+	uninstallHandler.WatchInstalls(func() bool {
+		if install.InstallRunning(updateDataDir) {
+			return false
+		}
+
+		return updateHandler.BeginUninstall()
+	})
 	// An install that failed after it stopped this service started it again,
 	// and this process may be what it started. The reason it left is answered
 	// here, since the process that would have read it is the one it stopped.
