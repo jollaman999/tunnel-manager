@@ -146,15 +146,15 @@ type localTunnel struct {
 	stateMu sync.Mutex
 	state   LocalForwardState
 
-	refusedMu     sync.Mutex
-	refusedLogged time.Time
-	refusedSince  int
+	// refusedLog is what connections from a source not allowed have been
+	// logged.
+	refusedLog countedLog
 
 	// conns is the count of forwarded connections this forward takes a place
 	// in. Nil is the one the whole process shares; a test gives its own.
 	conns *connLimit
 	// overLimit is what connections closed over the limit have been logged.
-	overLimit connLimitLog
+	overLimit countedLog
 
 	done     chan struct{}
 	stopOnce sync.Once
@@ -524,11 +524,10 @@ func (f *localTunnel) accept(listener net.Listener, pool *sshPool, closing <-cha
 
 // closedOverLimit is socksTunnel.closedOverLimit for a local forward.
 func (f *localTunnel) closedOverLimit(source net.Addr) {
-	count, due := f.overLimit.note()
-	if !due {
-		return
-	}
+	f.overLimit.note(source, f.logClosedOverLimit)
+}
 
+func (f *localTunnel) logClosedOverLimit(source net.Addr, count int) {
 	f.logger.Warn("closed a connection because the forwarded connections reached their limit",
 		append([]zap.Field{logid.TunnelConnectionLimitReached.Field()},
 			f.fields(zap.String("source", source.String()), zap.Int("closed", count),
@@ -539,17 +538,10 @@ func (f *localTunnel) closedOverLimit(source net.Addr) {
 // source that is not allowed is logged at most once every
 // socksRefusalLogInterval, with the number refused since the last line.
 func (f *localTunnel) refused(source net.Addr) {
-	f.refusedMu.Lock()
-	f.refusedSince++
-	if !f.refusedLogged.IsZero() && time.Since(f.refusedLogged) < socksRefusalLogInterval {
-		f.refusedMu.Unlock()
-		return
-	}
-	count := f.refusedSince
-	f.refusedSince = 0
-	f.refusedLogged = time.Now()
-	f.refusedMu.Unlock()
+	f.refusedLog.note(source, f.logRefused)
+}
 
+func (f *localTunnel) logRefused(source net.Addr, count int) {
 	f.logger.Info("refused a connection to the local forward from a source that is not allowed",
 		append([]zap.Field{logid.TunnelLocalForwardSourceRefused.Field()},
 			f.fields(zap.String("source", source.String()), zap.Int("refused", count))...)...)
@@ -913,6 +905,12 @@ func (f *localTunnel) Stop() {
 	})
 
 	f.listening.Wait()
+
+	// The listeners are closed, so nothing more is counted, and what was
+	// counted after the last lines is written now rather than lost with the
+	// forward.
+	f.refusedLog.stop()
+	f.overLimit.stop()
 }
 
 // startLocalForward builds and starts the forward of one row. The caller has

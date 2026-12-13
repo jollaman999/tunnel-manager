@@ -334,14 +334,11 @@ type socksTunnel struct {
 	stateMu sync.Mutex
 	state   SocksState
 
-	refusedMu     sync.Mutex
-	refusedLogged time.Time
-	refusedSince  int
-
-	// conns and overLimit are localTunnel.conns and localTunnel.overLimit for
-	// the proxy port.
-	conns     *connLimit
-	overLimit connLimitLog
+	// refusedLog, conns and overLimit are localTunnel.refusedLog,
+	// localTunnel.conns and localTunnel.overLimit for the proxy port.
+	refusedLog countedLog
+	conns      *connLimit
+	overLimit  countedLog
 
 	done     chan struct{}
 	stopOnce sync.Once
@@ -664,11 +661,10 @@ func (p *socksTunnel) accept(listener net.Listener, pool *sshPool, closing <-cha
 // many forwarded connections as it has descriptors for, at most once every
 // connLimitLogInterval, with the number closed since the last line.
 func (p *socksTunnel) closedOverLimit(source net.Addr) {
-	count, due := p.overLimit.note()
-	if !due {
-		return
-	}
+	p.overLimit.note(source, p.logClosedOverLimit)
+}
 
+func (p *socksTunnel) logClosedOverLimit(source net.Addr, count int) {
 	p.logger.Warn("closed a connection because the forwarded connections reached their limit",
 		append([]zap.Field{logid.TunnelConnectionLimitReached.Field()},
 			p.fields(zap.String("source", source.String()), zap.Int("closed", count),
@@ -678,17 +674,10 @@ func (p *socksTunnel) closedOverLimit(source net.Addr) {
 // refused logs a connection from a source that is not allowed, at most once
 // every socksRefusalLogInterval, with the number refused since the last line.
 func (p *socksTunnel) refused(source net.Addr) {
-	p.refusedMu.Lock()
-	p.refusedSince++
-	if !p.refusedLogged.IsZero() && time.Since(p.refusedLogged) < socksRefusalLogInterval {
-		p.refusedMu.Unlock()
-		return
-	}
-	count := p.refusedSince
-	p.refusedSince = 0
-	p.refusedLogged = time.Now()
-	p.refusedMu.Unlock()
+	p.refusedLog.note(source, p.logRefused)
+}
 
+func (p *socksTunnel) logRefused(source net.Addr, count int) {
 	p.logger.Info("refused a connection to the SOCKS5 proxy from a source that is not allowed",
 		append([]zap.Field{logid.TunnelSocksSourceRefused.Field()},
 			p.fields(zap.String("source", source.String()), zap.Int("refused", count))...)...)
@@ -839,6 +828,11 @@ func (p *socksTunnel) Stop() {
 	})
 
 	p.listening.Wait()
+
+	// What was counted after the last lines is written for the reason
+	// localTunnel.Stop gives.
+	p.refusedLog.stop()
+	p.overLimit.stop()
 }
 
 // startSocks builds and starts the proxy of one Host. The caller has checked

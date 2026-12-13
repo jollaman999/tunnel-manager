@@ -109,6 +109,100 @@ func (c *connLimitLog) note() (int, bool) {
 	return count, true
 }
 
+// countedLog is what one forward remembers about something that happens to
+// one connection at a time and is logged at most once every interval, with the
+// number of times since the last line: a client that retries at once, or
+// whatever scans the network, would otherwise write a line per attempt. What
+// is counted after a line is written when the interval ends, or when the
+// forward stops if that comes first, so that a burst which ends inside an
+// interval is not left in the count with nothing to write it out.
+type countedLog struct {
+	// interval is the shortest time between two lines. Zero is
+	// socksRefusalLogInterval, which connLimitLogInterval is as well, and is
+	// what every forward runs with; a test gives a shorter one.
+	interval time.Duration
+
+	mu     sync.Mutex
+	logged time.Time
+	since  int
+	// source is the last connection counted in since, the one the line
+	// names, and write is what note was last given to write the line with.
+	source net.Addr
+	write  func(source net.Addr, count int)
+	// timer writes what is counted once the interval ends. It is armed by the
+	// first connection held back and is nil while nothing is.
+	timer *time.Timer
+	// stopped is set by stop. Nothing is held back after it, so no timer
+	// outlives the forward.
+	stopped bool
+}
+
+// note counts one connection and has write called with the number counted when
+// a line is due, now or once the interval since the last line ends.
+func (c *countedLog) note(source net.Addr, write func(source net.Addr, count int)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.since++
+	c.source = source
+	c.write = write
+
+	wait := c.every() - time.Since(c.logged)
+	if c.logged.IsZero() || wait <= 0 || c.stopped {
+		c.flush()
+		return
+	}
+
+	if c.timer == nil {
+		c.timer = time.AfterFunc(wait, c.due)
+	}
+}
+
+// due is what the timer runs when the interval ends.
+func (c *countedLog) due() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.timer = nil
+	c.flush()
+}
+
+// stop writes what is still counted and stops the timer. The forward calls it
+// once its listeners are closed, after which nothing more is counted.
+func (c *countedLog) stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.stopped = true
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+	c.flush()
+}
+
+// flush writes a line for what is counted, if anything is. The caller holds
+// mu, which keeps the line of a timer that fired as stop was stopping it from
+// being written twice or after stop returns.
+func (c *countedLog) flush() {
+	if c.since == 0 {
+		return
+	}
+
+	c.write(c.source, c.since)
+	c.since = 0
+	c.source = nil
+	c.logged = time.Now()
+}
+
+func (c *countedLog) every() time.Duration {
+	if c.interval == 0 {
+		return socksRefusalLogInterval
+	}
+
+	return c.interval
+}
+
 // acceptErrorPasses reports whether an error from Accept on a listener of this
 // machine leaves the listener working, so that the loop waits and accepts
 // again instead of ending and taking every forward of the Host down with it.
