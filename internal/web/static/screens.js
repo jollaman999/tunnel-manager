@@ -12793,9 +12793,10 @@ async function importSettings(values) {
   });
 
   // The screen is drawn again from the server, and that is the point of it:
-  // what arrived is stored and is not what this service is running on, so it
-  // comes back in the card at the top of this screen, where it is read against
-  // what is running and where the restart that puts it into place is pressed.
+  // what arrived and waits for a restart is not what this service is running
+  // on, so it comes back in the card at the top of this screen, where it is
+  // read against what is running and where the restart that puts it into place
+  // is pressed.
   return drawSettings();
 }
 
@@ -12819,8 +12820,10 @@ async function sendSettingsImport(body) {
   }
 }
 
-// settingsImportOutcome says what the import stored and, above all, that
-// nothing of it is in place yet.
+// settingsImportOutcome says what the import stored and which of it is in
+// place. The server puts a setting a save puts in place at once in place on
+// the import too and answers it as applied "now"; the rest waits for a
+// restart, and only those are counted as waiting.
 function settingsImportOutcome(answer) {
   const changes = answer === null || answer === undefined ||
     answer.changes === null || answer.changes === undefined
@@ -12830,8 +12833,21 @@ function settingsImportOutcome(answer) {
     return t("transfer.settings-unchanged.notice");
   }
 
-  return t(plural(changes.length, "transfer.settings-stored-one.notice",
-    "transfer.settings-stored-many.notice"), { count: changes.length });
+  const waiting = changes.filter(function (change) {
+    return change.applied === "restart";
+  }).length;
+
+  if (waiting === 0) {
+    return t("transfer.settings-in-place.notice");
+  }
+
+  if (waiting === changes.length) {
+    return t(plural(waiting, "transfer.settings-stored-one.notice",
+      "transfer.settings-stored-many.notice"), { count: waiting });
+  }
+
+  return t(plural(waiting, "transfer.settings-stored-mixed-one.notice",
+    "transfer.settings-stored-mixed-many.notice"), { count: waiting });
 }
 
 // settingsRescue is the way back from a stored setting that keeps the server
