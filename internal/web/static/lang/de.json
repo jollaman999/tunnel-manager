@@ -739,7 +739,7 @@
   "log.account.tokens_revoke_failed.text": "die API-Tokens konnten zusammen mit der Änderung des Kontos nicht widerrufen werden, daher wurde nichts geändert",
   "log.alert.conditions_read_failed.text": "der Zustand der Verbindungen konnte nicht gelesen werden, daher wurde keine geprüft",
   "log.alert.down.text": "eine Verbindung ist länger als die Wartezeit getrennt, eine Benachrichtigung wird gesendet",
-  "log.alert.dropped.text": "zu viele Benachrichtigungen warten auf den Versand, diese wurde verworfen",
+  "log.alert.dropped.text": "zu viele Benachrichtigungen warten auf den Versand, daher werden die, die keinen Platz finden, bei einer späteren Prüfung erneut eingereiht. Dies wird einmal protokolliert, bis eine Prüfung Platz für jede Benachrichtigung findet",
   "log.alert.mail_failed.text": "Benachrichtigung konnte nicht per E-Mail gesendet werden",
   "log.alert.mail_sent.text": "Benachrichtigung per E-Mail gesendet",
   "log.alert.settings_read_failed.text": "die Benachrichtigungseinstellungen konnten nicht gelesen werden, daher wird keine Verbindung geprüft, bis sie sich lesen lassen. Derselbe Fehler wird einmal protokolliert, nicht bei jeder Prüfung",

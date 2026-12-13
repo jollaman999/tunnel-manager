@@ -739,7 +739,7 @@
   "log.account.tokens_revoke_failed.text": "未能随账号的修改一起吊销 API 令牌，所以没有任何改动",
   "log.alert.conditions_read_failed.text": "无法读取连接状态，因此没有检查任何连接",
   "log.alert.down.text": "连接断开已超过告警等待时间，正在发送告警",
-  "log.alert.dropped.text": "等待发送的告警太多，这条已丢弃",
+  "log.alert.dropped.text": "等待发送的告警太多，放不下的告警会在之后的检查中重新排队。不会每次检查都记录，在每条告警都放得下之前只记录一次",
   "log.alert.mail_failed.text": "无法通过邮件发送告警",
   "log.alert.mail_sent.text": "已通过邮件发送告警",
   "log.alert.settings_read_failed.text": "无法读取告警设置，因此在能够读取之前不检查任何连接。同样的失败只记录一次，不会每次检查都记录",

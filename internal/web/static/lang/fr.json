@@ -739,7 +739,7 @@
   "log.account.tokens_revoke_failed.text": "impossible de révoquer les jetons d'API avec la modification du compte : rien n'a été changé",
   "log.alert.conditions_read_failed.text": "impossible de lire l'état des connexions, aucune n'a donc été examinée",
   "log.alert.down.text": "une connexion reste coupée au-delà du délai d'alerte, envoi d'une alerte",
-  "log.alert.dropped.text": "trop d'alertes attendent d'être envoyées, celle-ci a donc été abandonnée",
+  "log.alert.dropped.text": "trop d'alertes attendent d'être envoyées, celles qui ne trouvent pas de place sont donc remises en file lors d'un examen ultérieur. Ceci est journalisé une seule fois, jusqu'à ce qu'un examen trouve de la place pour toutes ses alertes",
   "log.alert.mail_failed.text": "impossible d'envoyer une alerte par courriel",
   "log.alert.mail_sent.text": "alerte envoyée par courriel",
   "log.alert.settings_read_failed.text": "impossible de lire les paramètres d'alerte, aucune connexion n'est donc examinée tant qu'ils ne peuvent pas être lus. Le même échec est journalisé une seule fois, et non à chaque examen",

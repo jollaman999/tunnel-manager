@@ -58,8 +58,8 @@ const forgetAfterMissing = 2
 
 // queueSize is how many alerts may wait to be sent. Sending is one at a time
 // so that an up never overtakes the down it answers, and a mail server that
-// takes its time holds up the ones behind it; past this many the newest are
-// dropped and logged rather than holding the scan up as well.
+// takes its time holds up the ones behind it; past this many the ones that do
+// not fit wait for a later scan rather than holding the scan up as well.
 const queueSize = 64
 
 // Condition is one running forward as a scan sees it.
@@ -135,6 +135,17 @@ type Watcher struct {
 	// logged once, a failure that reads differently is logged afresh, and a
 	// read that succeeds lets it go, so the next failure is logged again.
 	settingsReadFailure string
+
+	// queueFull is whether the last scan found no room in the queue for some
+	// of its alerts and said so.
+	//
+	// An alert that does not fit is not dropped: what it reports is left as
+	// not yet reported, so a later scan queues it again once the sending has
+	// made room. While a mail server takes its time, that is the same answer
+	// on every scan, and a line on each of them says nothing new. It is said
+	// once, and a scan that finds room for every alert it has lets it go, so
+	// the next time the queue fills up is said again.
+	queueFull bool
 }
 
 // queued is an alert waiting to be sent, with the settings it is sent under.
@@ -229,6 +240,7 @@ func (w *Watcher) Scan(now time.Time) {
 	}
 
 	seen := make(map[string]bool, len(conditions))
+	heldBack := 0
 
 	for _, condition := range conditions {
 		seen[condition.Key] = true
@@ -236,13 +248,22 @@ func (w *Watcher) Scan(now time.Time) {
 		known := w.outages[condition.Key]
 
 		if condition.Connected {
-			if known != nil {
-				if known.downSent {
-					w.queueEvent(config, EventUp, condition, known)
-				}
-
-				delete(w.outages, condition.Key)
+			if known == nil {
+				continue
 			}
+
+			// An up that does not fit keeps the outage, so the next scan
+			// that finds the forward connected tries it again. One that
+			// finds it down again goes on with the same outage, whose down
+			// was sent and whose up is still owed.
+			if known.downSent && !w.queueEvent(config, EventUp, condition, known) {
+				known.missing = 0
+				heldBack++
+
+				continue
+			}
+
+			delete(w.outages, condition.Key)
 
 			continue
 		}
@@ -262,11 +283,19 @@ func (w *Watcher) Scan(now time.Time) {
 			known.lastError = condition.LastError
 		}
 
+		// A down is marked sent only once it is in the queue. One that does
+		// not fit is tried again on the next scan, and until it goes in, an
+		// up is not sent for the forward either.
 		if !known.downSent && now.Sub(known.since) >= config.After {
-			known.downSent = true
-			w.queueEvent(config, EventDown, condition, known)
+			if w.queueEvent(config, EventDown, condition, known) {
+				known.downSent = true
+			} else {
+				heldBack++
+			}
 		}
 	}
+
+	w.noteHeldBack(heldBack)
 
 	// A forward that is no longer running was stopped: switched off,
 	// removed, or on a Host that was disabled. None of those is an outage, so
@@ -283,8 +312,32 @@ func (w *Watcher) Scan(now time.Time) {
 	}
 }
 
-// queueEvent logs one alert and queues it to be sent.
-func (w *Watcher) queueEvent(config Config, kind string, condition Condition, known *outage) {
+// noteHeldBack logs that a scan found no room in the queue for some of its
+// alerts, once for as long as every scan that has alerts finds the queue full.
+func (w *Watcher) noteHeldBack(heldBack int) {
+	if heldBack == 0 {
+		w.queueFull = false
+
+		return
+	}
+
+	if w.queueFull {
+		return
+	}
+
+	w.queueFull = true
+
+	w.logger.Warn("too many alerts are waiting to be sent, so the ones that do not fit are queued again by a later scan. "+
+		"This is logged once until a scan finds room for every alert it has",
+		logid.AlertDropped.Field(),
+		zap.Int("held_back", heldBack),
+		zap.Int("queue_size", queueSize))
+}
+
+// queueEvent queues one alert to be sent and logs it, and says whether it went
+// in. One that finds the queue full is not logged as sent, since it has not
+// been, and the scan that called it is left to try it again later.
+func (w *Watcher) queueEvent(config Config, kind string, condition Condition, known *outage) bool {
 	event := Event{
 		Event:        kind,
 		Kind:         condition.Kind,
@@ -295,6 +348,14 @@ func (w *Watcher) queueEvent(config Config, kind string, condition Condition, kn
 		Since:        known.since.UTC().Format(time.RFC3339),
 		LastError:    known.lastError,
 		Installation: w.installation,
+	}
+
+	// Only the scan puts anything in the queue, and the sending only takes out
+	// of it, so room seen here is still there when the alert goes in below.
+	// It is looked for first so that the line saying an alert is sent is
+	// written before the sending can log what became of it.
+	if len(w.queue) == cap(w.queue) {
+		return false
 	}
 
 	if kind == EventUp {
@@ -317,18 +378,9 @@ func (w *Watcher) queueEvent(config Config, kind string, condition Condition, kn
 			zap.String("since", event.Since))
 	}
 
-	select {
-	case w.queue <- queued{config: config, event: event}:
-	default:
-		w.logger.Warn("too many alerts are waiting to be sent, so this one was dropped",
-			logid.AlertDropped.Field(),
-			zap.String("event", event.Event),
-			zap.String("kind", event.Kind),
-			zap.String("host", event.Host),
-			zap.Uint("host_id", event.HostID),
-			zap.Int("host_ssh_port", event.HostSSHPort),
-			zap.Int("local_port", event.LocalPort))
-	}
+	w.queue <- queued{config: config, event: event}
+
+	return true
 }
 
 // InstallationName is the host name of this system, which every alert carries

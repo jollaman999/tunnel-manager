@@ -739,7 +739,7 @@
   "log.account.tokens_revoke_failed.text": "no se pudieron revocar los tokens de API junto con el cambio de la cuenta, así que no se cambió nada",
   "log.alert.conditions_read_failed.text": "no se pudo leer el estado de las conexiones, así que no se revisó ninguna",
   "log.alert.down.text": "una conexión sigue caída pasado el tiempo de espera de alerta, se envía una alerta",
-  "log.alert.dropped.text": "hay demasiadas alertas esperando a enviarse, así que esta se descartó",
+  "log.alert.dropped.text": "hay demasiadas alertas esperando a enviarse, así que las que no caben se vuelven a encolar en una revisión posterior. Se registra una vez, hasta que una revisión encuentre sitio para todas sus alertas",
   "log.alert.mail_failed.text": "no se pudo enviar una alerta por correo",
   "log.alert.mail_sent.text": "se envió una alerta por correo",
   "log.alert.settings_read_failed.text": "no se pudieron leer los ajustes de alertas, así que no se revisa ninguna conexión hasta que se puedan leer. El mismo fallo se registra una vez, no en cada revisión",

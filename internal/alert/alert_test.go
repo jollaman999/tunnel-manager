@@ -1,8 +1,14 @@
 package alert
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -399,6 +405,339 @@ func TestAFailedSettingsReadIsLoggedOncePerFailure(t *testing.T) {
 
 		if readErr == nil && len(tracked(w)) != 1 {
 			t.Errorf("scan %d: a read that succeeds tracks %v, want the forward that is down", scan, tracked(w))
+		}
+	}
+}
+
+// manyForwards is n forwards told apart by their local port, all down or all
+// connected.
+func manyForwards(n int, connected bool) []Condition {
+	conditions := make([]Condition, n)
+
+	for i := range conditions {
+		conditions[i] = Condition{Key: fmt.Sprintf("forward-%d", i), Kind: KindLocalForward, Host: "ssh.example.com",
+			LocalPort: 20000 + i, Connected: connected}
+		if !connected {
+			conditions[i].LastError = "dial tcp: connection refused"
+		}
+	}
+
+	return conditions
+}
+
+// linesWith is the log lines written so far that carry the id.
+func linesWith(logs *observer.ObservedLogs, id logid.ID) []observer.LoggedEntry {
+	return logs.FilterField(id.Field()).All()
+}
+
+// TestAnAlertThatDoesNotFitIsQueuedByALaterScan is more downs and ups in one
+// scan than the queue holds, with nothing taking them out until the test does.
+// What does not fit is left to the next scan rather than lost, the queue being
+// full is said once and not on every scan, and a forward whose down never went
+// in gets no up.
+func TestAnAlertThatDoesNotFitIsQueuedByALaterScan(t *testing.T) {
+	const forwardCount = 100
+
+	forwards := &fakeForwards{}
+	core, logs := observer.New(zapcore.DebugLevel)
+	w := NewWatcher(zap.New(core), forwards.read, func() (Config, error) {
+		return webhookOn(), nil
+	}, nil, "tm.example.com")
+
+	start := time.Date(2026, time.December, 13, 1, 0, 0, 0, time.UTC)
+	clock := start
+	scan := func() {
+		w.Scan(clock)
+		clock = clock.Add(ScanInterval)
+	}
+
+	forwards.set(manyForwards(forwardCount, false)...)
+	scan()
+	clock = start.Add(5 * time.Minute)
+	scan()
+
+	if n := len(linesWith(logs, logid.AlertDown)); n != queueSize {
+		t.Fatalf("the scan that found %d forwards down logged %d downs, want the %d that fit", forwardCount, n,
+			queueSize)
+	}
+
+	// The queue is still full, so the scans after it have nothing to add, and
+	// the full queue was said once already.
+	scan()
+	scan()
+
+	if n := len(linesWith(logs, logid.AlertDown)); n != queueSize {
+		t.Fatalf("scans that found the queue still full logged %d downs, want none past the %d that fit", n,
+			queueSize)
+	}
+
+	if n := len(linesWith(logs, logid.AlertDropped)); n != 1 {
+		t.Fatalf("three scans that found the queue full logged it %d times, want 1", n)
+	}
+
+	sent := map[int]bool{}
+
+	for _, event := range drained(w) {
+		if event.Event != EventDown {
+			t.Fatalf("the first scans queued %+v, want only downs", event)
+		}
+
+		sent[event.LocalPort] = true
+	}
+
+	scan()
+
+	for _, event := range drained(w) {
+		if event.Event != EventDown || sent[event.LocalPort] {
+			t.Fatalf("the scan after the queue had room queued %+v, want a down not yet sent", event)
+		}
+
+		sent[event.LocalPort] = true
+	}
+
+	if len(sent) != forwardCount {
+		t.Fatalf("%d downs were sent, want one for each of the %d forwards", len(sent), forwardCount)
+	}
+
+	// Every forward comes back: the ups fill the queue the same way.
+	forwards.set(manyForwards(forwardCount, true)...)
+	scan()
+	scan()
+
+	ups := map[int]bool{}
+
+	for _, event := range drained(w) {
+		if event.Event != EventUp {
+			t.Fatalf("the recovery queued %+v, want only ups", event)
+		}
+
+		ups[event.LocalPort] = true
+	}
+
+	scan()
+
+	for _, event := range drained(w) {
+		if event.Event != EventUp || ups[event.LocalPort] {
+			t.Fatalf("the scan after the queue had room queued %+v, want an up not yet sent", event)
+		}
+
+		ups[event.LocalPort] = true
+	}
+
+	if len(ups) != forwardCount {
+		t.Fatalf("%d ups were sent, want one for each of the %d forwards", len(ups), forwardCount)
+	}
+
+	if keys := tracked(w); len(keys) != 0 {
+		t.Fatalf("%d forwards that came back are still tracked", len(keys))
+	}
+
+	// Each time the queue filled up was said once, naming how many alerts
+	// waited for a later scan. The scan that found room in between let the
+	// first go, so the recovery filling it again was said afresh.
+	full := linesWith(logs, logid.AlertDropped)
+	if len(full) != 2 {
+		t.Fatalf("the full queue was logged %d times over two times it filled, want 2", len(full))
+	}
+
+	for _, entry := range full {
+		if got := entry.ContextMap()["held_back"]; got != int64(forwardCount-queueSize) {
+			t.Fatalf("the full queue was logged with %v alerts waiting, want %d", got, forwardCount-queueSize)
+		}
+	}
+
+	// The forwards go down again and come back before the downs that did not
+	// fit went in. Those were never reported down, so they get no up, while
+	// those whose down did go in keep their up owed until the queue has room.
+	forwards.set(manyForwards(forwardCount, false)...)
+	scan()
+	clock = clock.Add(5 * time.Minute)
+	scan()
+
+	forwards.set(manyForwards(forwardCount, true)...)
+	scan()
+
+	reported := map[int]bool{}
+
+	for _, event := range drained(w) {
+		if event.Event != EventDown {
+			t.Fatalf("the second outage queued %+v before its recovery had room, want only downs", event)
+		}
+
+		reported[event.LocalPort] = true
+	}
+
+	if len(reported) != queueSize {
+		t.Fatalf("the second outage queued %d downs, want the %d that fit", len(reported), queueSize)
+	}
+
+	scan()
+
+	recovered := 0
+
+	for _, event := range drained(w) {
+		if event.Event != EventUp || !reported[event.LocalPort] {
+			t.Fatalf("the second recovery queued %+v, want only ups of forwards reported down", event)
+		}
+
+		recovered++
+	}
+
+	if recovered != queueSize {
+		t.Fatalf("the second recovery queued %d ups, want one for each of the %d downs", recovered, queueSize)
+	}
+
+	scan()
+
+	if events := drained(w); len(events) != 0 {
+		t.Fatalf("a recovery that had room for every up queued %v afterwards", events)
+	}
+
+	if keys := tracked(w); len(keys) != 0 {
+		t.Fatalf("%d forwards that came back are still tracked", len(keys))
+	}
+}
+
+// slowWebhook is a webhook that takes its time over every post and keeps what
+// arrived, in the order it arrived.
+type slowWebhook struct {
+	delay time.Duration
+
+	mu       sync.Mutex
+	received []Event
+}
+
+func (h *slowWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var event Event
+	if err := json.NewDecoder(r.Body).Decode(&event); err == nil {
+		h.mu.Lock()
+		h.received = append(h.received, event)
+		h.mu.Unlock()
+	}
+
+	time.Sleep(h.delay)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *slowWebhook) events() []Event {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return append([]Event(nil), h.received...)
+}
+
+// TestEveryDownAndUpReachesASlowWebhook is a hundred forwards going down in one
+// scan and coming back in another, sent to a webhook that answers each post
+// only after a while, so the queue fills up long before the sending empties
+// it. The scans go on as Run would drive them, and each one after the queue has
+// emptied gets the alerts the last one had no room for to the webhook: every
+// forward ends up with one down and then one up.
+func TestEveryDownAndUpReachesASlowWebhook(t *testing.T) {
+	const forwardCount = 100
+
+	hook := &slowWebhook{delay: 20 * time.Millisecond}
+	server := httptest.NewServer(hook)
+	defer server.Close()
+
+	config := Config{After: 5 * time.Minute, WebhookURL: server.URL + "/hook"}
+	forwards := &fakeForwards{}
+	w := NewWatcher(zap.NewNop(), forwards.read, func() (Config, error) {
+		return config, nil
+	}, NewSender(zap.NewNop(), nil), "tm.example.com")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// This is what deliver does, with a way for the test to learn that the
+	// queue is empty and the post taken out last has been answered. Nothing
+	// is queued while the test waits on it, since the scans are the test's
+	// own, so an empty queue then stays empty.
+	idle := make(chan struct{})
+
+	go func() {
+		for {
+			select {
+			case item := <-w.queue:
+				w.sender.Send(ctx, item.config, item.event)
+
+				continue
+			default:
+			}
+
+			select {
+			case item := <-w.queue:
+				w.sender.Send(ctx, item.config, item.event)
+			case idle <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	start := time.Date(2026, time.December, 13, 1, 0, 0, 0, time.UTC)
+	clock := start
+
+	// scanUntilSettled scans, waits for what the scan queued to be posted, and
+	// goes on until a scan posts nothing more. Ten scans are far more than a
+	// hundred alerts in a queue of 64 take.
+	scanUntilSettled := func() {
+		before := -1
+
+		for range 10 {
+			w.Scan(clock)
+			clock = clock.Add(ScanInterval)
+
+			select {
+			case <-idle:
+			case <-time.After(30 * time.Second):
+				t.Fatalf("the queue did not empty in 30s; %d alerts arrived", len(hook.events()))
+			}
+
+			arrived := len(hook.events())
+			if arrived == before {
+				return
+			}
+
+			before = arrived
+		}
+
+		t.Fatalf("ten scans in a row still had alerts to post; %d arrived", len(hook.events()))
+	}
+
+	forwards.set(manyForwards(forwardCount, false)...)
+	w.Scan(clock)
+	clock = start.Add(5 * time.Minute)
+	scanUntilSettled()
+
+	forwards.set(manyForwards(forwardCount, true)...)
+	scanUntilSettled()
+
+	downs := map[int]int{}
+	ups := map[int]int{}
+	upWithoutDown := 0
+
+	for _, event := range hook.events() {
+		switch event.Event {
+		case EventDown:
+			downs[event.LocalPort]++
+		case EventUp:
+			if downs[event.LocalPort] == 0 {
+				upWithoutDown++
+			}
+
+			ups[event.LocalPort]++
+		}
+	}
+
+	if len(downs) != forwardCount || len(ups) != forwardCount || upWithoutDown != 0 {
+		t.Fatalf("the webhook got downs of %d forwards, ups of %d and %d ups before any down, "+
+			"want downs and ups of all %d and no up before its down", len(downs), len(ups), upWithoutDown,
+			forwardCount)
+	}
+
+	for port, n := range downs {
+		if n != 1 || ups[port] != 1 {
+			t.Fatalf("the forward on port %d got %d downs and %d ups, want one of each", port, n, ups[port])
 		}
 	}
 }
