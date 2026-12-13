@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "tunnels réconciliés",
   "log.tunnel.reconnect_requested.text": "les connexions d'un Host ont été coupées pour être rétablies",
   "log.tunnel.reconnect_waiting.text": "connexion en cours fermée, en attente que le tunnel soit rétabli",
-  "log.tunnel.remote_dial_failed.text": "échec de la connexion au service distant",
+  "log.tunnel.remote_dial_failed.text": "échec de la connexion au service distant ({failed} échecs depuis la dernière ligne de ce type)",
   "log.tunnel.remote_listener_failed.text": "échec de l'ouverture du port en écoute distant",
   "log.tunnel.restart_failed.text": "échec du redémarrage d'un tunnel dont les paramètres de connexion ont changé",
   "log.tunnel.restore_failed.text": "échec du rétablissement des tunnels",

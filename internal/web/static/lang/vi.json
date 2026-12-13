@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "đã đối chiếu các tunnel",
   "log.tunnel.reconnect_requested.text": "đã ngắt các kết nối của Host để kết nối lại",
   "log.tunnel.reconnect_waiting.text": "đã đóng kết nối hiện tại, đang chờ tunnel được thiết lập lại",
-  "log.tunnel.remote_dial_failed.text": "không kết nối được tới dịch vụ ở xa",
+  "log.tunnel.remote_dial_failed.text": "không kết nối được tới dịch vụ ở xa ({failed} lần thất bại từ dòng như vậy gần nhất)",
   "log.tunnel.remote_listener_failed.text": "không mở được trình lắng nghe ở xa",
   "log.tunnel.restart_failed.text": "không khởi động lại được một tunnel có cài đặt kết nối vừa đổi",
   "log.tunnel.restore_failed.text": "không khôi phục được các tunnel",

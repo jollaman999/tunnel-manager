@@ -155,6 +155,9 @@ type localTunnel struct {
 	conns *connLimit
 	// overLimit is what connections closed over the limit have been logged.
 	overLimit countedLog
+	// dialFailed is what connections the target could not be reached for
+	// have been logged.
+	dialFailed dialFailures
 
 	done     chan struct{}
 	stopOnce sync.Once
@@ -569,6 +572,7 @@ func (f *localTunnel) forward(localConn net.Conn, pool *sshPool, idleTimeout tim
 	client := stream.client()
 	onMain := client == pool.main
 
+	f.dialFailed.begin()
 	ctx, cancel := context.WithTimeout(context.Background(), forwardDialTimeout)
 	remoteConn, err := client.DialContext(ctx, "tcp", f.target)
 	cancel()
@@ -578,10 +582,12 @@ func (f *localTunnel) forward(localConn net.Conn, pool *sshPool, idleTimeout tim
 		if onMain {
 			f.noteForwardReach(client, forwardUnreachable, false)
 		}
-		f.logger.Error("failed to reach the target of the local forward through the Host",
-			append([]zap.Field{logid.TunnelLocalForwardTargetDialFailed.Field()}, f.fields(zap.Error(err))...)...)
+		f.dialFailed.failed(localConn.RemoteAddr(), func(source net.Addr, count int) {
+			f.logDialFailed(source, count, err)
+		})
 		return
 	}
+	f.dialFailed.succeeded()
 	// A client was carried to the target, which is the very thing the probe
 	// asks, so the reading follows it at once rather than on the next
 	// interval.
@@ -593,6 +599,18 @@ func (f *localTunnel) forward(localConn net.Conn, pool *sshPool, idleTimeout tim
 	}()
 
 	joinConns(localConn, stream.counted(remoteConn), client, idleTimeout, f.logger)
+}
+
+// logDialFailed writes the line for connections the target could not be
+// reached for. Every client of a forward whose target is down is turned away
+// the same way, and one that retries at once would otherwise write a line per
+// attempt, so the line is written at most once every socksRefusalLogInterval
+// with the number turned away since the last one. err is what the last of them
+// was told.
+func (f *localTunnel) logDialFailed(source net.Addr, count int, err error) {
+	f.logger.Error("failed to reach the target of the local forward through the Host",
+		append([]zap.Field{logid.TunnelLocalForwardTargetDialFailed.Field()},
+			f.fields(zap.String("source", source.String()), zap.Int("failed", count), zap.Error(err))...)...)
 }
 
 // probeLocalForwardReach reports whether the target answers a connection
@@ -911,6 +929,7 @@ func (f *localTunnel) Stop() {
 	// forward.
 	f.refusedLog.stop()
 	f.overLimit.stop()
+	f.dialFailed.end()
 }
 
 // startLocalForward builds and starts the forward of one row. The caller has

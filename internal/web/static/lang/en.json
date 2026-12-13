@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "reconciled tunnels",
   "log.tunnel.reconnect_requested.text": "dropped the connections of a Host to make them again",
   "log.tunnel.reconnect_waiting.text": "closed current connection, waiting for the tunnel to be re-established",
-  "log.tunnel.remote_dial_failed.text": "failed to dial remote service",
+  "log.tunnel.remote_dial_failed.text": "failed to dial remote service ({failed} failed since the last such line)",
   "log.tunnel.remote_listener_failed.text": "failed to start remote listener",
   "log.tunnel.restart_failed.text": "failed to restart a tunnel whose connection settings changed",
   "log.tunnel.restore_failed.text": "failed to restore tunnels",

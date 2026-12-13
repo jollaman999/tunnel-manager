@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "Tunnel abgeglichen",
   "log.tunnel.reconnect_requested.text": "die Verbindungen eines Hosts wurden getrennt, um sie neu aufzubauen",
   "log.tunnel.reconnect_waiting.text": "die aktuelle Verbindung geschlossen, es wird darauf gewartet, dass der Tunnel wieder aufgebaut ist",
-  "log.tunnel.remote_dial_failed.text": "die Verbindung zum entfernten Dienst konnte nicht aufgebaut werden",
+  "log.tunnel.remote_dial_failed.text": "die Verbindung zum entfernten Dienst konnte nicht aufgebaut werden ({failed} fehlgeschlagen seit der letzten solchen Zeile)",
   "log.tunnel.remote_listener_failed.text": "der entfernte Listener konnte nicht gestartet werden",
   "log.tunnel.restart_failed.text": "ein Tunnel, dessen Verbindungseinstellungen sich geändert haben, konnte nicht neu gestartet werden",
   "log.tunnel.restore_failed.text": "die Tunnel konnten nicht wiederhergestellt werden",

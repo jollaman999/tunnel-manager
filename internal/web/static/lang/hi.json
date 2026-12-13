@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "टनल का मिलान कर लिया",
   "log.tunnel.reconnect_requested.text": "Host के कनेक्शन फिर से बनाने के लिए तोड़े गए",
   "log.tunnel.reconnect_waiting.text": "मौजूदा कनेक्शन बंद कर दिया, टनल के दोबारा स्थापित होने का इंतज़ार है",
-  "log.tunnel.remote_dial_failed.text": "रिमोट सर्विस से कनेक्ट नहीं हो सका",
+  "log.tunnel.remote_dial_failed.text": "रिमोट सर्विस से कनेक्ट नहीं हो सका (पिछली ऐसी पंक्ति के बाद से {failed} विफल)",
   "log.tunnel.remote_listener_failed.text": "रिमोट लिसनर शुरू नहीं हो सका",
   "log.tunnel.restart_failed.text": "जिस टनल की कनेक्शन सेटिंग बदली थी उसे दोबारा शुरू नहीं किया जा सका",
   "log.tunnel.restore_failed.text": "टनल रिस्टोर नहीं किए जा सके",

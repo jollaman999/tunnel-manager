@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "جرت مواءمة الأنفاق",
   "log.tunnel.reconnect_requested.text": "قُطعت اتصالات Host لإعادة إنشائها",
   "log.tunnel.reconnect_waiting.text": "أُغلق الاتصال الحالي، في انتظار إعادة إنشاء النفق",
-  "log.tunnel.remote_dial_failed.text": "تعذّر الاتصال بالخدمة البعيدة",
+  "log.tunnel.remote_dial_failed.text": "تعذّر الاتصال بالخدمة البعيدة (عدد المحاولات الفاشلة منذ آخر سطر مماثل: {failed})",
   "log.tunnel.remote_listener_failed.text": "تعذّر تشغيل المستمع البعيد",
   "log.tunnel.restart_failed.text": "تعذّرت إعادة تشغيل نفق تغيّرت إعدادات اتصاله",
   "log.tunnel.restore_failed.text": "تعذّرت استعادة الأنفاق",

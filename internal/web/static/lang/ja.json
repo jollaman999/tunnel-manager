@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "トンネルを調整しました",
   "log.tunnel.reconnect_requested.text": "Host の接続を切って張り直します",
   "log.tunnel.reconnect_waiting.text": "現在の接続を閉じて、トンネルが再確立されるのを待ちます",
-  "log.tunnel.remote_dial_failed.text": "リモートのサービスに接続できませんでした",
+  "log.tunnel.remote_dial_failed.text": "リモートのサービスに接続できませんでした (前回の記録以降 {failed} 件)",
   "log.tunnel.remote_listener_failed.text": "リモートの待ち受けを開始できませんでした",
   "log.tunnel.restart_failed.text": "接続設定が変わったトンネルを再起動できませんでした",
   "log.tunnel.restore_failed.text": "トンネルを復旧できませんでした",

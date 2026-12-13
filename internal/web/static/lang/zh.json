@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "隧道已调谐",
   "log.tunnel.reconnect_requested.text": "断开这台 Host 的连接并重新建立",
   "log.tunnel.reconnect_waiting.text": "已关闭当前连接，等待隧道重新建立",
-  "log.tunnel.remote_dial_failed.text": "连接远端服务失败",
+  "log.tunnel.remote_dial_failed.text": "连接远端服务失败（自上次记录以来共 {failed} 次）",
   "log.tunnel.remote_listener_failed.text": "启动远端监听器失败",
   "log.tunnel.restart_failed.text": "重启一条连接设置已修改的隧道失败",
   "log.tunnel.restore_failed.text": "恢复隧道失败",

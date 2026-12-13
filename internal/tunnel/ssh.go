@@ -89,6 +89,8 @@ type SSHTunnel struct {
 	// registered with the manager and never again, so it needs no lock of its
 	// own, and it is never formatted, so it cannot reach a log.
 	connFP connFingerprint
+	// dialFailed is localTunnel.dialFailed for the service.
+	dialFailed dialFailures
 	// backoff is the wait before the next connection attempt. Start and the
 	// connect it runs are the only ones to touch it, and they run on the one
 	// goroutine.
@@ -642,21 +644,91 @@ func (t *SSHTunnel) forward(localConn net.Conn, client *ssh.Client, idleTimeout 
 		_ = localConn.Close()
 	}()
 
+	t.dialFailed.begin()
 	remoteConn, err := net.DialTimeout("tcp", t.Remote, forwardDialTimeout)
 	if err != nil {
-		t.logger.Error("failed to dial remote service",
-			logid.TunnelRemoteDialFailed.Field(),
-			zap.String("local", t.Local.String()),
-			zap.String("server", t.Server),
-			zap.String("remote", t.Remote),
-			zap.Error(err))
+		t.dialFailed.failed(localConn.RemoteAddr(), func(source net.Addr, count int) {
+			t.logDialFailed(source, count, err)
+		})
 		return
 	}
+	t.dialFailed.succeeded()
 	defer func() {
 		_ = remoteConn.Close()
 	}()
 
 	joinConns(remoteConn, localConn, client, idleTimeout, t.logger)
+}
+
+// dialFailures is the countedLog of the dials a forward makes onward for the
+// connections it accepted, and what keeps it counting until the last of them
+// is over. A dial outlives the accept loop that started it, by up to
+// forwardDialTimeout on a target that answers nothing, and a countedLog that
+// is stopped writes every connection counted after it on a line of its own:
+// stopped when the forward stops, every client still waiting on such a target
+// would be a line once its dial gave up. The log is therefore stopped by
+// whichever comes last, the end of the forward or the end of the last dial
+// under way at that moment.
+type dialFailures struct {
+	log countedLog
+
+	mu      sync.Mutex
+	dialing int
+	ended   bool
+}
+
+// begin counts a dial under way. failed or succeeded ends it.
+func (d *dialFailures) begin() {
+	d.mu.Lock()
+	d.dialing++
+	d.mu.Unlock()
+}
+
+// failed ends a dial that failed, and counts it the way countedLog.note does.
+func (d *dialFailures) failed(source net.Addr, write func(source net.Addr, count int)) {
+	d.log.note(source, write)
+	d.finish()
+}
+
+func (d *dialFailures) succeeded() {
+	d.finish()
+}
+
+func (d *dialFailures) finish() {
+	d.mu.Lock()
+	d.dialing--
+	last := d.ended && d.dialing == 0
+	d.mu.Unlock()
+
+	if last {
+		d.log.stop()
+	}
+}
+
+// end is called once the forward accepts nothing more. What is counted is
+// written now when no dial is under way, and by the last of them to end
+// otherwise.
+func (d *dialFailures) end() {
+	d.mu.Lock()
+	d.ended = true
+	idle := d.dialing == 0
+	d.mu.Unlock()
+
+	if idle {
+		d.log.stop()
+	}
+}
+
+// logDialFailed is localTunnel.logDialFailed for the service.
+func (t *SSHTunnel) logDialFailed(source net.Addr, count int, err error) {
+	t.logger.Error("failed to dial remote service",
+		logid.TunnelRemoteDialFailed.Field(),
+		zap.String("local", t.Local.String()),
+		zap.String("server", t.Server),
+		zap.String("remote", t.Remote),
+		zap.String("source", source.String()),
+		zap.Int("failed", count),
+		zap.Error(err))
 }
 
 // joinConns carries bytes between conn, a connection of this machine, and
@@ -1875,6 +1947,10 @@ func (t *SSHTunnel) Start(m *Manager, tunnel *models.Tunnel) {
 		close(stopMonitor)
 		monitorWg.Wait()
 	}()
+
+	// Every connection is accepted from here on, and none once Start
+	// returns.
+	defer t.dialFailed.end()
 
 	t.backoff = m.reconnectBackoff()
 

@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "reconciliou os túneis",
   "log.tunnel.reconnect_requested.text": "as conexões de um Host foram derrubadas para serem refeitas",
   "log.tunnel.reconnect_waiting.text": "fechou a conexão atual, aguardando o túnel ser restabelecido",
-  "log.tunnel.remote_dial_failed.text": "falha ao conectar ao serviço remoto",
+  "log.tunnel.remote_dial_failed.text": "falha ao conectar ao serviço remoto ({failed} falhas desde a última linha deste tipo)",
   "log.tunnel.remote_listener_failed.text": "falha ao abrir o listener remoto",
   "log.tunnel.restart_failed.text": "falha ao reiniciar um túnel cujas configurações de conexão mudaram",
   "log.tunnel.restore_failed.text": "falha ao restaurar os túneis",

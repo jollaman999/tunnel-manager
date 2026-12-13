@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "터널을 조정했습니다",
   "log.tunnel.reconnect_requested.text": "Host 의 연결을 끊고 다시 맺습니다",
   "log.tunnel.reconnect_waiting.text": "지금 연결을 닫고 터널이 다시 연결되기를 기다립니다",
-  "log.tunnel.remote_dial_failed.text": "원격 서비스에 연결하지 못했습니다",
+  "log.tunnel.remote_dial_failed.text": "원격 서비스에 연결하지 못했습니다 (지난 기록 뒤로 {failed} 건)",
   "log.tunnel.remote_listener_failed.text": "원격 리스너를 열지 못했습니다",
   "log.tunnel.restart_failed.text": "접속 정보가 바뀐 터널을 다시 시작하지 못했습니다",
   "log.tunnel.restore_failed.text": "터널을 복구하지 못했습니다",

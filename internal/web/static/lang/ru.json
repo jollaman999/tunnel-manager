@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "туннели сверены",
   "log.tunnel.reconnect_requested.text": "соединения Host разорваны, чтобы установить их заново",
   "log.tunnel.reconnect_waiting.text": "текущее соединение закрыто, ожидание восстановления туннеля",
-  "log.tunnel.remote_dial_failed.text": "не удалось подключиться к удалённому сервису",
+  "log.tunnel.remote_dial_failed.text": "не удалось подключиться к удалённому сервису (не удалось {failed} с прошлой такой записи)",
   "log.tunnel.remote_listener_failed.text": "не удалось запустить удалённый слушатель",
   "log.tunnel.restart_failed.text": "не удалось перезапустить туннель, у которого изменились настройки соединения",
   "log.tunnel.restore_failed.text": "не удалось восстановить туннели",

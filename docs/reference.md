@@ -316,6 +316,11 @@ bound to every interface even where the loopback scope was chosen. What the
 server answered and what the Host has listening are on the status, see
 [Where the forwarded port is opened](#where-the-forwarded-port-is-opened).
 
+Every connection the Host carries back is dialled to the service from here on
+its own. A service that cannot be reached closes that one connection, and the
+failure is logged as `tunnel.remote_dial_failed` at most once a minute for each
+tunnel, with the number of connections that failed since the line before.
+
 The monitoring interval and the reconcile interval are two different jobs. The
 monitor asks a tunnel that is already up whether it is still alive and reconnects
 it when it is not. The reconcile loop asks whether the right set of tunnels
@@ -533,7 +538,9 @@ approved, see [Host keys](#host-keys).
 `connected` says the SSH connection stands and `local_port` is open. It does not
 say the target answers: every client connection is dialled from the Host on its
 own, a target that cannot be reached closes that one connection, and the reason
-goes to the log. The SSH server on the Host also has to allow forwarding in this
+goes to the log as `tunnel.local_forward_target_dial_failed`, at most once a
+minute for each forward, with the number of connections that failed since the
+line before. The SSH server on the Host also has to allow forwarding in this
 direction; OpenSSH refuses it where `AllowTcpForwarding` is `no` or `remote`.
 
 | `status` | What it means |

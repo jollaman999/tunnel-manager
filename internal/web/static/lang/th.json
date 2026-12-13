@@ -950,7 +950,7 @@
   "log.tunnel.reconciled.text": "ปรับอุโมงค์ให้ตรงแล้ว",
   "log.tunnel.reconnect_requested.text": "ตัดการเชื่อมต่อของ Host เพื่อเชื่อมต่อใหม่",
   "log.tunnel.reconnect_waiting.text": "ปิดการเชื่อมต่อปัจจุบันแล้ว กำลังรอให้อุโมงค์กลับมาเชื่อมต่อใหม่",
-  "log.tunnel.remote_dial_failed.text": "ต่อไปยังบริการปลายทางไม่สำเร็จ",
+  "log.tunnel.remote_dial_failed.text": "ต่อไปยังบริการปลายทางไม่สำเร็จ (ไม่สำเร็จ {failed} ครั้งนับจากบรรทัดแบบนี้ครั้งก่อน)",
   "log.tunnel.remote_listener_failed.text": "เปิดตัวรับการเชื่อมต่อฝั่ง Host ไม่สำเร็จ",
   "log.tunnel.restart_failed.text": "เริ่มอุโมงค์ที่การตั้งค่าการเชื่อมต่อเปลี่ยนไปใหม่ไม่สำเร็จ",
   "log.tunnel.restore_failed.text": "กู้อุโมงค์กลับมาไม่สำเร็จ",
