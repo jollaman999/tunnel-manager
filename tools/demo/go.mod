@@ -2,7 +2,7 @@ module github.com/jollaman999/tunnel-manager/tools/demo
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require github.com/chromedp/chromedp v0.24.4
 
