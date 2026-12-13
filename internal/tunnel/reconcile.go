@@ -288,7 +288,10 @@ func (m *Manager) restartTunnels(ctx context.Context, restarts []tunnelRestart, 
 
 		err := errs[i]
 		if err == nil || errors.Is(err, ErrTunnelNotExist) {
-			err = m.StartTunnel(r.want.host, r.want.sp, r.want.bindScope, r.jumps)
+			err = m.startTunnel(ctx, r.want.host, r.want.sp, r.want.bindScope, r.jumps)
+		}
+		if errors.Is(err, errPassStopped) {
+			return
 		}
 		if err != nil {
 			m.logger.Error("failed to restart a tunnel whose connection settings changed",
@@ -397,7 +400,10 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 		if !isRunning {
 			err := route.err
 			if err == nil {
-				err = m.StartTunnel(want.host, want.sp, want.bindScope, route.hops)
+				err = m.startTunnel(ctx, want.host, want.sp, want.bindScope, route.hops)
+			}
+			if errors.Is(err, errPassStopped) {
+				return result, nil
 			}
 			if err != nil {
 				m.logger.Error("failed to start tunnel",
@@ -492,8 +498,8 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 		return result, nil
 	}
 
-	m.startLocalForwardsOfPass(localStarts, &result)
-	m.startSocksOfPass(socksStarts, &result)
+	m.startLocalForwardsOfPass(ctx, localStarts, &result)
+	m.startSocksOfPass(ctx, socksStarts, &result)
 
 	m.keepDesiredCounts(desiredCounts{tunnels: len(desired), localForwards: len(desiredLocal)})
 

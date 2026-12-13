@@ -934,8 +934,10 @@ func (f *localTunnel) Stop() {
 
 // startLocalForward builds and starts the forward of one row. The caller has
 // read the Host and its jump route already, and a Host that is not enabled is
-// not asked for.
-func (m *Manager) startLocalForward(host *models.Host, lf *models.LocalForward, jumps []jumpHop) error {
+// not asked for. Once ctx, the one of the pass, is done it registers nothing
+// and returns errPassStopped, for the reason startTunnel gives.
+func (m *Manager) startLocalForward(ctx context.Context, host *models.Host, lf *models.LocalForward,
+	jumps []jumpHop) error {
 	if m.localForwardRegistered(localForwardKeyOf(lf)) {
 		return fmt.Errorf("local forward already exists")
 	}
@@ -968,6 +970,12 @@ func (m *Manager) startLocalForward(host *models.Host, lf *models.LocalForward, 
 
 	m.localMu.Lock()
 	defer m.localMu.Unlock()
+
+	// Asked under the lock StopAllTunnels reads the running forwards under,
+	// as startTunnel asks it under m.mu.
+	if ctx.Err() != nil {
+		return errPassStopped
+	}
 
 	if _, exists := m.localForwards[localForwardKeyOf(lf)]; exists {
 		return fmt.Errorf("local forward already exists")
@@ -1186,14 +1194,23 @@ func (m *Manager) stopLocalForwardsOfPass(desired map[LocalForwardKey]desiredLoc
 	return starts
 }
 
-// startLocalForwardsOfPass starts what stopLocalForwardsOfPass returned.
-func (m *Manager) startLocalForwardsOfPass(starts []localForwardStart, result *ReconcileResult) {
+// startLocalForwardsOfPass starts what stopLocalForwardsOfPass returned. A
+// pass whose loop is stopped while it is at it starts none of the rest: they
+// would be opened behind the stop of every forward that follows.
+func (m *Manager) startLocalForwardsOfPass(ctx context.Context, starts []localForwardStart, result *ReconcileResult) {
 	for _, start := range starts {
+		if ctx.Err() != nil {
+			return
+		}
+
 		want := start.want
 
 		err := start.route.err
 		if err == nil {
-			err = m.startLocalForward(want.host, want.lf, start.route.hops)
+			err = m.startLocalForward(ctx, want.host, want.lf, start.route.hops)
+		}
+		if errors.Is(err, errPassStopped) {
+			return
 		}
 		if err != nil {
 			if start.restart {

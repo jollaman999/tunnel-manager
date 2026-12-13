@@ -836,8 +836,10 @@ func (p *socksTunnel) Stop() {
 }
 
 // startSocks builds and starts the proxy of one Host. The caller has checked
-// that the Host is enabled and asks for one, and has read its jump route.
-func (m *Manager) startSocks(host *models.Host, jumps []jumpHop) error {
+// that the Host is enabled and asks for one, and has read its jump route. Once
+// ctx, the one of the pass, is done it registers nothing and returns
+// errPassStopped, for the reason startTunnel gives.
+func (m *Manager) startSocks(ctx context.Context, host *models.Host, jumps []jumpHop) error {
 	if m.socksRegistered(host.ID) {
 		return fmt.Errorf("SOCKS5 proxy already exists")
 	}
@@ -870,6 +872,12 @@ func (m *Manager) startSocks(host *models.Host, jumps []jumpHop) error {
 
 	m.socksMu.Lock()
 	defer m.socksMu.Unlock()
+
+	// Asked under the lock StopAllTunnels reads the running proxies under,
+	// as startTunnel asks it under m.mu.
+	if ctx.Err() != nil {
+		return errPassStopped
+	}
 
 	if _, exists := m.socksProxies[host.ID]; exists {
 		return fmt.Errorf("SOCKS5 proxy already exists")
@@ -1026,14 +1034,22 @@ func (m *Manager) stopSocksOfPass(desired map[uint]*models.Host, routes map[uint
 	return starts
 }
 
-// startSocksOfPass starts what stopSocksOfPass returned.
-func (m *Manager) startSocksOfPass(starts []socksStart, result *ReconcileResult) {
+// startSocksOfPass starts what stopSocksOfPass returned, and none of the rest
+// once the loop is stopped, as startLocalForwardsOfPass does.
+func (m *Manager) startSocksOfPass(ctx context.Context, starts []socksStart, result *ReconcileResult) {
 	for _, start := range starts {
+		if ctx.Err() != nil {
+			return
+		}
+
 		host := start.host
 
 		err := start.route.err
 		if err == nil {
-			err = m.startSocks(host, start.route.hops)
+			err = m.startSocks(ctx, host, start.route.hops)
+		}
+		if errors.Is(err, errPassStopped) {
+			return
 		}
 		if err != nil {
 			if start.restart {

@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"context"
 	"errors"
 	"net"
 	"strconv"
@@ -409,7 +410,7 @@ func TestStartLocalForwardDoesNotHoldItsLockWhileTheKeyIsRead(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- m.startLocalForward(host, &lf, nil)
+		done <- m.startLocalForward(context.Background(), host, &lf, nil)
 	}()
 
 	select {
@@ -447,7 +448,7 @@ func TestStartSocksDoesNotHoldItsLockWhileTheKeyIsRead(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- m.startSocks(host, nil)
+		done <- m.startSocks(context.Background(), host, nil)
 	}()
 
 	select {

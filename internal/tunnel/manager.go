@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"context"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -23,6 +24,12 @@ import (
 // tunnel that was never started is not a failure, so callers that stop tunnels
 // in bulk can tell it apart with errors.Is.
 var ErrTunnelNotExist = errors.New("tunnel does not exist")
+
+// errPassStopped is what a start of a reconcile pass returns when it registers
+// nothing because the loop of the pass was stopped (startTunnel). The pass
+// ends on it without counting or logging a failure. Any other error of a start
+// is a failure even when the loop was stopped by the time it came back.
+var errPassStopped = errors.New("the reconcile loop was stopped, so nothing is started")
 
 // KeyError marks the refusals that are about the private key that was handed
 // in, as against a cipher that could not open a stored one or a database that
@@ -1215,6 +1222,17 @@ func jumpFingerprintValues(hops []jumpHop) []string {
 // read by the pass for the same reason, and empty for a Host that is connected
 // to directly.
 func (m *Manager) StartTunnel(host *models.Host, sp *models.ServicePort, bindScope string, jumps []jumpHop) error {
+	return m.startTunnel(context.Background(), host, sp, bindScope, jumps)
+}
+
+// startTunnel is StartTunnel for a reconcile pass, which registers nothing
+// once ctx is done. The shutdown and the uninstall cancel the loop before they
+// stop every tunnel, and give up waiting for the pass after a while, so a
+// start that was building its tunnel when the loop was cancelled can reach
+// the registration after StopAllTunnels has looked. It returns errPassStopped
+// then.
+func (m *Manager) startTunnel(ctx context.Context, host *models.Host, sp *models.ServicePort, bindScope string,
+	jumps []jumpHop) error {
 	if !host.Enabled {
 		m.logger.Info("skipped starting tunnel for disabled Host",
 			logid.TunnelStartSkippedHostDisabled.Field(),
@@ -1303,6 +1321,15 @@ func (m *Manager) StartTunnel(host *models.Host, sp *models.ServicePort, bindSco
 		m.mu.Unlock()
 		<-stopped
 		m.mu.Lock()
+	}
+
+	// Asked under m.mu, which StopAllTunnels reads the running tunnels under.
+	// A start that registers after it looked comes after the cancel that went
+	// before it, so it finds ctx done here, and one that registers before is
+	// among the tunnels it stops.
+	if ctx.Err() != nil {
+		m.mu.Unlock()
+		return errPassStopped
 	}
 
 	// Asked again under the lock, since another start of the same tunnel can
