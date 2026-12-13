@@ -128,7 +128,12 @@ var transferAccountHash = sync.OnceValues(func() ([]byte, error) {
 func newTransferInstall(t *testing.T) *transferInstall {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "tunnel-manager.db")), &gorm.Config{
+	// The handler is told the database file it was opened on, which is what
+	// the paths of an imported file are read against: a key file the import
+	// writes goes beside it, and not into the directory the test runs in.
+	databaseFile := filepath.Join(t.TempDir(), testDatabaseFile)
+
+	db, err := gorm.Open(sqlite.Open(databaseFile), &gorm.Config{
 		Logger: gormlogger.Discard,
 	})
 	if err != nil {
@@ -168,7 +173,7 @@ func newTransferInstall(t *testing.T) *transferInstall {
 	return &transferInstall{
 		db:      db,
 		cipher:  cipher,
-		handler: NewTransferHandler(NewHandler(db, manager, logger, cipher), "0.0.0-test", testDatabaseFile),
+		handler: NewTransferHandler(NewHandler(db, manager, logger, cipher), "0.0.0-test", databaseFile),
 		manager: manager,
 		logs:    logs,
 		account: account.ID,

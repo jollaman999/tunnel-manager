@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -2492,6 +2493,7 @@ func (h *TransferHandler) ExportSettings(c *echo.Context) error {
 // @Description  It stores them and puts none of them onto the running process, api_port and api_https_enabled included, but forward_max_ssh_connections, which the running local forwards and SOCKS5 proxies take on at once. GET /api/settings reports the difference in pending_restart until the next startup.
 // @Description  A new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.
 // @Description  A new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.
+// @Description  A security_key_file the file changes is held to the rule PUT /settings holds it to: the encryption key in use is written there first, a file already there that does not hold it is refused with 400 under import.settings.security_key_file.another_key, and a key that cannot be written is answered with 500 under import.settings.security_key_file.write_failed, with nothing stored.
 // @Description  account_password is the password of the account. It is asked for when the file leaves this installation less protected, by the rules PUT /settings asks it by, held against what is stored here; a file that does not is imported without it. Without it that import is refused with 400 under import.settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under import.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         export and import
 // @Accept   json
@@ -2499,7 +2501,7 @@ func (h *TransferHandler) ExportSettings(c *echo.Context) error {
 // @Security  CSRFToken
 // @Param   body  body  api.importSettingsRequest  true  "The password and the file, and the password of the account"
 // @Success  200  {object}  models.Response{data=api.importedSettings}
-// @Failure  400  {object}  api.errorBody  "The file does not open, its settings do not pass the rules of the Settings screen, or account_password is empty where it is asked for"
+// @Failure  400  {object}  api.errorBody  "The file does not open, its settings do not pass the rules of the Settings screen, its security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "The api_port of the file is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored"
 // @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
@@ -2647,6 +2649,16 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 			tx.Rollback()
 			return refused.answer(c)
 		}
+	}
+
+	// Last before the write and before the commit, for the reasons
+	// UpdateSettings gives. The path is read against the directory of the
+	// database file, as the paths of the file are by the rules above.
+	refused = keyFileRefused(h.hosts.cipher, h.hosts.logger, filepath.Dir(h.databaseFile), &before, &updated,
+		keyFileCodes{errImportSettingsKeyFileAnotherKey, errImportSettingsKeyFileWriteFailed})
+	if refused != nil {
+		tx.Rollback()
+		return refused.answer(c)
 	}
 
 	err = settings.Save(tx, &updated, h.hosts.cipher)

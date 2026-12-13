@@ -215,6 +215,9 @@ const (
 	errSettingsAccountPasswordRequired errorCode = "settings.account_password.required"
 	errSettingsAccountPasswordWrong    errorCode = "settings.account_password.wrong"
 
+	errSettingsKeyFileAnotherKey  errorCode = "settings.security_key_file.another_key"
+	errSettingsKeyFileWriteFailed errorCode = "settings.security_key_file.write_failed"
+
 	errCertificateHTTPSOff       errorCode = "certificate.https_off"
 	errCertificateServedUnread   errorCode = "certificate.served.read_failed"
 	errCertificateRenewFailed    errorCode = "certificate.renew_failed"
@@ -301,6 +304,9 @@ const (
 	errImportSettingsAPIPortSocks         errorCode = "import.settings.api_port.socks"
 
 	errImportSettingsAccountPasswordRequired errorCode = "import.settings.account_password.required"
+
+	errImportSettingsKeyFileAnotherKey  errorCode = "import.settings.security_key_file.another_key"
+	errImportSettingsKeyFileWriteFailed errorCode = "import.settings.security_key_file.write_failed"
 
 	errImportLocalForwardRefused       errorCode = "import.local_forward.refused"
 	errImportLocalForwardDuplicate     errorCode = "import.local_forward.duplicate"
@@ -559,6 +565,12 @@ var errorMessages = map[errorCode]string{
 	errSettingsAccountPasswordRequired: "The settings were not stored: {settings} would leave the Tunnel Manager server less protected, which asks for the password of your account. Send account_password",
 	errSettingsAccountPasswordWrong:    "That is not the password of this account. The settings were not stored",
 
+	// A save that moves the key file: see keyFileRefused. {path} is the key
+	// file as the body names it, and {reason} what the file there was refused
+	// for, in the words of the crypto package.
+	errSettingsKeyFileAnotherKey:  "The settings are refused: {path} is already there and is not a key file that holds the encryption key in use, so the next start would open none of the stored passwords with it. Name another path, or move that file away: {reason}",
+	errSettingsKeyFileWriteFailed: "The settings were not stored: failed to write the encryption key in use to {path}",
+
 	// The TLS certificate this installation serves with.
 	errCertificateHTTPSOff:       "No certificate is in use, because HTTPS is turned off. Turn on \"Serve over HTTPS\" and start tunnel-manager again",
 	errCertificateServedUnread:   "Failed to read the certificate being served",
@@ -631,6 +643,10 @@ var errorMessages = map[errorCode]string{
 	// The import of the settings asks for it only where the file leaves this
 	// installation less protected, which is what {settings} names.
 	errImportSettingsAccountPasswordRequired: "Nothing was imported: {settings} in the file would leave the Tunnel Manager server less protected, which asks for the password of your account. Send account_password",
+
+	// The import of the settings moves the key file the way a save does.
+	errImportSettingsKeyFileAnotherKey:  "Nothing was imported. The file names {path} as the key file, which is already there and is not a key file that holds the encryption key in use, so the next start would open none of the stored passwords with it. Move that file away and import again: {reason}",
+	errImportSettingsKeyFileWriteFailed: "Nothing was imported: failed to write the encryption key in use to {path}",
 
 	// Writing what the file holds.
 	errImportOverwriteRemoved:             "Nothing was imported. The field overwrite is no longer read: an import replaces the whole tunnel configuration stored here with what the file holds. Send the request without it, and with dry_run set to true first to see what would be replaced",

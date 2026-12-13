@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -585,6 +586,61 @@ func logFileSizeMB(stored int) int {
 	return stored
 }
 
+// keyFileCodes are the codes keyFileRefused answers under: those of a save, or
+// those of an import of the settings.
+type keyFileCodes struct {
+	anotherKey  errorCode
+	writeFailed errorCode
+}
+
+// keyFileRefused leaves the key in use in the key file after names, where that
+// differs from the one before names, and hands back what to refuse the change
+// with when it cannot, or nil.
+//
+// The next startup reads its key from the stored path, and makes a new one
+// where there is no file. A new key opens none of the stored passwords, and a
+// startup that finds them all closed stops rather than serving an API that
+// cannot build a tunnel, so a path stored with nothing behind it is a service
+// that does not come back after its next restart. The key in use is written
+// there instead, with the directories above it, the way the first startup
+// writes a new one. A file that is there already is taken when it holds the
+// key in use, which a path spelled another way for the same file does, and is
+// otherwise left alone and refused: written over, it would be a key somebody
+// else may still need.
+//
+// The path is read against installDir the way the startup reads it, and only
+// after the rules have passed it: they are what keep it off the database file
+// and off the files SQLite keeps beside it. The key is written while the
+// transaction is open, and is written into a small file, which is no wait the
+// single connection has to be held through for long.
+func keyFileRefused(cipher *crypto.Cipher, logger *zap.Logger, installDir string, before *settings.Settings,
+	after *settings.Settings, codes keyFileCodes) *refusal {
+	if after.SecurityKeyFile == before.SecurityKeyFile {
+		return nil
+	}
+
+	path := after.SecurityKeyFile
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(installDir, path)
+	}
+
+	err := cipher.WriteKeyFile(path, logger)
+	if errors.Is(err, crypto.ErrKeyFileHoldsAnotherKey) {
+		return refuse(http.StatusBadRequest, codes.anotherKey,
+			errorArgs{"path": after.SecurityKeyFile, "reason": err.Error()})
+	}
+	if err != nil {
+		logger.Error("failed to write the encryption key in use to the key file the settings name. "+
+			"The settings were not stored",
+			logid.SettingsKeyFileWriteFailed.Field(),
+			zap.String("key_file", path),
+			zap.Error(err))
+		return refuse(http.StatusInternalServerError, codes.writeFailed, errorArgs{"path": after.SecurityKeyFile})
+	}
+
+	return nil
+}
+
 // passwordChanged says whether the body asked for the stored password to be
 // replaced or removed.
 func (r *updateSettingsRequest) passwordChanged() bool {
@@ -855,6 +911,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Description  A new api_port that the SOCKS5 proxy of a Host opens is refused with 409 under its own error_code; data then carries that Host in socks_host, local_forward left empty, and suggested_port.
 // @Description  smtp_password is write-only: a read says only smtp_password_set, an empty or missing one keeps the stored password, and smtp_password_clear removes it. While a password is stored, a body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password, or it is refused with 400 under settings.smtp_password.required; with smtp_auth none or smtp_password_clear the stored password is removed instead.
 // @Description  alert_webhook_url is write-only in the same way: a read says only alert_webhook_url_set, an empty or missing one keeps the stored address, and alert_webhook_url_clear removes it. A new address and the clear in one body store the address.
+// @Description  A security_key_file that changes has the encryption key in use written to that file before anything is stored, with permission 0600 and the directories above it, so that the next start reads the key the stored passwords open with. A file already there is taken when it holds that key, and is otherwise left as it is and refused with 400 under settings.security_key_file.another_key; a key that cannot be written is answered with 500 under settings.security_key_file.write_failed. Either way nothing was stored.
 // @Description  account_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), logging_file_path to any other path, update_auto_install from false to true, alert_after_sec to a longer delay while a webhook or a mail server is set, a stored alert_webhook_url removed or replaced, a stored smtp_host removed or replaced, smtp_port changed while smtp_host stays, or an address of smtp_to left out while smtp_host stays. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a webhook or a mail server set where none was, an address added to smtp_to, or a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         settings
 // @Accept   json
@@ -862,7 +919,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Security  CSRFToken
 // @Param   body  body  api.updateSettingsRequest  true  "The settings as they should stand"
 // @Success  200  {object}  models.Response{data=api.settingsSaved}
-// @Failure  400  {object}  api.errorBody  "A setting broke one of the rules, or account_password is empty where it is asked for. Nothing was stored"
+// @Failure  400  {object}  api.errorBody  "A setting broke one of the rules, security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for. Nothing was stored"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "api_port is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored"
 // @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
@@ -979,6 +1036,16 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 			tx.Rollback()
 			return refused.answer(c)
 		}
+	}
+
+	// Last before the write, so that a save refused for anything else leaves
+	// no key file behind, and before the commit, so that a key that could not
+	// be put there leaves the stored path where the key is.
+	refused = keyFileRefused(h.cipher, h.logger, h.installDir, &before, &updated,
+		keyFileCodes{errSettingsKeyFileAnotherKey, errSettingsKeyFileWriteFailed})
+	if refused != nil {
+		tx.Rollback()
+		return refused.answer(c)
 	}
 
 	err = settings.Save(tx, &updated, h.cipher)

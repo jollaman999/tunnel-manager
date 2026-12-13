@@ -4385,8 +4385,12 @@ with the key. If the key opens none of them and at least one of them is marked a
 having been encrypted, the startup stops rather than serving an API that looks
 healthy while no Host can be connected to, and that goes for Hosts registered
 with a private key and no password as much as for those with a password. Put the
-key file they were stored with back in place. The API does not come up until it
-is, so with that file lost the way on is to move the database file aside, start
+key file they were stored with back in place. If it is the setting that was moved
+off that file, start once with `-reset-settings` (see
+[If the server will not start](#if-the-server-will-not-start)): it puts every
+setting back to its default, `keys/tunnel-manager.key` for the key file among
+them, and leaves the Hosts as they are. The API does not come up until the key
+is back, so with that file lost the way on is to move the database file aside, start
 afresh, and register the Hosts once more or import an export of them (see
 [Export and import](#export-and-import)): an export is sealed with a password of
 its own and not with this key. If the key opens some but not all, the Hosts it
@@ -4402,6 +4406,19 @@ under that directory: an absolute path is refused, and one that was stored
 while it was still accepted is put back to the default at the next startup. The
 startup logs the absolute path of the file it opened, so the log says which key
 was read. See [Where the files go](#where-the-files-go).
+
+**Changing the setting moves the key with it.** A save that changes
+`security_key_file`, and an import of the settings that does, writes the key in
+use to the new path before anything is stored, with permission `0600` and the
+directories above it, so the next startup reads the key the stored passwords
+open with. A file that is already there is taken when it holds that key, which
+is what a path spelled another way for the same file names. One that holds
+anything else is left as it is and the change is refused with `400` under
+`settings.security_key_file.another_key`, or
+`import.settings.security_key_file.another_key` for an import; a key that cannot
+be written is answered with `500` under `settings.security_key_file.write_failed`
+or `import.settings.security_key_file.write_failed`. Either way nothing is
+stored. The file at the old path is left where it is.
 
 ## Running as a non-root user
 

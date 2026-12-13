@@ -797,9 +797,11 @@ func checkEncryptionKey(db *gorm.DB, cipher *crypto.Cipher, logger *zap.Logger, 
 	if check.keyIsWrong() {
 		logger.Fatal("the configured key file opens none of the stored passwords and private keys, so it is "+
 			"not the key they were encrypted with. Put the key file that they were stored with back in place. "+
-			"Starting against another key is refused because no tunnel could be built and none of them could "+
-			"be read. Without that key file nothing can read them again: move the database file aside, start "+
-			"afresh and register the Hosts once more, or import an export of them",
+			"If the key file setting was moved off that file, run this program once with -reset-settings: it "+
+			"puts every setting back to its default, keys/tunnel-manager.key for the key file among them, and "+
+			"leaves the Hosts as they are. Starting against another key is refused because no tunnel could be "+
+			"built and none of them could be read. Without that key file nothing can read them again: move the "+
+			"database file aside, start afresh and register the Hosts once more, or import an export of them",
 			logid.EncryptionKeyOpensNoStoredPassword.Field(),
 			zap.String("key_file", keyFile),
 			zap.Int("hosts", len(hosts)),

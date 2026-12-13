@@ -1566,7 +1566,7 @@
                         "CSRFToken": []
                     }
                 ],
-                "description": "It stores them and puts none of them onto the running process, api_port and api_https_enabled included, but forward_max_ssh_connections, which the running local forwards and SOCKS5 proxies take on at once. GET /api/settings reports the difference in pending_restart until the next startup.\nA new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.\nA new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.\naccount_password is the password of the account. It is asked for when the file leaves this installation less protected, by the rules PUT /settings asks it by, held against what is stored here; a file that does not is imported without it. Without it that import is refused with 400 under import.settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under import.account_password.wrong, and after too many of those with 429, on the counters the login uses.",
+                "description": "It stores them and puts none of them onto the running process, api_port and api_https_enabled included, but forward_max_ssh_connections, which the running local forwards and SOCKS5 proxies take on at once. GET /api/settings reports the difference in pending_restart until the next startup.\nA new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.\nA new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.\nA security_key_file the file changes is held to the rule PUT /settings holds it to: the encryption key in use is written there first, a file already there that does not hold it is refused with 400 under import.settings.security_key_file.another_key, and a key that cannot be written is answered with 500 under import.settings.security_key_file.write_failed, with nothing stored.\naccount_password is the password of the account. It is asked for when the file leaves this installation less protected, by the rules PUT /settings asks it by, held against what is stored here; a file that does not is imported without it. Without it that import is refused with 400 under import.settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under import.account_password.wrong, and after too many of those with 429, on the counters the login uses.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1608,7 +1608,7 @@
                         }
                     },
                     "400": {
-                        "description": "The file does not open, its settings do not pass the rules of the Settings screen, or account_password is empty where it is asked for",
+                        "description": "The file does not open, its settings do not pass the rules of the Settings screen, its security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -2445,7 +2445,7 @@
                         "CSRFToken": []
                     }
                 ],
-                "description": "Answers with what changed and whether a restart is needed. logging.level is the one setting this process takes on without being started again.\nA new api_port that a local forward opens as its local port is refused with 409; data then carries that local forward and suggested_port, a port neither a local forward, a SOCKS5 proxy nor the stored or asked for api_port holds, or 0 when there is none.\nA new api_port that the SOCKS5 proxy of a Host opens is refused with 409 under its own error_code; data then carries that Host in socks_host, local_forward left empty, and suggested_port.\nsmtp_password is write-only: a read says only smtp_password_set, an empty or missing one keeps the stored password, and smtp_password_clear removes it. While a password is stored, a body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password, or it is refused with 400 under settings.smtp_password.required; with smtp_auth none or smtp_password_clear the stored password is removed instead.\nalert_webhook_url is write-only in the same way: a read says only alert_webhook_url_set, an empty or missing one keeps the stored address, and alert_webhook_url_clear removes it. A new address and the clear in one body store the address.\naccount_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), logging_file_path to any other path, update_auto_install from false to true, alert_after_sec to a longer delay while a webhook or a mail server is set, a stored alert_webhook_url removed or replaced, a stored smtp_host removed or replaced, smtp_port changed while smtp_host stays, or an address of smtp_to left out while smtp_host stays. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a webhook or a mail server set where none was, an address added to smtp_to, or a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.",
+                "description": "Answers with what changed and whether a restart is needed. logging.level is the one setting this process takes on without being started again.\nA new api_port that a local forward opens as its local port is refused with 409; data then carries that local forward and suggested_port, a port neither a local forward, a SOCKS5 proxy nor the stored or asked for api_port holds, or 0 when there is none.\nA new api_port that the SOCKS5 proxy of a Host opens is refused with 409 under its own error_code; data then carries that Host in socks_host, local_forward left empty, and suggested_port.\nsmtp_password is write-only: a read says only smtp_password_set, an empty or missing one keeps the stored password, and smtp_password_clear removes it. While a password is stored, a body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password, or it is refused with 400 under settings.smtp_password.required; with smtp_auth none or smtp_password_clear the stored password is removed instead.\nalert_webhook_url is write-only in the same way: a read says only alert_webhook_url_set, an empty or missing one keeps the stored address, and alert_webhook_url_clear removes it. A new address and the clear in one body store the address.\nA security_key_file that changes has the encryption key in use written to that file before anything is stored, with permission 0600 and the directories above it, so that the next start reads the key the stored passwords open with. A file already there is taken when it holds that key, and is otherwise left as it is and refused with 400 under settings.security_key_file.another_key; a key that cannot be written is answered with 500 under settings.security_key_file.write_failed. Either way nothing was stored.\naccount_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), logging_file_path to any other path, update_auto_install from false to true, alert_after_sec to a longer delay while a webhook or a mail server is set, a stored alert_webhook_url removed or replaced, a stored smtp_host removed or replaced, smtp_port changed while smtp_host stays, or an address of smtp_to left out while smtp_host stays. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a webhook or a mail server set where none was, an address added to smtp_to, or a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2487,7 +2487,7 @@
                         }
                     },
                     "400": {
-                        "description": "A setting broke one of the rules, or account_password is empty where it is asked for. Nothing was stored",
+                        "description": "A setting broke one of the rules, security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for. Nothing was stored",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -3573,6 +3573,8 @@
                 "settings.alert_test.failed",
                 "settings.account_password.required",
                 "settings.account_password.wrong",
+                "settings.security_key_file.another_key",
+                "settings.security_key_file.write_failed",
                 "certificate.https_off",
                 "certificate.served.read_failed",
                 "certificate.renew_failed",
@@ -3649,6 +3651,8 @@
                 "import.settings.api_port.local_forward",
                 "import.settings.api_port.socks",
                 "import.settings.account_password.required",
+                "import.settings.security_key_file.another_key",
+                "import.settings.security_key_file.write_failed",
                 "import.local_forward.refused",
                 "import.local_forward.duplicate",
                 "import.local_forward.number_invalid",
@@ -3796,6 +3800,8 @@
                 "errAlertTestFailed",
                 "errSettingsAccountPasswordRequired",
                 "errSettingsAccountPasswordWrong",
+                "errSettingsKeyFileAnotherKey",
+                "errSettingsKeyFileWriteFailed",
                 "errCertificateHTTPSOff",
                 "errCertificateServedUnread",
                 "errCertificateRenewFailed",
@@ -3872,6 +3878,8 @@
                 "errImportSettingsAPIPortForward",
                 "errImportSettingsAPIPortSocks",
                 "errImportSettingsAccountPasswordRequired",
+                "errImportSettingsKeyFileAnotherKey",
+                "errImportSettingsKeyFileWriteFailed",
                 "errImportLocalForwardRefused",
                 "errImportLocalForwardDuplicate",
                 "errImportLocalForwardNumberInvalid",

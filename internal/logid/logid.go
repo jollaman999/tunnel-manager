@@ -274,6 +274,7 @@ const (
 	SettingsDefaultPortHeldByForward ID = "settings.default_port_held_by_forward"
 	SettingsDefaultPortHeldBySocks   ID = "settings.default_port_held_by_socks"
 	SettingsSmtpPasswordSealFailed   ID = "settings.smtp_password_seal_failed"
+	SettingsKeyFileWriteFailed       ID = "settings.key_file_write_failed"
 	// A save or an import that leaves this installation less protected, the
 	// one that went through with the password of the account and the one
 	// refused for a password that does not open it.

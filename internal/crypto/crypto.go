@@ -2,9 +2,11 @@
 package crypto
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -41,8 +43,21 @@ var ErrNotEncrypted = errors.New("the value is not encrypted")
 // nowhere else, so writing over it destroys the secret for good.
 var ErrWrongKey = errors.New("the value does not decrypt with the encryption key in use")
 
+// ErrKeyFileHoldsAnotherKey reports that a file is already at the path the key
+// in use was to be written to and is not a key file that holds that key: a
+// key of its own, something that is no key at all, or a file the startup would
+// refuse to read, or that sits in a directory the startup would refuse to read
+// it from. Callers must leave such a file alone and not point the key
+// file setting at it, since the next startup would read it as the key and
+// open none of the stored passwords with it.
+var ErrKeyFileHoldsAnotherKey = errors.New("the file is not a key file that holds the encryption key in use")
+
 type Cipher struct {
 	aead cipher.AEAD
+	// key is what the cipher was built from. It is held so that WriteKeyFile
+	// can put the key in use where the key file setting is moved to, and
+	// never leaves this package otherwise.
+	key []byte
 }
 
 // NewCipher builds a cipher from a key of KeySize bytes.
@@ -61,7 +76,7 @@ func NewCipher(key []byte) (*Cipher, error) {
 		return nil, fmt.Errorf("failed to create the GCM mode: %w", err)
 	}
 
-	return &Cipher{aead: aead}, nil
+	return &Cipher{aead: aead, key: bytes.Clone(key)}, nil
 }
 
 // Encrypt seals the plaintext with AES-256-GCM under a fresh nonce and returns
@@ -138,11 +153,18 @@ func LoadOrCreateKeyWithLogger(path string, logger *zap.Logger) ([]byte, error) 
 		return createKey(path)
 	}
 
+	return readKey(path, info, logger)
+}
+
+// readKey reads the key file at path, which is there and is described by info,
+// the way the startup reads it: a directory, a file the group or others may
+// read on Unix, and a file of another size than a key are refused.
+func readKey(path string, info os.FileInfo, logger *zap.Logger) ([]byte, error) {
 	if info.IsDir() {
 		return nil, fmt.Errorf("the key file path %s is a directory", path)
 	}
 
-	err = checkKeyFilePermission(path, info, logger)
+	err := checkKeyFilePermission(path, info, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -160,40 +182,95 @@ func LoadOrCreateKeyWithLogger(path string, logger *zap.Logger) ([]byte, error) 
 }
 
 func createKey(path string) ([]byte, error) {
-	dir := filepath.Dir(path)
-	err := MkdirAllPrivate(dir, keyDirMode)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create the key directory %s: %w", dir, err)
-	}
-
 	key := make([]byte, KeySize)
-	_, err = io.ReadFull(rand.Reader, key)
+	_, err := io.ReadFull(rand.Reader, key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate a key: %w", err)
 	}
 
+	err = writeKey(path, key)
+	if err != nil {
+		return nil, err
+	}
+
+	return key, nil
+}
+
+// writeKey writes key as a new key file at path, making the directories above
+// it with keyDirMode. A file that is already at path is not written over, and
+// the error is then os.ErrExist.
+func writeKey(path string, key []byte) error {
+	dir := filepath.Dir(path)
+	err := MkdirAllPrivate(dir, keyDirMode)
+	if err != nil {
+		return fmt.Errorf("failed to create the key directory %s: %w", dir, err)
+	}
+
 	f, err := CreatePrivateFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create the key file %s: %w", path, err)
+		return fmt.Errorf("failed to create the key file %s: %w", path, err)
 	}
 
 	_, err = f.Write(key)
 	if err != nil {
 		_ = f.Close()
-		return nil, fmt.Errorf("failed to write the key file %s: %w", path, err)
+		return fmt.Errorf("failed to write the key file %s: %w", path, err)
 	}
 
 	// The mode passed to OpenFile is masked by umask, so it is set again here.
 	err = f.Chmod(keyFileMode)
 	if err != nil {
 		_ = f.Close()
-		return nil, fmt.Errorf("failed to set the permission of the key file %s: %w", path, err)
+		return fmt.Errorf("failed to set the permission of the key file %s: %w", path, err)
 	}
 
 	err = f.Close()
 	if err != nil {
-		return nil, fmt.Errorf("failed to close the key file %s: %w", path, err)
+		return fmt.Errorf("failed to close the key file %s: %w", path, err)
 	}
 
-	return key, nil
+	return nil
+}
+
+// WriteKeyFile leaves the key this cipher was built from in the key file at
+// path, so that a startup that reads its key from path reads this one.
+//
+// A path with nothing at it gets the key written the way the first startup
+// writes a new one, directories included, and never over a file that appeared
+// in the meantime. A file that is already there is read the way the startup
+// reads one, its owner and its directory's owner included, and is taken when it
+// holds this key; anything else at path is left as it is and reported with
+// ErrKeyFileHoldsAnotherKey. Any other error is a key that could not be
+// written, and nothing at path is a key file the caller may point at.
+func (c *Cipher) WriteKeyFile(path string, logger *zap.Logger) error {
+	for _, owned := range []string{filepath.Dir(path), path} {
+		err := CheckOwner(owned)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrKeyFileHoldsAnotherKey, err)
+		}
+	}
+
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		err = writeKey(path, c.key)
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+
+		info, err = os.Stat(path)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to check the key file %s: %w", path, err)
+	}
+
+	held, err := readKey(path, info, logger)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrKeyFileHoldsAnotherKey, err)
+	}
+
+	if subtle.ConstantTimeCompare(held, c.key) != 1 {
+		return fmt.Errorf("%w: the key file %s holds another key", ErrKeyFileHoldsAnotherKey, path)
+	}
+
+	return nil
 }
