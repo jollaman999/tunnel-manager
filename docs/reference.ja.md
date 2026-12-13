@@ -3506,10 +3506,10 @@ Host のアドレスと同じく、大文字小文字と IP アドレスの書�
 | このサーバーが待ち受けるよう保存されているポートか、いま待ち受けているポートを開くローカルフォワードやプロキシ | `409`、`import.local_forward.local_port.api_port` と `import.socks.socks_port.api_port` |
 | ファイルにない Host、その Host 自身、同じ Host 2 回、または 8 台を超える Host を書いたジャンプ経路 | `import.jump.unknown_host`、`import.jump.self`、`import.jump.duplicate`、`import.jump.too_many` |
 
-設定のインポートは設定を **保存する** だけで、動作中のプロセスには 1 つも反映しません。
-`api_port` も `api_https_enabled` もそうです。`forward_max_ssh_connections` だけは例外で、保存と
-同じく動いているローカルフォワードと SOCKS5 プロキシがすぐに取り込み、接続も切らないので、その
-変更は `now` と示されます。保存されたものは次の起動で使われる値で、それまでは
+設定のインポートは設定を **保存し**、動作中のプロセスには保存と同じく保存した時点で反映される
+設定だけを反映します。ログレベル、言語、更新の設定、通知の設定と `forward_max_ssh_connections`
+で、[設定](#設定) で **保存した時点で** とされている設定です。その変更は `now` と示されます。`api_port` も
+`api_https_enabled` も含め、残りは次の起動で使われる値で、それまでは
 `GET /api/settings` が差分を `pending_restart` で報告します。ですからインポートが、それを送った
 リクエストの途中でポートを変えてしまうことはありません。設定画面の規則を通らない設定を持つ
 ファイルは拒否し、何も保存しません。`api_port` がここでローカルフォワードの開くポートに変わる

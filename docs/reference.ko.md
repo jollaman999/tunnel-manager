@@ -3392,10 +3392,10 @@ Host 의 모든 할당이 `loopback` 이 되고 그 밖의 답은 전부 와일�
 | 이 서버가 듣도록 저장된 포트나 지금 듣는 포트를 여는 로컬 포워딩이나 프록시 | `409`, `import.local_forward.local_port.api_port` 와 `import.socks.socks_port.api_port` |
 | 파일에 없는 Host, 그 Host 자신, 같은 Host 두 번, 또는 8개를 넘는 Host 를 적은 점프 경로 | `import.jump.unknown_host`, `import.jump.self`, `import.jump.duplicate`, `import.jump.too_many` |
 
-설정 가져오기는 설정을 **저장만 합니다.** `api_port` 와 `api_https_enabled` 를 포함해 어느
-것도 실행 중인 프로세스에 반영하지 않습니다. `forward_max_ssh_connections` 만 예외로, 저장할
-때처럼 돌고 있는 로컬 포워딩과 SOCKS5 프록시가 바로 받아들이고 연결을 끊지 않으므로 그 변경은
-`now` 로 표시됩니다. 저장된 값은 다음 기동 때 적용되고, 그때까지는
+설정 가져오기는 설정을 **저장합니다.** 실행 중인 프로세스에는 저장할 때 바로 반영되는 설정만
+반영합니다. 로그 레벨, 언어, 업데이트 설정, 알림 설정, `forward_max_ssh_connections` 로,
+[설정](#설정) 에서 **저장하는 즉시** 로 표시된 설정들이며 그 변경은 `now` 로 표시됩니다. `api_port` 와
+`api_https_enabled` 를 포함한 나머지는 다음 기동 때 적용되고, 그때까지는
 `GET /api/settings` 의 `pending_restart` 에 차이가 실립니다. 그래서 가져오기가 지금 응답
 중인 요청 밑에서 포트를 바꿔 버리는 일이 없습니다. 설정 화면의 검사를 통과하지 못하는 파일은
 거부되고 아무것도 저장되지 않습니다. `api_port` 가 여기서 로컬 포워딩이 여는 포트로 바뀌는

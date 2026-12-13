@@ -17,6 +17,7 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"github.com/go-playground/validator/v10"
+	"github.com/jollaman999/tunnel-manager/internal/alert"
 	"github.com/jollaman999/tunnel-manager/internal/crypto"
 	"github.com/jollaman999/tunnel-manager/internal/logid"
 	"github.com/jollaman999/tunnel-manager/internal/models"
@@ -170,10 +171,22 @@ func newTransferInstall(t *testing.T) *transferInstall {
 	manager := &transferWakes{}
 	cipher := newTestCipher(t)
 
+	// The Settings screen the import puts a level in place through is built
+	// the way a startup builds it, on what is stored. Its level is a handle of
+	// its own rather than the one of the log above, so that a file that lowers
+	// the level does not keep the lines a test reads out of that log.
+	startup, err := settings.Load(db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	screen := NewSettingsHandler(db, logger, zap.NewAtomicLevelAt(zapcore.InfoLevel), &lockedGormLevel{},
+		*startup, t.TempDir(), databaseFile, cipher, alert.NewSender(logger, cipher), nil)
+
 	return &transferInstall{
 		db:      db,
 		cipher:  cipher,
-		handler: NewTransferHandler(NewHandler(db, manager, logger, cipher), "0.0.0-test", databaseFile, &SettingsHandler{}),
+		handler: NewTransferHandler(NewHandler(db, manager, logger, cipher), "0.0.0-test", databaseFile, screen),
 		manager: manager,
 		logs:    logs,
 		account: account.ID,
@@ -5010,5 +5023,127 @@ func TestOnlyTheTunnelRowsOfAssignmentsTheFileCarriesAreKept(t *testing.T) {
 
 	if len(kept) != 1 || kept[0].HostID != 1 || kept[0].SPID != 2 || kept[0].Status != "connected" {
 		t.Fatalf("the tunnel rows after the import are %+v, want only the one of Host 1 and service port 2", kept)
+	}
+}
+
+// TestAnImportedLogLevelIsPutInPlaceAsASavedOneIs covers the one setting a read
+// leaves out of pending_restart on the ground that a save puts it in place as
+// it is stored. An import that stored the level and left it for the next start
+// would leave the process writing at the old level with nothing on the screen
+// saying a restart is owed for it, so the level is either running or reported
+// as waiting, and the import answers which of the two it is.
+func TestAnImportedLogLevelIsPutInPlaceAsASavedOneIs(t *testing.T) {
+	source := newTransferInstall(t)
+
+	exported, err := settings.Load(source.db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	exported.LoggingLevel = "debug"
+
+	err = settings.Save(source.db, exported, source.cipher)
+	if err != nil {
+		t.Fatalf("failed to store the settings: %v", err)
+	}
+
+	file := source.exportSettings(t, testExportPassword)
+
+	target := newTransferInstall(t)
+
+	screen, level, gormLevel, _ := newSettingsHandler(t, target.db)
+	target.handler = NewTransferHandler(target.handler.hosts, target.handler.version, target.handler.databaseFile, screen)
+
+	rec := target.call(t, target.handler.ImportSettings,
+		`{"password":`+jsonString(t, testExportPassword)+`,"file":`+jsonString(t, file)+`}`) // hook:allow
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the import answered %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var imported importedSettings
+
+	decodeTransfer(t, rec).into(t, &imported)
+
+	pending, _ := decodePending(t, settingsRequest(t, screen, ""))
+
+	waiting := false
+	for _, setting := range pending {
+		if setting.Name == "logging.level" {
+			waiting = true
+		}
+	}
+
+	running := level.Level() == zapcore.DebugLevel && gormLevel.last() == "debug"
+	if !running && !waiting {
+		t.Fatalf("the loggers run at %s and gorm at %q while debug is stored, and pending_restart %+v does not say so",
+			level.Level(), gormLevel.last(), pending)
+	}
+
+	if !running {
+		t.Fatalf("the loggers run at %s and gorm at %q after the import of debug, want the level put in place as a save puts it",
+			level.Level(), gormLevel.last())
+	}
+
+	for _, change := range imported.Changes {
+		if change.Name == "logging.level" && change.Applied != appliedNow {
+			t.Errorf("the import answers logging.level as %q, want %q: it is in place", change.Applied, appliedNow)
+		}
+	}
+
+	if !namesChange(imported.Changes, "logging.level") {
+		t.Errorf("the import does not name logging.level among its changes: %+v", imported.Changes)
+	}
+}
+
+// TestAnImportOfSettingsReadWhereTheyAreUsedAsksForNoRestart covers the
+// settings a save answers as in place because they are read where they are
+// used: the language by the browser, the alerts by every scan and the update
+// settings by every pass. An import stores them in the same row, so they are
+// in place after it too, and an import that answered them as waiting for a
+// restart would ask for one that changes nothing while the screen, which leaves
+// them out of pending_restart, shows nothing to restart for.
+func TestAnImportOfSettingsReadWhereTheyAreUsedAsksForNoRestart(t *testing.T) {
+	source := newTransferInstall(t)
+
+	exported, err := settings.Load(source.db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	exported.UIDefaultLanguage = "ko"
+	exported.AlertAfterSec = 120
+	exported.UpdateCheckIntervalHours = 12
+
+	err = settings.Save(source.db, exported, source.cipher)
+	if err != nil {
+		t.Fatalf("failed to store the settings: %v", err)
+	}
+
+	file := source.exportSettings(t, testExportPassword)
+
+	target := newTransferInstall(t)
+
+	rec := target.call(t, target.handler.ImportSettings,
+		`{"password":`+jsonString(t, testExportPassword)+`,"file":`+jsonString(t, file)+`}`) // hook:allow
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the import answered %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var imported importedSettings
+
+	decodeTransfer(t, rec).into(t, &imported)
+
+	if len(imported.Changes) != 3 {
+		t.Fatalf("changes = %+v, want the language, the alert delay and the update interval", imported.Changes)
+	}
+
+	for _, change := range imported.Changes {
+		if change.Applied != appliedNow {
+			t.Errorf("the import answers %s as %q, want %q", change.Name, change.Applied, appliedNow)
+		}
+	}
+
+	if imported.RestartRequired {
+		t.Errorf("the import asks for a restart for settings that are in place: %+v", imported.Changes)
 	}
 }

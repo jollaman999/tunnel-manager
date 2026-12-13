@@ -3048,10 +3048,10 @@ Tunnel Manager 服务器的加密密钥，而这把密钥从不离开那台服�
 | 打开本服务器保存下来要监听的端口或现在监听的端口的本地转发或代理 | `409`，`import.local_forward.local_port.api_port` 和 `import.socks.socks_port.api_port` |
 | 写了文件里没有的 Host、Host 自己、同一台 Host 两次或超过 8 台的跳板路线 | `import.jump.unknown_host`、`import.jump.self`、`import.jump.duplicate`、`import.jump.too_many` |
 
-设置的导入只把设置**保存下来**，一项都不应用到正在运行的进程上，`api_port` 和 `api_https_enabled`
-也不例外。只有 `forward_max_ssh_connections` 例外：和保存时一样，正在运行的本地转发和 SOCKS5
-代理会立即采用它，也不会断开连接，所以它的变更标为 `now`。保存的是下次启动使用的值，在那之前 `GET /api/settings` 会把差别报在
-`pending_restart` 里，所以一次导入不会把正在处理它的那个请求所用的端口改掉。设置不符合 Settings
+设置的导入把设置**保存下来**，并且只把保存时就立即生效的那些设置应用到正在运行的进程上：日志级别、
+语言、更新设置、告警设置和 `forward_max_ssh_connections`，也就是 [设置](#设置) 中标为**保存的那一刻**的设置，
+它们的变更标为 `now`。其余的设置，包括 `api_port` 和 `api_https_enabled`，保存的是下次启动使用的值，
+在那之前 `GET /api/settings` 会把差别报在 `pending_restart` 里，所以一次导入不会把正在处理它的那个请求所用的端口改掉。设置不符合 Settings
 页面那些规则的文件会被拒绝，不保存任何内容；`api_port` 要改成这里某个本地转发打开的端口的文件也一样，
 和保存一样用 `409` 拒绝。因违反规则而被拒绝的文件，不论违反的是哪条规则（语言和告警设置也一样），
 都用 `import.settings.refused` 拒绝，并像用 `settings.refused` 拒绝的保存那样在 `error_args` 里

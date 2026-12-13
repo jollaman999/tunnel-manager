@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/crypto"
@@ -415,7 +414,7 @@ type settingsContent struct {
 
 	// ForwardMaxSSHConnections is carried like the reconnect ceiling, and a
 	// file exported before it existed leaves it as it is stored, for the same
-	// reason. An import stores it for the next start, as it stores the rest.
+	// reason. An import puts it in place as a save does.
 	ForwardMaxSSHConnections int `json:"forward_max_ssh_connections"`
 
 	// The alert settings travel with the rest, and a file exported before
@@ -913,15 +912,21 @@ type TransferHandler struct {
 	// imported settings are held against for the reason SettingsHandler holds
 	// a save against it.
 	databaseFile string
-	// applying is the lock a save of the Settings screen commits and puts
-	// what it stored into place under (SettingsHandler.applying), and an
-	// import of the settings holds it the same way. An import and a save
-	// write the same row and each hands the SSH connections of a forward to
-	// the running forwards after it commits, so under locks of their own the
-	// one that committed first could hand its number on last, leaving the
-	// forwards on a number the database no longer holds. Nothing would
-	// report that, since a read leaves that setting out of pending_restart.
-	applying *sync.Mutex
+	// screen is the handler of the Settings screen. An import of the settings
+	// puts what it stored into place through it, by the list a save puts its
+	// own through (appliedNowSettings), so that a setting a read leaves out of
+	// pending_restart is one an import has put into place as well. Stored and
+	// left for the next start instead, the process would run on the old value
+	// with nothing on the screen saying a restart is owed for it.
+	//
+	// It holds the lock a save commits and puts what it stored into place
+	// under (SettingsHandler.applying), and an import holds it the same way.
+	// An import and a save write the same row and each puts a log level and
+	// the SSH connections of a forward in place after it commits, so under
+	// locks of their own the one that committed first could put its value in
+	// place last, leaving the process on a value the database no longer
+	// holds.
+	screen *SettingsHandler
 }
 
 // NewTransferHandler builds the handler of the export and the import. screen
@@ -933,7 +938,7 @@ func NewTransferHandler(hosts *Handler, version string, databaseFile string,
 		hosts:        hosts,
 		version:      version,
 		databaseFile: databaseFile,
-		applying:     &screen.applying,
+		screen:       screen,
 	}
 }
 
@@ -2490,9 +2495,10 @@ func (h *TransferHandler) ExportSettings(c *echo.Context) error {
 
 // ImportSettings stores the settings a file carries.
 //
-// It stores them and puts one of them onto the running process: the SSH
-// connections a local forward or a SOCKS5 proxy may hold, which the running
-// forwards read as they go and which cuts no connection when it changes. Every
+// It stores them and puts onto the running process what a save of the Settings
+// screen puts there as it is stored (appliedNowSettings): the log level, the
+// SSH connections a local forward or a SOCKS5 proxy may hold, and the language,
+// the alert and the update settings, which are read where they are used. Every
 // other setting waits for the next startup. A file that arrives from another
 // installation changes the port that is being listened on, the interval of the
 // loops and where the logs go, and putting those onto a process in the middle
@@ -2500,12 +2506,13 @@ func (h *TransferHandler) ExportSettings(c *echo.Context) error {
 // nobody able to reach the server. GET /api/settings reports the difference in
 // pending_restart until then.
 //
-// logging.level is the one setting that is neither put into place nor reported
-// as waiting, because a read leaves out of pending_restart the settings a save
-// normally applies at once. It takes hold at the next restart like the rest.
+// It goes by the list a save goes by because a read leaves out of
+// pending_restart every setting on that list. A level an import stored and left
+// for the next start would be written at by nothing, and reported by nothing
+// either.
 //
 // @Summary      Store the settings an exported settings file holds
-// @Description  It stores them and puts none of them onto the running process, api_port and api_https_enabled included, but forward_max_ssh_connections, which the running local forwards and SOCKS5 proxies take on at once. GET /api/settings reports the difference in pending_restart until the next startup.
+// @Description  It stores them and puts onto the running process the settings PUT /settings puts there as it stores them, and no other: logging_level, forward_max_ssh_connections, which the running local forwards and SOCKS5 proxies take on at once, and ui_default_language and the alert and update settings, which are read where they are used. Each of those is answered in changes as now. The rest, api_port and api_https_enabled included, waits for the next startup, and GET /api/settings reports the difference in pending_restart until then.
 // @Description  A new api_port that a local forward opens as its local port is refused with 409 and nothing is stored; data then carries that local forward and suggested_port, as PUT /settings does.
 // @Description  A new api_port that the SOCKS5 proxy of a Host opens is refused the same way under its own error_code, with that Host in socks_host.
 // @Description  A security_key_file the file changes is held to the rule PUT /settings holds it to: the encryption key in use is written there first, a file already there that does not hold it is refused with 400 under import.settings.security_key_file.another_key, and a key that cannot be written is answered with 500 under import.settings.security_key_file.write_failed, with nothing stored.
@@ -2768,8 +2775,8 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 // SettingsHandler.commitAndApply gives.
 func (h *TransferHandler) commitAndApplySettings(tx *gorm.DB, lessProtected []string, before *settings.Settings,
 	after *settings.Settings) ([]settingsChange, bool, error) {
-	h.applying.Lock()
-	defer h.applying.Unlock()
+	h.screen.applying.Lock()
+	defer h.screen.applying.Unlock()
 
 	err := tx.Commit().Error
 	if err != nil {
@@ -2790,11 +2797,15 @@ func (h *TransferHandler) commitAndApplySettings(tx *gorm.DB, lessProtected []st
 	// would have to tell from a list it failed to read.
 	changes := make([]settingsChange, 0, len(diff))
 
+	// The SSH connections of a forward are handed to the manager of the Hosts
+	// rather than through the screen, whose setter is that manager's own.
 	restart := false
 	for _, change := range diff {
 		applied := appliedRestart
 		if change.Name == forwardSSHConnectionsSetting {
 			h.hosts.manager.SetForwardSSHConnections(after.ForwardMaxSSHConnections)
+			applied = appliedNow
+		} else if put, now := appliedNowSettings[change.Name]; now && put(h.screen, after) {
 			applied = appliedNow
 		} else {
 			restart = true

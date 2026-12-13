@@ -332,3 +332,127 @@ func (m *heldSSHConnections) SetForwardSSHConnections(n int) {
 
 	m.running.set(n)
 }
+
+// TestImportAndSavePutALevelInPlaceInTheOrderTheyCommitted holds a settings
+// import that has committed at the point before its level is put into place,
+// which is where a save of the Settings screen that lands leaves the import
+// putting its level in place last. The import leaves the log saying less, so it
+// carries the password of the account and writes the line that says so between
+// its commit and the level; the line is where it is held. The save says more
+// again, and is let go while the import is held. A read leaves the level out of
+// pending_restart, so loggers running on error while warn is stored would be
+// reported by nothing.
+//
+// The import is held until the save has answered, or for long enough that a
+// save that cannot answer while the import is held is plainly waiting on it.
+func TestImportAndSavePutALevelInPlaceInTheOrderTheyCommitted(t *testing.T) {
+	source := newTransferInstall(t)
+
+	exported, err := settings.Load(source.db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	exported.LoggingLevel = "error"
+
+	err = settings.Save(source.db, exported, source.cipher)
+	if err != nil {
+		t.Fatalf("failed to store the settings: %v", err)
+	}
+
+	file := source.exportSettings(t, testExportPassword)
+
+	target := newTransferInstall(t)
+
+	sqlDB, err := target.db.DB()
+	if err != nil {
+		t.Fatalf("failed to reach the connection pool: %v", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+
+	stored, err := settings.Load(target.db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	stored.LoggingLevel = "debug"
+
+	err = settings.Save(target.db, stored, target.cipher)
+	if err != nil {
+		t.Fatalf("failed to store the settings: %v", err)
+	}
+
+	screen, level, _, _ := newSettingsHandler(t, target.db)
+	gormLevel := &lockedGormLevel{}
+	screen.gormLevel = gormLevel
+	level.SetLevel(zapcore.DebugLevel)
+
+	hosts := *target.handler.hosts
+	target.handler = NewTransferHandler(&hosts, target.handler.version, target.handler.databaseFile, screen)
+
+	held := make(chan struct{})
+	saveDone := make(chan struct{})
+
+	var once sync.Once
+
+	hosts.logger = hosts.logger.WithOptions(zap.Hooks(func(entry zapcore.Entry) error {
+		if !strings.HasPrefix(entry.Message, "settings that leave this installation less protected were imported") {
+			return nil
+		}
+
+		once.Do(func() {
+			close(held)
+
+			select {
+			case <-saveDone:
+			case <-time.After(2 * time.Second):
+			}
+		})
+
+		return nil
+	}))
+
+	importCode := make(chan int, 1)
+
+	go func() {
+		body := carryingAccountPassword(t,
+			`{"password":`+jsonString(t, testExportPassword)+`,"file":`+jsonString(t, file)+`}`, testPassword) // hook:allow
+		importCode <- target.call(t, target.handler.ImportSettings, body).Code
+	}()
+
+	select {
+	case <-held:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the import never reached the line it writes after its commit")
+	}
+
+	saveCode := make(chan int, 1)
+
+	go func() {
+		defer close(saveDone)
+
+		saveCode <- settingsRequest(t, screen, `{"logging_level":"warn"}`).Code
+	}()
+
+	if code := <-importCode; code != http.StatusOK {
+		t.Fatalf("the import answered %d", code)
+	}
+
+	if code := <-saveCode; code != http.StatusOK {
+		t.Fatalf("the save of warn answered %d", code)
+	}
+
+	after, err := settings.Load(target.db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	if after.LoggingLevel != "warn" {
+		t.Fatalf("stored %s, want warn: the save that went second did not commit second", after.LoggingLevel)
+	}
+
+	if level.Level().String() != after.LoggingLevel || gormLevel.last() != after.LoggingLevel {
+		t.Errorf("the loggers run at %s and gorm at %s, while %s is stored: the import that committed first put its level in place last",
+			level.Level(), gormLevel.last(), after.LoggingLevel)
+	}
+}

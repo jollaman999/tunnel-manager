@@ -3965,11 +3965,11 @@ own:
 | A local forward or a proxy on the port this server listens on, stored or now | `409`, under `import.local_forward.local_port.api_port` and `import.socks.socks_port.api_port` |
 | A jump route that names a Host the file does not hold, the Host itself, one Host twice, or more than 8 | `import.jump.unknown_host`, `import.jump.self`, `import.jump.duplicate`, `import.jump.too_many` |
 
-The settings import **stores** the settings and puts none of them onto the
-running process, `api_port` and `api_https_enabled` included, but
-`forward_max_ssh_connections`: the running local forwards and SOCKS5 proxies
-take it on at once, as they do from a save, and it cuts no connection, so its
-change is marked `now`. What is stored is
+The settings import **stores** the settings and puts onto the running process
+the ones a save puts there as it is saved, and no other: the log level, the
+language, the update and the alert settings and `forward_max_ssh_connections`,
+the settings [Settings](#settings) marks **The moment it is saved**. Their changes
+are marked `now`. The rest, `api_port` and `api_https_enabled` included, are
 what the next startup runs on, and `GET /api/settings` reports the difference in
 `pending_restart` until then, so an import cannot move the port out from under
 the request that carries it. A file whose settings do not pass the rules of the
