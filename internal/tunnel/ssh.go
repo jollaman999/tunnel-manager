@@ -114,7 +114,7 @@ type SSHTunnel struct {
 	// conns and overLimit are localTunnel.conns and localTunnel.overLimit for
 	// the service port.
 	conns     *connLimit
-	overLimit connLimitLog
+	overLimit countedLog
 }
 
 // NewSSHTunnel builds the tunnel of one assignment. It takes two local
@@ -1748,11 +1748,10 @@ func (t *SSHTunnel) acceptForward(listener net.Listener, client *ssh.Client) err
 
 // closedOverLimit is socksTunnel.closedOverLimit for the service port.
 func (t *SSHTunnel) closedOverLimit(source net.Addr) {
-	count, due := t.overLimit.note()
-	if !due {
-		return
-	}
+	t.overLimit.note(source, t.logClosedOverLimit)
+}
 
+func (t *SSHTunnel) logClosedOverLimit(source net.Addr, count int) {
 	t.logger.Warn("closed a connection because the forwarded connections reached their limit",
 		logid.TunnelConnectionLimitReached.Field(),
 		zap.String("local", t.Local.String()),
@@ -1824,6 +1823,13 @@ func (t *SSHTunnel) Start(m *Manager, tunnel *models.Tunnel) {
 		return
 	}
 	defer close(t.ended)
+
+	// Every forward this Start opened has been closed and its accept loop has
+	// ended by the time it returns (acceptForwards), so nothing more is
+	// counted, and what was counted after the last line is written now rather
+	// than lost with the tunnel. It is done before ended is closed, so a stop
+	// that waits for the Start finds the line written.
+	defer t.overLimit.stop()
 
 	t.logger.Info("attempting to start tunnel",
 		logid.TunnelStarting.Field(),

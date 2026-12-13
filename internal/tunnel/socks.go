@@ -659,7 +659,7 @@ func (p *socksTunnel) accept(listener net.Listener, pool *sshPool, closing <-cha
 
 // closedOverLimit logs a connection closed because the process carries as
 // many forwarded connections as it has descriptors for, at most once every
-// connLimitLogInterval, with the number closed since the last line.
+// socksRefusalLogInterval, with the number closed since the last line.
 func (p *socksTunnel) closedOverLimit(source net.Addr) {
 	p.overLimit.note(source, p.logClosedOverLimit)
 }

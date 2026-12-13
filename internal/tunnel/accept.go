@@ -31,11 +31,6 @@ const forwardConnReserve = 256
 // some rather than refusing everything.
 const forwardConnFloor = 64
 
-// connLimitLogInterval is how often a connection closed over the limit is
-// logged at most per forward, for the reason socksRefusalLogInterval is: a
-// client that retries at once would otherwise write a line per attempt.
-const connLimitLogInterval = socksRefusalLogInterval
-
 // connLimit counts the forwarded connections that are open against a ceiling.
 // The ceiling is read the first time it is needed rather than when the package
 // is loaded, because main raises the soft limit on descriptors after that and
@@ -82,33 +77,6 @@ func (l *connLimit) release() {
 	l.open.Add(-1)
 }
 
-// connLimitLog is what one forward remembers about the connections it closed
-// over the limit, so that they are logged at most once every
-// connLimitLogInterval with the number closed since the last line.
-type connLimitLog struct {
-	mu     sync.Mutex
-	logged time.Time
-	since  int
-}
-
-// note counts one connection closed over the limit and reports whether a line
-// is due, with the number it covers.
-func (c *connLimitLog) note() (int, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.since++
-	if !c.logged.IsZero() && time.Since(c.logged) < connLimitLogInterval {
-		return 0, false
-	}
-
-	count := c.since
-	c.since = 0
-	c.logged = time.Now()
-
-	return count, true
-}
-
 // countedLog is what one forward remembers about something that happens to
 // one connection at a time and is logged at most once every interval, with the
 // number of times since the last line: a client that retries at once, or
@@ -118,8 +86,8 @@ func (c *connLimitLog) note() (int, bool) {
 // interval is not left in the count with nothing to write it out.
 type countedLog struct {
 	// interval is the shortest time between two lines. Zero is
-	// socksRefusalLogInterval, which connLimitLogInterval is as well, and is
-	// what every forward runs with; a test gives a shorter one.
+	// socksRefusalLogInterval, which is what every forward runs with; a test
+	// gives a shorter one.
 	interval time.Duration
 
 	mu     sync.Mutex

@@ -210,3 +210,106 @@ func TestCountedLogStopLeavesNoTimer(t *testing.T) {
 		t.Fatalf("writes = %v, want [1 2 1]: the first, the two stop wrote, the one after stop", got)
 	}
 }
+
+// TestServicePortOverLimitLinesAreWrittenOnceTheIntervalEnds is
+// TestCountedLinesAreWrittenOnceTheIntervalEnds for the service port of a
+// tunnel.
+func TestServicePortOverLimitLinesAreWrittenOnceTheIntervalEnds(t *testing.T) {
+	const interval = 300 * time.Millisecond
+
+	core, logs := observer.New(zapcore.InfoLevel)
+	tun := &SSHTunnel{logger: zap.New(core), conns: newConnLimit(2)}
+	tun.overLimit.interval = interval
+	defer tun.overLimit.stop()
+
+	start := time.Now()
+	countBurst(tun.closedOverLimit)
+	if elapsed := time.Since(start); elapsed >= interval {
+		t.Skipf("the burst took %v, not inside the interval of %v", elapsed, interval)
+	}
+
+	if lines, sum := countedLines(t, logs, logid.TunnelConnectionLimitReached, "closed"); lines != 1 || sum != 1 {
+		t.Fatalf("inside the interval: %d lines adding up to %d, want the first line of 1", lines, sum)
+	}
+
+	deadline := time.Now().Add(interval + acceptTestTimeout)
+	for {
+		lines, sum := countedLines(t, logs, logid.TunnelConnectionLimitReached, "closed")
+		if sum == countedBurst {
+			if lines != 2 {
+				t.Fatalf("%d lines add up to the burst, want 2", lines)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d lines add up to %d long after the interval ended, want %d", lines, sum, countedBurst)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestAStoppedTunnelLeavesNoOverLimitTimer arms the timer of the service port
+// with a short interval, stops the tunnel inside it and waits well past its
+// end: what was held back is written once, by the time Start returns, and
+// nothing is written after.
+func TestAStoppedTunnelLeavesNoOverLimitTimer(t *testing.T) {
+	const interval = 200 * time.Millisecond
+
+	m := newSSHTestManager(t, 1)
+	tun, row := newSSHTestTunnel(t, startClosingListener(t))
+	tun.conns = newConnLimit(2)
+	tun.overLimit.interval = interval
+
+	core, logs := observer.New(zapcore.InfoLevel)
+	tun.logger = zap.New(core)
+
+	returned := make(chan struct{})
+	go func() {
+		tun.Start(m, row)
+		close(returned)
+	}()
+
+	deadline := time.Now().Add(acceptTestTimeout)
+	for tun.startEnded() == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the tunnel did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	source := &net.TCPAddr{IP: net.IPv4(192, 0, 2, 7), Port: 40000}
+	for range 3 {
+		tun.closedOverLimit(source)
+	}
+
+	tun.overLimit.mu.Lock()
+	armed := tun.overLimit.timer != nil
+	tun.overLimit.mu.Unlock()
+	if !armed {
+		t.Fatal("no timer is armed for the two held back")
+	}
+
+	_ = tun.Stop(m)
+	select {
+	case <-returned:
+	case <-time.After(acceptTestTimeout):
+		t.Fatal("Start did not return after Stop")
+	}
+
+	tun.overLimit.mu.Lock()
+	left := tun.overLimit.timer
+	tun.overLimit.mu.Unlock()
+	if left != nil {
+		t.Fatal("a timer is left after the tunnel stopped")
+	}
+
+	if lines, sum := countedLines(t, logs, logid.TunnelConnectionLimitReached, "closed"); lines != 2 || sum != 3 {
+		t.Fatalf("after Stop: %d lines adding up to %d, want 2 adding up to 3", lines, sum)
+	}
+
+	time.Sleep(3 * interval)
+
+	if lines, sum := countedLines(t, logs, logid.TunnelConnectionLimitReached, "closed"); lines != 2 || sum != 3 {
+		t.Fatalf("past the interval: %d lines adding up to %d, want the 2 adding up to 3", lines, sum)
+	}
+}
