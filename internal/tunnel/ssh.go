@@ -400,12 +400,32 @@ const forwardDialTimeout = 10 * time.Second
 
 // forwardCopyStartSize and forwardCopyBufferSize are how much one direction
 // of a forwarded connection moves in one read and one write: the first while
-// little comes at a time, the second once a read fills the first, see
+// little comes at a time, the second while a transfer is under way, see
 // copyStream.
 const (
 	forwardCopyStartSize  = 32 << 10
 	forwardCopyBufferSize = 256 << 10
 )
+
+// forwardCopyLargeWait is how long a read into a buffer of
+// forwardCopyBufferSize waits for its src before the copy puts the buffer back
+// and waits in the small one, where src takes a deadline, see copyStream. A
+// stream in a bulk transfer keeps the large buffer through the short gaps of
+// its peer and its network, and one that went quiet holds it for no longer
+// than this.
+const forwardCopyLargeWait = 100 * time.Millisecond
+
+// forwardCopyBuffers holds the buffers of forwardCopyBufferSize that copies
+// are not using. A copy takes one only for as long as a transfer through it is
+// under way, so a few copies moving a lot at once share what would otherwise be
+// one buffer for every connection that ever moved a lot.
+var forwardCopyBuffers = sync.Pool{
+	New: func() any {
+		buf := make([]byte, forwardCopyBufferSize)
+
+		return &buf
+	},
+}
 
 // The three readings models.Tunnel.ForwardReach carries. A forwarded port is
 // reachable from here, is not, or has not been measured yet, and the third is
@@ -478,6 +498,10 @@ const forwardProbeTimeout = 10 * time.Second
 // It also keeps whether reading src failed, which is how a copy that broke
 // tells a src that failed from a dst that did: the copy returns either error
 // alike.
+//
+// It passes a read deadline on to src, which copyStream sets on a src that
+// takes one. A read that ran out of that deadline is not a failure of src, and
+// nothing else sets a deadline on a forwarded connection once it is joined.
 type countingReader struct {
 	src        io.Reader
 	moved      *atomic.Int64
@@ -488,28 +512,79 @@ func (r *countingReader) Read(p []byte) (int, error) {
 	n, err := r.src.Read(p)
 	r.moved.Add(int64(n))
 
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrDeadlineExceeded) {
 		r.readFailed = true
 	}
 
 	return n, err
 }
 
+// SetReadDeadline sets the read deadline of src, and reports
+// errors.ErrUnsupported for a src that has none.
+func (r *countingReader) SetReadDeadline(t time.Time) error {
+	deadliner, ok := r.src.(readDeadliner)
+	if !ok {
+		return errors.ErrUnsupported
+	}
+
+	return deadliner.SetReadDeadline(t)
+}
+
+// readDeadliner is a reader whose reads can be given a deadline.
+type readDeadliner interface {
+	SetReadDeadline(t time.Time) error
+}
+
 // copyStream copies src to dst until src ends, which it reports as nil, or
 // either fails.
 //
-// It reads into a buffer of forwardCopyStartSize and moves to one of
-// forwardCopyBufferSize once a read fills it. Every read of a channel hands its
-// size back to the window of the channel (x/crypto/ssh, channel.adjustWindow)
-// and every write to a socket is a system call, so a bulk transfer costs less
-// CPU in larger pieces. A buffer is held for as long as its connection is open,
-// and most connections never carry that much at a time, so only one that does
-// is given the larger buffer. io.Copy is not used for the same reason: a
-// *net.TCPConn takes the copy over through its ReadFrom, which reads in pieces
-// of its own size.
+// It reads into a buffer of forwardCopyStartSize, and reads into one of
+// forwardCopyBufferSize from forwardCopyBuffers once a read fills it. Every
+// read of a channel hands its size back to the window of the channel
+// (x/crypto/ssh, channel.adjustWindow) and every write to a socket is a system
+// call, so a bulk transfer costs less CPU in larger pieces. io.Copy is not used
+// for the same reason: a *net.TCPConn takes the copy over through its ReadFrom,
+// which reads in pieces of its own size.
+//
+// The large buffer goes back to the pool before the copy waits on a src that
+// went quiet, which for a connection kept open between requests can be for an
+// hour, see forwardIdleTimeout. A read in progress may still be writing to the
+// buffer, so the buffer cannot be taken back from a read that is waiting; the
+// copy has to stop reading into it beforehand. Where src takes a read deadline,
+// which a TCP connection does, a read into the large buffer is given
+// forwardCopyLargeWait, and one that ran out of it puts the buffer back and
+// waits in the small one. That keeps the large buffer through every read that
+// comes short of it while a transfer is under way, which a socket read does
+// whenever it catches up with its peer. A channel takes no deadline
+// (x/crypto/ssh, chanConn.SetReadDeadline), so there the buffer goes back as
+// soon as a read comes short of it: a read returns what had arrived, so a
+// short one means src has run dry for the moment, and the next read is the one
+// likely to wait.
 func copyStream(dst io.Writer, src io.Reader) error {
-	buf := make([]byte, forwardCopyStartSize)
+	small := make([]byte, forwardCopyStartSize)
+	buf := small
+
+	deadliner, _ := src.(readDeadliner)
+
+	var large *[]byte
+	release := func() {
+		forwardCopyBuffers.Put(large)
+		large = nil
+		buf = small
+	}
+	defer func() {
+		if large != nil {
+			forwardCopyBuffers.Put(large)
+		}
+	}()
+
 	for {
+		if large != nil && deadliner != nil {
+			if err := deadliner.SetReadDeadline(time.Now().Add(forwardCopyLargeWait)); err != nil {
+				deadliner = nil
+			}
+		}
+
 		n, err := src.Read(buf)
 		if n > 0 {
 			written, writeErr := dst.Write(buf[:n])
@@ -519,10 +594,23 @@ func copyStream(dst io.Writer, src io.Reader) error {
 			if written != n {
 				return io.ErrShortWrite
 			}
+		}
 
-			if n == len(buf) && len(buf) < forwardCopyBufferSize {
-				buf = make([]byte, forwardCopyBufferSize)
+		if large != nil && deadliner != nil && errors.Is(err, os.ErrDeadlineExceeded) {
+			release()
+			if err := deadliner.SetReadDeadline(time.Time{}); err != nil {
+				return err
 			}
+
+			continue
+		}
+
+		switch {
+		case n == len(buf) && large == nil:
+			large = forwardCopyBuffers.Get().(*[]byte)
+			buf = *large
+		case n < len(buf) && large != nil && deadliner == nil:
+			release()
 		}
 
 		if errors.Is(err, io.EOF) {
