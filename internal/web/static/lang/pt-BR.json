@@ -737,7 +737,7 @@
   "log.account.setup_no_account_on_context.text": "a configuração foi acionada sem conta no contexto",
   "log.account.store_failed.text": "falha ao salvar a conta alterada",
   "log.account.tokens_revoke_failed.text": "falha ao revogar os tokens de API junto com a alteração da conta, então nada foi alterado",
-  "log.alert.conditions_read_failed.text": "não foi possível ler o estado das conexões, então nenhuma foi verificada",
+  "log.alert.conditions_read_failed.text": "não foi possível ler o estado das conexões, então nenhuma é verificada até que ele possa ser lido. A mesma falha é registrada uma vez, não a cada verificação",
   "log.alert.down.text": "uma conexão continua caída além do tempo de espera do alerta, enviando um alerta",
   "log.alert.dropped.text": "há alertas demais esperando envio, então os que não cabem são enfileirados de novo em uma verificação posterior. Isso é registrado uma vez, até que uma verificação encontre espaço para todos os seus alertas",
   "log.alert.mail_failed.text": "não foi possível enviar um alerta por e-mail",

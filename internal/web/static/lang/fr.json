@@ -737,7 +737,7 @@
   "log.account.setup_no_account_on_context.text": "la configuration du compte a été appelée sans compte dans le contexte",
   "log.account.store_failed.text": "échec de l'enregistrement du compte modifié",
   "log.account.tokens_revoke_failed.text": "impossible de révoquer les jetons d'API avec la modification du compte : rien n'a été changé",
-  "log.alert.conditions_read_failed.text": "impossible de lire l'état des connexions, aucune n'a donc été examinée",
+  "log.alert.conditions_read_failed.text": "impossible de lire l'état des connexions, aucune n'est donc examinée tant qu'il ne peut pas être lu. Le même échec est journalisé une seule fois, et non à chaque examen",
   "log.alert.down.text": "une connexion reste coupée au-delà du délai d'alerte, envoi d'une alerte",
   "log.alert.dropped.text": "trop d'alertes attendent d'être envoyées, celles qui ne trouvent pas de place sont donc remises en file lors d'un examen ultérieur. Ceci est journalisé une seule fois, jusqu'à ce qu'un examen trouve de la place pour toutes ses alertes",
   "log.alert.mail_failed.text": "impossible d'envoyer une alerte par courriel",

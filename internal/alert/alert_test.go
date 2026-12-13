@@ -409,6 +409,65 @@ func TestAFailedSettingsReadIsLoggedOncePerFailure(t *testing.T) {
 	}
 }
 
+// TestAFailedConditionsReadIsLoggedOncePerFailure drives scans one ScanInterval
+// apart while what the forwards report cannot be read, the way it fails while
+// the database does not answer. As with the settings, the same failure is said
+// on the first scan and not again on every one after it, a failure that reads
+// differently is said once of its own, and after a read that succeeds the old
+// failure coming back is said again.
+func TestAFailedConditionsReadIsLoggedOncePerFailure(t *testing.T) {
+	locked := errors.New("failed to fetch tunnels: database is locked")
+	closed := errors.New("failed to fetch tunnels: sql: database is closed")
+
+	forwards := &fakeForwards{}
+	forwards.set(down("a"))
+
+	// readErrs is what the read of the forwards fails with, by scan, and nil
+	// where it succeeds. perScan is how many lines saying it failed that scan
+	// is to write.
+	readErrs := []error{locked, locked, locked, locked, locked, locked,
+		closed, closed, nil, locked, locked}
+	perScan := []int{1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0}
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	w := NewWatcher(zap.New(core), forwards.read, func() (Config, error) {
+		return webhookOn(), nil
+	}, nil, "tm.example.com")
+
+	start := time.Date(2026, time.December, 13, 1, 0, 0, 0, time.UTC)
+
+	for scan := range readErrs {
+		forwards.err = readErrs[scan]
+		w.Scan(start.Add(time.Duration(scan) * ScanInterval))
+
+		failed := 0
+
+		for _, entry := range logs.TakeAll() {
+			if entry.ContextMap()["log_id"] != string(logid.AlertConditionsReadFailed) {
+				continue
+			}
+
+			failed++
+
+			if entry.Level != zapcore.WarnLevel {
+				t.Errorf("scan %d: the failed read is logged at %s, want warn", scan, entry.Level)
+			}
+
+			if got := entry.ContextMap()["error"]; forwards.err == nil || got != forwards.err.Error() {
+				t.Errorf("scan %d: the failed read names %v, want %v", scan, got, forwards.err)
+			}
+		}
+
+		if failed != perScan[scan] {
+			t.Errorf("scan %d: the failed read was logged %d times, want %d", scan, failed, perScan[scan])
+		}
+
+		if forwards.err == nil && len(tracked(w)) != 1 {
+			t.Errorf("scan %d: a read that succeeds tracks %v, want the forward that is down", scan, tracked(w))
+		}
+	}
+}
+
 // manyForwards is n forwards told apart by their local port, all down or all
 // connected.
 func manyForwards(n int, connected bool) []Condition {

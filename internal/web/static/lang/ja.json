@@ -737,7 +737,7 @@
   "log.account.setup_no_account_on_context.text": "コンテキストにアカウントがないまま、初期設定に入りました",
   "log.account.store_failed.text": "変更したアカウントを保存できませんでした",
   "log.account.tokens_revoke_failed.text": "アカウントの変更に合わせて API トークンを失効させられなかったので、何も変えませんでした",
-  "log.alert.conditions_read_failed.text": "接続の状態を読めなかったので、何も確認しませんでした",
+  "log.alert.conditions_read_failed.text": "接続の状態を読めないので、読めるようになるまで何も確認しません。同じ失敗は確認のたびではなく一度だけ記録します",
   "log.alert.down.text": "通知までの時間を過ぎても接続が切れたままなので、通知を送ります",
   "log.alert.dropped.text": "送信待ちの通知が多すぎるため、入りきらない通知は次の確認で入れ直します。確認のたびではなく、すべての通知が入るようになるまで一度だけ記録します",
   "log.alert.mail_failed.text": "メールで通知を送れませんでした",

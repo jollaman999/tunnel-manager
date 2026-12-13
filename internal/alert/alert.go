@@ -136,6 +136,17 @@ type Watcher struct {
 	// read that succeeds lets it go, so the next failure is logged again.
 	settingsReadFailure string
 
+	// conditionsReadFailure is the error the last read of what the forwards
+	// report failed with and was logged, and empty after a read that
+	// succeeded.
+	//
+	// That read asks the database for the tunnels, and a database that does not
+	// answer gives the same error on every scan for as long as it stays that
+	// way. It is logged the way a failed read of the settings is: once, afresh
+	// for a failure that reads differently, and again after a read that
+	// succeeds.
+	conditionsReadFailure string
+
 	// queueFull is whether the last scan found no room in the queue for some
 	// of its alerts and said so.
 	//
@@ -232,12 +243,18 @@ func (w *Watcher) Scan(now time.Time) {
 
 	conditions, err := w.conditions()
 	if err != nil {
-		w.logger.Warn("failed to read what the forwards report, so none was looked at",
-			logid.AlertConditionsReadFailed.Field(),
-			zap.Error(err))
+		if err.Error() != w.conditionsReadFailure {
+			w.conditionsReadFailure = err.Error()
+			w.logger.Warn("failed to read what the forwards report, so none is looked at until it can be read. "+
+				"The same failure is logged once, not on every scan",
+				logid.AlertConditionsReadFailed.Field(),
+				zap.Error(err))
+		}
 
 		return
 	}
+
+	w.conditionsReadFailure = ""
 
 	seen := make(map[string]bool, len(conditions))
 	heldBack := 0

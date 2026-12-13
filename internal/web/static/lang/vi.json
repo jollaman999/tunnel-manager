@@ -737,7 +737,7 @@
   "log.account.setup_no_account_on_context.text": "lượt thiết lập chạy tới nơi mà trên context không có tài khoản nào",
   "log.account.store_failed.text": "không lưu được tài khoản vừa đổi",
   "log.account.tokens_revoke_failed.text": "không thu hồi được các token API cùng với việc đổi tài khoản, nên không có gì được đổi",
-  "log.alert.conditions_read_failed.text": "không đọc được trạng thái các kết nối, nên không kiểm tra kết nối nào",
+  "log.alert.conditions_read_failed.text": "không đọc được trạng thái các kết nối, nên không kiểm tra kết nối nào cho đến khi đọc được. Cùng một lỗi chỉ được ghi một lần, không ghi ở mỗi lần kiểm tra",
   "log.alert.down.text": "một kết nối vẫn mất quá thời gian chờ cảnh báo, đang gửi cảnh báo",
   "log.alert.dropped.text": "có quá nhiều cảnh báo đang chờ gửi, nên các cảnh báo không còn chỗ sẽ được đưa lại vào hàng đợi ở lần kiểm tra sau. Chỉ ghi một lần cho đến khi một lần kiểm tra có đủ chỗ cho mọi cảnh báo của nó",
   "log.alert.mail_failed.text": "không gửi được cảnh báo bằng thư",

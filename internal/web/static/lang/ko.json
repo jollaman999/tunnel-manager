@@ -737,7 +737,7 @@
   "log.account.setup_no_account_on_context.text": "컨텍스트에 계정이 없는 채로 계정 설정에 들어왔습니다",
   "log.account.store_failed.text": "바뀐 계정을 저장하지 못했습니다",
   "log.account.tokens_revoke_failed.text": "계정을 바꾸면서 API 토큰을 폐기하지 못해서 아무것도 바꾸지 않았습니다",
-  "log.alert.conditions_read_failed.text": "연결 상태를 읽지 못해서 아무것도 살피지 않았습니다",
+  "log.alert.conditions_read_failed.text": "연결 상태를 읽지 못해서 읽을 수 있게 될 때까지 아무것도 살피지 않습니다. 같은 실패는 살필 때마다 남기지 않고 한 번만 남깁니다",
   "log.alert.down.text": "알림까지 기다릴 시간을 넘도록 연결이 끊겨 있어서 알림을 보냅니다",
   "log.alert.dropped.text": "보낼 알림이 너무 많이 쌓여서 들어갈 자리가 없는 알림은 다음에 살필 때 다시 넣습니다. 살필 때마다 남기지 않고, 모든 알림이 들어갈 자리가 생길 때까지 한 번만 남깁니다",
   "log.alert.mail_failed.text": "메일로 알림을 보내지 못했습니다",
