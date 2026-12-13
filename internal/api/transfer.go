@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/crypto"
@@ -912,13 +913,27 @@ type TransferHandler struct {
 	// imported settings are held against for the reason SettingsHandler holds
 	// a save against it.
 	databaseFile string
+	// applying is the lock a save of the Settings screen commits and puts
+	// what it stored into place under (SettingsHandler.applying), and an
+	// import of the settings holds it the same way. An import and a save
+	// write the same row and each hands the SSH connections of a forward to
+	// the running forwards after it commits, so under locks of their own the
+	// one that committed first could hand its number on last, leaving the
+	// forwards on a number the database no longer holds. Nothing would
+	// report that, since a read leaves that setting out of pending_restart.
+	applying *sync.Mutex
 }
 
-func NewTransferHandler(hosts *Handler, version string, databaseFile string) *TransferHandler {
+// NewTransferHandler builds the handler of the export and the import. screen
+// is the handler of the Settings screen, whose lock an import of the settings
+// is put into place under.
+func NewTransferHandler(hosts *Handler, version string, databaseFile string,
+	screen *SettingsHandler) *TransferHandler {
 	return &TransferHandler{
 		hosts:        hosts,
 		version:      version,
 		databaseFile: databaseFile,
+		applying:     &screen.applying,
 	}
 }
 
@@ -2679,44 +2694,12 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errSettingsStoreFailed)
 	}
 
-	err = tx.Commit().Error
+	changes, restart, err := h.commitAndApplySettings(tx, lessProtected, &before, &updated)
 	if err != nil {
 		h.hosts.logger.Error("failed to commit the transaction",
 			logid.DatabaseTransactionCommitFailed.Field(),
 			zap.Error(err))
 		return failure(c, http.StatusInternalServerError, errTransactionCommitFailed)
-	}
-
-	if len(lessProtected) > 0 {
-		h.hosts.logger.Warn("settings that leave this installation less protected were imported with "+
-			"the password of the account",
-			logid.SettingsProtectionLowered.Field(),
-			zap.Strings("settings", lessProtected))
-	}
-
-	diff := settings.Diff(&before, &updated)
-
-	// The list is built even when it is empty, so that an import that changed
-	// nothing answers with an empty list rather than with a null the screen
-	// would have to tell from a list it failed to read.
-	changes := make([]settingsChange, 0, len(diff))
-
-	restart := false
-	for _, change := range diff {
-		applied := appliedRestart
-		if change.Name == forwardSSHConnectionsSetting {
-			h.hosts.manager.SetForwardSSHConnections(updated.ForwardMaxSSHConnections)
-			applied = appliedNow
-		} else {
-			restart = true
-		}
-
-		changes = append(changes, settingsChange{
-			Name:    change.Name,
-			From:    change.From,
-			To:      change.To,
-			Applied: applied,
-		})
 	}
 
 	// A dropped path is written under the id the startup writes it under, with
@@ -2772,6 +2755,60 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 			RestartRequired: restart,
 		},
 	})
+}
+
+// commitAndApplySettings commits an import of the settings and hands what it
+// stored to the running process, under the lock a save of the Settings screen
+// commits and puts its settings into place under, so that an import and a save
+// are put into place in the order they committed. It answers with every change
+// and what became of it and with whether any of them waits for a restart, or
+// with the error the commit failed on, in which case nothing was put into place.
+//
+// Nothing under the lock reads the database, for the reason
+// SettingsHandler.commitAndApply gives.
+func (h *TransferHandler) commitAndApplySettings(tx *gorm.DB, lessProtected []string, before *settings.Settings,
+	after *settings.Settings) ([]settingsChange, bool, error) {
+	h.applying.Lock()
+	defer h.applying.Unlock()
+
+	err := tx.Commit().Error
+	if err != nil {
+		return nil, false, err
+	}
+
+	if len(lessProtected) > 0 {
+		h.hosts.logger.Warn("settings that leave this installation less protected were imported with "+
+			"the password of the account",
+			logid.SettingsProtectionLowered.Field(),
+			zap.Strings("settings", lessProtected))
+	}
+
+	diff := settings.Diff(before, after)
+
+	// The list is built even when it is empty, so that an import that changed
+	// nothing answers with an empty list rather than with a null the screen
+	// would have to tell from a list it failed to read.
+	changes := make([]settingsChange, 0, len(diff))
+
+	restart := false
+	for _, change := range diff {
+		applied := appliedRestart
+		if change.Name == forwardSSHConnectionsSetting {
+			h.hosts.manager.SetForwardSSHConnections(after.ForwardMaxSSHConnections)
+			applied = appliedNow
+		} else {
+			restart = true
+		}
+
+		changes = append(changes, settingsChange{
+			Name:    change.Name,
+			From:    change.From,
+			To:      change.To,
+			Applied: applied,
+		})
+	}
+
+	return changes, restart, nil
 }
 
 // importProtectionPasswordRefused reads the stored settings and, where the file

@@ -54,6 +54,11 @@ type SettingsHandler struct {
 	// that, since a read leaves the settings put into place at once out of
 	// pending_restart.
 	//
+	// An import of the settings writes the same row and hands the SSH
+	// connections of a forward on after it commits, so it holds this lock the
+	// same way (TransferHandler.applying), and a save and an import are put
+	// into place in the order they committed as well.
+	//
 	// It is taken only once the transaction is ready to commit, and not
 	// around the check of the account password, so that a save waits here
 	// for nothing slower than the commit and the setting of a level.

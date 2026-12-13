@@ -191,3 +191,144 @@ func (r *lockedGormLevel) last() string {
 
 	return r.level
 }
+
+// TestImportAndSavePutTheSSHConnectionsInPlaceInTheOrderTheyCommitted holds a
+// settings import that has committed at the point it hands the SSH connections
+// of a forward to the running forwards, which is where a save of the Settings
+// screen that lands leaves the import putting its number in place last. The
+// import stores 2 and the save stores 3 after it. A read leaves this setting
+// out of pending_restart, so forwards running on 2 while 3 is stored would be
+// reported by nothing.
+//
+// The import is held until the save has answered, or for long enough that a
+// save that cannot answer while the import is held is plainly waiting on it.
+func TestImportAndSavePutTheSSHConnectionsInPlaceInTheOrderTheyCommitted(t *testing.T) {
+	source := newTransferInstall(t)
+
+	exported, err := settings.Load(source.db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	exported.ForwardMaxSSHConnections = 2
+
+	err = settings.Save(source.db, exported, source.cipher)
+	if err != nil {
+		t.Fatalf("failed to store the settings: %v", err)
+	}
+
+	file := source.exportSettings(t, testExportPassword)
+
+	target := newTransferInstall(t)
+
+	sqlDB, err := target.db.DB()
+	if err != nil {
+		t.Fatalf("failed to reach the connection pool: %v", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+
+	running := &forwardSSHConnections{}
+
+	screen, _, _, _ := newSettingsHandler(t, target.db)
+	screen.forwardSSHConnections = running.set
+	target.handler = NewTransferHandler(target.handler.hosts, target.handler.version, target.handler.databaseFile, screen)
+
+	held := make(chan struct{})
+	saveDone := make(chan struct{})
+	target.handler.hosts.manager = &heldSSHConnections{
+		transferWakes: target.manager,
+		running:       running,
+		held:          held,
+		release:       saveDone,
+	}
+
+	importCode := make(chan int, 1)
+
+	go func() {
+		importCode <- target.call(t, target.handler.ImportSettings,
+			`{"password":`+jsonString(t, testExportPassword)+`,"file":`+jsonString(t, file)+`}`).Code // hook:allow
+	}()
+
+	select {
+	case <-held:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the import never handed the SSH connections to the running forwards")
+	}
+
+	saveCode := make(chan int, 1)
+
+	go func() {
+		defer close(saveDone)
+
+		saveCode <- settingsRequest(t, screen, `{"forward_max_ssh_connections":3}`).Code
+	}()
+
+	if code := <-importCode; code != http.StatusOK {
+		t.Fatalf("the import answered %d", code)
+	}
+
+	if code := <-saveCode; code != http.StatusOK {
+		t.Fatalf("the save of 3 answered %d", code)
+	}
+
+	stored, err := settings.Load(target.db)
+	if err != nil {
+		t.Fatalf("failed to read the settings: %v", err)
+	}
+
+	if stored.ForwardMaxSSHConnections != 3 {
+		t.Fatalf("stored %d SSH connections, want 3: the save that went second did not commit second",
+			stored.ForwardMaxSSHConnections)
+	}
+
+	if got := running.last(); got != stored.ForwardMaxSSHConnections {
+		t.Errorf("the forwards run on %d SSH connections while %d is stored: the import that committed first put its number in place last",
+			got, stored.ForwardMaxSSHConnections)
+	}
+}
+
+// forwardSSHConnections is the number the running forwards were last handed,
+// by an import and a save alike. It is locked because the two hand it from
+// goroutines of their own, and the test reads it from a third.
+type forwardSSHConnections struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (f *forwardSSHConnections) set(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.n = n
+}
+
+func (f *forwardSSHConnections) last() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.n
+}
+
+// heldSSHConnections is the manager of an import that is held as it hands the
+// SSH connections on: the first hand-off says so on held and waits for release,
+// or for two seconds, before the number reaches running.
+type heldSSHConnections struct {
+	*transferWakes
+	running *forwardSSHConnections
+	held    chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (m *heldSSHConnections) SetForwardSSHConnections(n int) {
+	m.once.Do(func() {
+		close(m.held)
+
+		select {
+		case <-m.release:
+		case <-time.After(2 * time.Second):
+		}
+	})
+
+	m.running.set(n)
+}

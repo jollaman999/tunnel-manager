@@ -2765,7 +2765,9 @@ func serve() bool {
 	// The export and the import are handed the handler that serves the Hosts,
 	// because an imported Host has to be stored the way a created one is. The
 	// version goes into the file, so that a file found later says what wrote it.
-	transferHandler := api.NewTransferHandler(h, version, databaseFile)
+	// The handler of the Settings screen goes with them, so that an import of
+	// the settings and a save are put into place under the one lock.
+	transferHandler := api.NewTransferHandler(h, version, databaseFile, settingsHandler)
 	// The forwarding headers are believed only where -trust-proxy-headers said
 	// so, and this is settled here, above the routes, so that nothing is
 	// serving while the answer is written.

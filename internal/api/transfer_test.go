@@ -173,7 +173,7 @@ func newTransferInstall(t *testing.T) *transferInstall {
 	return &transferInstall{
 		db:      db,
 		cipher:  cipher,
-		handler: NewTransferHandler(NewHandler(db, manager, logger, cipher), "0.0.0-test", databaseFile),
+		handler: NewTransferHandler(NewHandler(db, manager, logger, cipher), "0.0.0-test", databaseFile, &SettingsHandler{}),
 		manager: manager,
 		logs:    logs,
 		account: account.ID,
