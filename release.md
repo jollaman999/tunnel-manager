@@ -1,3 +1,27 @@
+# v5.3.4
+
+## Add/fix features:
+
+- **A token without the read scope cannot send the alerts somewhere new.** A token with the settings scope alone could set the webhook address or the SMTP server and recipients to a place of its choosing, and every alert that followed, the names and addresses of the Hosts in it, went there. Setting or changing those now also needs the read scope, and without it `PUT /api/settings` is answered 403 `auth.token.scope_missing`. The settings scope label in the token form says so.
+- **Moving `security_key_file` no longer stops the next start.** The setting was stored with no key at the new path, and the next start found none and refused to run. The key in use is now written to the new path, readable by its owner alone, before the setting is stored; a file already there that holds another key is refused with 400, and so is a settings import that names one. The message a start gives on a key that opens none of the stored passwords now names `-reset-settings`.
+- **An update install and an uninstall no longer run over each other.** An uninstall sent while an update installs is answered 409 `uninstall.install_running`, and an install sent once an uninstall has begun is answered 409 `update.uninstall_running`.
+- **Two installs can no longer both take over an install lock left behind.** The lock file of an install that ended without removing it was taken over by reading the process number in it, and two installs that read it at once both went ahead. The lock is now held with a lock of the system (`flock`, `LockFileEx` on Windows), which ends with the process that holds it.
+- **A stop that waited out its time limit leaves no tunnel running behind it.** A pass of the monitoring loop that was still connecting when the stop gave up waiting started its tunnels after the stop; it now checks that the loop is stopped before it registers anything.
+- **A settings import puts the number of SSH connections per forward in place the way a save does.** It was put in place outside the lock a save takes, so a save and an import sent together could leave the running value different from the stored one.
+- **An imported log level is put in place at once**, the way a save puts it, and the import answers `applied: now` for the log level, alert, update and language settings. The import screen says which of the imported settings are in place and which wait for a restart; it said every one of them waited.
+- **An alert that does not fit in the queue is sent later instead of dropped.** When 64 alerts were waiting, the next ones were lost, the down and up alerts of a forward among them. They are now queued again by a later scan, and `alert.dropped` is logged once with `held_back` and `queue_size` until a scan finds room for them all.
+- **A failure to read what the forwards report is logged once**, not on every scan every few seconds.
+- **The last count of refused and over-limit connections is written.** The local forwards, the SOCKS5 proxies and the service ports write such connections one line a minute with their number; the connections of the last minute before the forward or tunnel stopped were never written. They now are, when the minute ends or when it stops.
+- **A target that cannot be dialled is logged once a minute per forward** with `failed`, the number of connections that failed since the last such line, instead of one error line per connection.
+- **A connection with nothing to send gives back its copy buffer.** Each direction of a forwarded connection held a 256 KiB buffer for as long as the connection was open; a quiet one now gives it back and takes it again when data comes. A bulk transfer runs as fast as before.
+- **Every dependency is at its newest release**, Echo 5.5.0, x/crypto 0.61.0, x/sys 0.51.0 and libc 1.83.2 of the SQLite driver among them, and the program is built with Go 1.27.5, which fixes the vulnerabilities of the standard library that govulncheck reported against Go 1.27.4. The image is now built on golang:1.27.5-trixie and now runs on alpine:3.25.0, both pinned by digest.
+
+## Notes:
+
+- **A token with the settings scope and without the read scope is answered 403** when it sets or changes the webhook address, the SMTP server or port, or the recipients. Give such a token the read scope as well if it is meant to do that.
+- **A settings import answers `applied: now` instead of `restart`** for the log level, alert, update and language settings, since those are in place when it answers.
+- **Dropped alerts and failed dials are logged on fewer lines**, each with the number it stands for: `held_back` and `queue_size` on `alert.dropped`, `failed` on `tunnel.remote_dial_failed`.
+
 # v5.3.3
 
 ## Add/fix features:
