@@ -355,3 +355,167 @@ func writeInstallLock(t *testing.T, dir string, content string, made time.Time) 
 		t.Fatalf("failed to date the lock: %v", err)
 	}
 }
+
+// installLockRaceDirEnv names the data directory the racing helper below takes
+// the install lock in, and installLockRaceAtEnv the moment, in nanoseconds of
+// the Unix clock, it asks for it at. Set, the test binary is that helper.
+const (
+	installLockRaceDirEnv = "TM_INSTALL_LOCK_RACE_DIR"
+	installLockRaceAtEnv  = "TM_INSTALL_LOCK_RACE_AT"
+)
+
+// installLockRaceHold is how long the racing helper holds the lock it took. It
+// only has to be longer than the moment between two helpers taking it, so that
+// two that both took it are seen holding it at once.
+const installLockRaceHold = 100 * time.Millisecond
+
+// TestInstallLockRaceHelperProcess is one of the two installs that
+// TestTwoInstallsDoNotBothTakeOverALockLeftBehind starts at once. It waits for
+// the moment it is given, asks for the lock, and says when it held it.
+func TestInstallLockRaceHelperProcess(t *testing.T) {
+	dir := os.Getenv(installLockRaceDirEnv)
+	if dir == "" {
+		t.Skip("this test is the child process of the install lock race test")
+	}
+
+	at, err := strconv.ParseInt(os.Getenv(installLockRaceAtEnv), 10, 64)
+	if err != nil {
+		t.Fatalf("the moment to start at is not a number: %v", err)
+	}
+
+	// Spinning rather than sleeping is what has the two helpers ask within
+	// microseconds of each other, which a sleep is too coarse for.
+	for time.Now().UnixNano() < at {
+	}
+
+	unlock, err := LockInstall(dir)
+	if err != nil {
+		fmt.Println("REFUSED")
+
+		return
+	}
+
+	from := time.Now().UnixNano()
+
+	time.Sleep(installLockRaceHold)
+
+	to := time.Now().UnixNano()
+
+	unlock(true)
+
+	fmt.Printf("TAKEN %d %d\n", from, to)
+}
+
+// TestTwoInstallsDoNotBothTakeOverALockLeftBehind starts two installs at the
+// same moment on a data directory whose lock was left by an install that
+// ended. Each finds the lock left behind, and only one of them may take it
+// over: two that held it at once would each stop the service and each copy an
+// executable over the other's. One of them has to take it, too, since a lock
+// left behind is not an install running. The same holds for two installs that
+// find no lock at all, where the one that makes the file has to get it.
+func TestTwoInstallsDoNotBothTakeOverALockLeftBehind(t *testing.T) {
+	if os.Getenv(installLockRaceDirEnv) != "" {
+		t.Skip("this test starts the helpers and is not one")
+	}
+
+	ended := exec.Command(os.Args[0], "-test.run=^$")
+
+	err := ended.Run()
+	if err != nil {
+		t.Fatalf("failed to run a process that ends: %v", err)
+	}
+
+	for _, test := range []struct {
+		name   string
+		left   string
+		rounds int
+	}{
+		{"left behind", strconv.Itoa(ended.Process.Pid), 30},
+		{"none before", "", 10},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			both, none := 0, 0
+
+			for round := range test.rounds {
+				dir := filepath.Join(t.TempDir(), "data")
+
+				err := os.MkdirAll(dir, 0o700)
+				if err != nil {
+					t.Fatalf("failed to make the data directory: %v", err)
+				}
+
+				if test.left != "" {
+					writeInstallLock(t, dir, test.left, time.Now())
+				}
+
+				spans := raceInstallLock(t, round, dir)
+
+				switch {
+				case len(spans) == 0:
+					none++
+				case len(spans) == 2 && spans[0][0] < spans[1][1] && spans[1][0] < spans[0][1]:
+					both++
+				}
+			}
+
+			if both > 0 {
+				t.Errorf("both installs held the lock at once in %d of %d rounds", both, test.rounds)
+			}
+
+			if none > 0 {
+				t.Errorf("neither install took the lock in %d of %d rounds", none, test.rounds)
+			}
+		})
+	}
+}
+
+// raceInstallLock starts two helpers that ask for the lock in dir at the same
+// moment, and answers from when to when each one that took it held it.
+func raceInstallLock(t *testing.T, round int, dir string) [][2]int64 {
+	t.Helper()
+
+	at := time.Now().Add(300 * time.Millisecond).UnixNano()
+	outs := make([]strings.Builder, 2)
+	cmds := make([]*exec.Cmd, 2)
+
+	for i := range cmds {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestInstallLockRaceHelperProcess$")
+		cmd.Env = append(os.Environ(),
+			installLockRaceDirEnv+"="+dir, installLockRaceAtEnv+"="+strconv.FormatInt(at, 10))
+		cmd.Stdout = &outs[i]
+
+		err := cmd.Start()
+		if err != nil {
+			t.Fatalf("failed to start a helper: %v", err)
+		}
+
+		cmds[i] = cmd
+	}
+
+	for _, cmd := range cmds {
+		err := cmd.Wait()
+		if err != nil {
+			t.Errorf("round %d: a helper failed: %v", round, err)
+		}
+	}
+
+	var spans [][2]int64
+
+	for i := range outs {
+		fields := strings.Fields(outs[i].String())
+		if len(fields) < 3 || fields[0] != "TAKEN" {
+			continue
+		}
+
+		from, fromErr := strconv.ParseInt(fields[1], 10, 64)
+		to, toErr := strconv.ParseInt(fields[2], 10, 64)
+
+		if fromErr != nil || toErr != nil {
+			t.Fatalf("round %d: a helper wrote %q", round, outs[i].String())
+		}
+
+		spans = append(spans, [2]int64{from, to})
+	}
+
+	return spans
+}

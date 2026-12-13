@@ -49,20 +49,22 @@ func InstallLockFile(dataDir string) string {
 // hands back what lets go of it. It fails with ErrInstallRunning where another
 // install holds it.
 //
-// The lock is a file made with O_EXCL, which every platform this runs on makes
-// atomic: of two installs that make it at once, one is refused. A lock does not
-// go away with the process that held it, though. An install that was killed, or
-// a machine that lost power during one, leaves the file behind, and every
-// install after it would then be refused until somebody found the file and
-// removed it by hand. So the file carries the process id of the install that
-// made it, and a lock whose process is no longer running is taken over.
+// The lock is a file that the install holds a lock of the operating system on,
+// flock on Unix and LockFileEx on Windows. Of two installs that ask for it at
+// once the system hands it to one, and it takes it back from a process that
+// ends, so a lock that an install that was killed, or a machine that lost power
+// during one, left behind is free to the next install without anybody removing
+// the file by hand. Taking one over is taking the lock of the system on the file
+// that is there, which no other install can do at the same time.
 //
-// Two things are left to chance and named here. A process id the system has
-// handed to another process since reads as an install still running, which is
-// a refusal that names the file and the id so that it can be removed by hand.
-// And two installs that find the same lock left behind at the same moment may
-// both take it over, which needs three installs of one installation started
-// within the same few milliseconds with a crashed one before them.
+// The file carries the process id of the install that holds it as well. It is
+// what InstallRunning reads and what a refusal names, and it is all an install
+// from before the lock of the system goes by. So a file whose process is
+// running is refused even where nobody holds the lock of the system on it,
+// since an install from before held its lock without one. A process id the
+// system has handed to another process since reads as an install still
+// running, which is a refusal that names the file and the id so that it can be
+// removed by hand.
 //
 // The data directory is made here if it is not there yet, because the lock
 // has to be taken before the release is downloaded, and on a first install
@@ -84,7 +86,7 @@ func LockInstall(dataDir string) (func(installed bool), error) {
 
 	path := InstallLockFile(dataDir)
 
-	err = takeInstallLock(path)
+	file, err := takeInstallLock(path)
 	if err != nil {
 		removeEmptyDirs(made)
 
@@ -92,7 +94,7 @@ func LockInstall(dataDir string) (func(installed bool), error) {
 	}
 
 	return func(installed bool) {
-		_ = os.Remove(path)
+		releaseInstallLock(file, path)
 
 		if !installed {
 			removeEmptyDirs(made)
@@ -100,41 +102,156 @@ func LockInstall(dataDir string) (func(installed bool), error) {
 	}, nil
 }
 
-// takeInstallLock makes the lock at path, taking over one that was left
-// behind.
-func takeInstallLock(path string) error {
-	// The second pass is for a lock that was left behind and has just been
-	// removed. A lock that is there again after that was made by another
-	// install in between, which is the refusal and not a third try.
-	for range 2 {
-		taken, err := createInstallLock(path)
+// installLockAttempts is how many times an install opens the lock again
+// because the file it locked was removed or replaced before it held it. Each
+// time is another install that let the lock go in between, so a few are plenty.
+const installLockAttempts = 3
+
+// installLockMadeWait is how long an install that made the lock file waits for
+// the lock of the system on it. Another install that opened the file in the
+// moment between the two holds it only for as long as it takes to read it, and
+// it finds the file empty and young and lets it go refused, so the wait is a
+// moment and the limit is never reached unless something else holds the file.
+const installLockMadeWait = 5 * time.Second
+
+// takeInstallLock takes the lock at path, taking over one that was left
+// behind, and answers the file it holds the lock of the system on.
+func takeInstallLock(path string) (*os.File, error) {
+	for range installLockAttempts {
+		file, made, err := openInstallLock(path)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
-		if taken {
-			return nil
+		if file == nil {
+			continue
 		}
 
-		holder, held := installLockHolder(path, time.Now())
-		if held {
-			if holder > 0 {
-				return fmt.Errorf("%w: process %d holds %s. If no install is running, remove that file",
-					ErrInstallRunning, holder, path)
+		locked, err := lockInstallFile(file, made)
+		if err != nil {
+			_ = file.Close()
+
+			return nil, fmt.Errorf("failed to lock %s: %w", path, err)
+		}
+
+		if !locked {
+			_ = file.Close()
+
+			return nil, installLockRefusal(path)
+		}
+
+		// An install that let the lock go removed the file before it let the
+		// lock of the system go, so the file this holds may be one that is no
+		// longer at path. Holding that is holding nothing.
+		if !installLockStillAt(file, path) {
+			unlockInstallFile(file)
+
+			continue
+		}
+
+		if !made {
+			_, held := installLockHolder(path, time.Now())
+			if held {
+				unlockInstallFile(file)
+
+				return nil, installLockRefusal(path)
 			}
-
-			return fmt.Errorf("%w: %s names no process yet, or holds something other than a process id. "+
-				"If no install is running, look at what is in it and remove it", ErrInstallRunning, path)
 		}
 
-		err = os.Remove(path)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("failed to remove %s, which an install that is no longer running left behind: %w",
-				path, err)
+		err = recordInstallLockHolder(file)
+		if err != nil {
+			releaseInstallLock(file, path)
+
+			return nil, fmt.Errorf("failed to write the install lock %s: %w", path, err)
 		}
+
+		return file, nil
 	}
 
-	return fmt.Errorf("%w: %s was taken by another install", ErrInstallRunning, path)
+	return nil, fmt.Errorf("%w: %s was taken by another install", ErrInstallRunning, path)
+}
+
+// openInstallLock opens the lock, making it where it is not there, and says
+// whether it made it. It answers no file and no error where the lock was there
+// and is gone again before it could be opened, which is a lock let go in
+// between and another try.
+func openInstallLock(path string) (*os.File, bool, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, installLockMode)
+	if err == nil {
+		return file, true, nil
+	}
+
+	if !errors.Is(err, fs.ErrExist) {
+		return nil, false, fmt.Errorf("failed to make the install lock %s: %w", path, err)
+	}
+
+	file, err = os.OpenFile(path, os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to open the install lock %s: %w", path, err)
+	}
+
+	return file, false, nil
+}
+
+// lockInstallFile takes the lock of the system on file without waiting for
+// it, and answers false where another process holds it. A file this made is
+// waited on for up to installLockMadeWait (see there).
+func lockInstallFile(file *os.File, made bool) (bool, error) {
+	deadline := time.Now().Add(installLockMadeWait)
+
+	for {
+		locked, err := tryLockInstallFile(file)
+		if err != nil || locked || !made || time.Now().After(deadline) {
+			return locked, err
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// installLockStillAt says whether file is the file at path.
+func installLockStillAt(file *os.File, path string) bool {
+	held, err := file.Stat()
+	if err != nil {
+		return false
+	}
+
+	there, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+
+	return os.SameFile(held, there)
+}
+
+// recordInstallLockHolder puts this process in the lock, in place of whatever
+// a lock left behind carried.
+func recordInstallLockHolder(file *os.File) error {
+	err := file.Truncate(0)
+	if err != nil {
+		return err
+	}
+
+	_, err = file.WriteAt([]byte(strconv.Itoa(os.Getpid())), 0)
+
+	return err
+}
+
+// installLockRefusal is the refusal of an install that found the lock held,
+// with what the lock says about who holds it.
+func installLockRefusal(path string) error {
+	holder, _ := installLockHolder(path, time.Now())
+	if holder > 0 {
+		return fmt.Errorf("%w: process %d holds %s. If no install is running, remove that file",
+			ErrInstallRunning, holder, path)
+	}
+
+	return fmt.Errorf("%w: %s names no process yet, or holds something other than a process id. "+
+		"If no install is running, look at what is in it and remove it", ErrInstallRunning, path)
 }
 
 // missingDirs is dir and each of its parents that is not there, the deepest
@@ -181,34 +298,6 @@ func InstallRunning(dataDir string) bool {
 	_, held := installLockHolder(InstallLockFile(dataDir), time.Now())
 
 	return held
-}
-
-// createInstallLock makes the lock with this process in it. It answers false
-// where the file is already there, and an error for anything else.
-func createInstallLock(path string) (bool, error) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, installLockMode)
-	if errors.Is(err, fs.ErrExist) {
-		return false, nil
-	}
-
-	if err != nil {
-		return false, fmt.Errorf("failed to make the install lock %s: %w", path, err)
-	}
-
-	_, err = file.WriteString(strconv.Itoa(os.Getpid()))
-
-	closeErr := file.Close()
-	if err == nil {
-		err = closeErr
-	}
-
-	if err != nil {
-		_ = os.Remove(path)
-
-		return false, fmt.Errorf("failed to write the install lock %s: %w", path, err)
-	}
-
-	return true, nil
 }
 
 // installLockHolder reads the process id out of the lock and says whether the
