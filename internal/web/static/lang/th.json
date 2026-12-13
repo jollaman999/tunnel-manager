@@ -1440,7 +1440,7 @@
   "tokens.scope-hosts.label": "เปลี่ยน Host",
   "tokens.scope-operations.label": "เริ่มใหม่ อัปเดต ถอนการติดตั้ง และล้างล็อก",
   "tokens.scope-read.label": "อ่านสถานะและรายการทั้งหมด",
-  "tokens.scope-settings.label": "เปลี่ยนการตั้งค่าและใบรับรอง",
+  "tokens.scope-settings.label": "เปลี่ยนการตั้งค่าและใบรับรอง (การส่งการแจ้งเตือนไปยังปลายทางใหม่ต้องมีขอบเขตการอ่านด้วย)",
   "tokens.scope-transfer.label": "ส่งออกและนำเข้า (การนำเข้าการตั้งค่าต้องมีขอบเขตการตั้งค่าด้วย)",
   "tokens.scope-tunnels.label": "เปลี่ยนพอร์ตบริการ การกำหนด และการส่งต่อพอร์ตภายในเครื่อง",
   "tokens.scopes.error": "เลือกขอบเขตอย่างน้อยหนึ่งอัน",

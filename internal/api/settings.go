@@ -549,6 +549,58 @@ func recipientDropped(before string, after string) bool {
 	return false
 }
 
+// alertTargetsAdded names each alert setting a change from before to after
+// sends an alert somewhere it was not sent, under the name the change is
+// reported by, or nothing when every place after sends an alert to is a place
+// before sent it to.
+//
+// The places are the webhook address, the mail server and its port, and the
+// recipients. A webhook or a mail server set where none was, or replaced, is
+// named, and so is the port of a mail server that stays. A recipient is named
+// when after sends to an address before did not, which is recipientDropped
+// read the other way, whether or not a mail server is set: a recipient added
+// now is sent to from the moment one is. Removing one of them, and sending one
+// again as it is stored, names nothing.
+func alertTargetsAdded(before *settings.Settings, after *settings.Settings) []string {
+	var added []string
+
+	if after.AlertWebhookURL != "" && after.AlertWebhookURL != before.AlertWebhookURL {
+		added = append(added, "alert.webhook_url")
+	}
+
+	if after.SMTPHost != "" && after.SMTPHost != before.SMTPHost {
+		added = append(added, "alert.smtp.host")
+	} else if after.SMTPHost != "" && after.SMTPPort != before.SMTPPort {
+		added = append(added, "alert.smtp.port")
+	}
+
+	if recipientDropped(after.SMTPTo, before.SMTPTo) {
+		added = append(added, "alert.smtp.to")
+	}
+
+	return added
+}
+
+// alertTargetsRefused refuses a change from before to after that sends the
+// alerts somewhere they were not sent, when the request came with a token that
+// was not made with the read scope, and answers nil otherwise.
+//
+// An alert carries the address, the SSH port and the id of the Host a forward
+// goes through, the port the forward opens and the last error it failed with,
+// on every down and up, which is what read is the scope for. The settings
+// scope opens the save, so without this a token that cannot read one Host
+// could have every alert sent to an address it picked and read them there. A
+// session reads all of it anyway, and is not held to this. Removing a place,
+// which leaves the alerts reaching fewer of them, is protectionLowered's to
+// decide.
+func alertTargetsRefused(c *echo.Context, before *settings.Settings, after *settings.Settings) *refusal {
+	if !tokenLacksScope(c, TokenScopeRead) || len(alertTargetsAdded(before, after)) == 0 {
+		return nil
+	}
+
+	return tokenScopeRefusal(c, TokenScopeRead)
+}
+
 // logLevelRaised says whether after writes fewer lines than before. A level
 // the logger does not know is no level to compare: the rules refuse it on the
 // way in, and a stored one is what setLogLevel reports.
@@ -912,6 +964,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Description  smtp_password is write-only: a read says only smtp_password_set, an empty or missing one keeps the stored password, and smtp_password_clear removes it. While a password is stored, a body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password, or it is refused with 400 under settings.smtp_password.required; with smtp_auth none or smtp_password_clear the stored password is removed instead.
 // @Description  alert_webhook_url is write-only in the same way: a read says only alert_webhook_url_set, an empty or missing one keeps the stored address, and alert_webhook_url_clear removes it. A new address and the clear in one body store the address.
 // @Description  A security_key_file that changes has the encryption key in use written to that file before anything is stored, with permission 0600 and the directories above it, so that the next start reads the key the stored passwords open with. A file already there is taken when it holds that key, and is otherwise left as it is and refused with 400 under settings.security_key_file.another_key; a key that cannot be written is answered with 500 under settings.security_key_file.write_failed. Either way nothing was stored.
+// @Description  A token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the save sends the alerts somewhere they did not go: an alert_webhook_url set where none was or replaced, an smtp_host set where none was or replaced, smtp_port changed while smtp_host stays, or an address added to smtp_to. An alert carries the address, the SSH port and the id of a Host, the local port and the last error, which read is the scope for. Removing a webhook, a mail server or a recipient, and sending one again as it is stored, does not need read, and neither does a session. This is decided before account_password is.
 // @Description  account_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), logging_file_path to any other path, update_auto_install from false to true, alert_after_sec to a longer delay while a webhook or a mail server is set, a stored alert_webhook_url removed or replaced, a stored smtp_host removed or replaced, smtp_port changed while smtp_host stays, or an address of smtp_to left out while smtp_host stays. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a webhook or a mail server set where none was, an address added to smtp_to, or a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         settings
 // @Accept   json
@@ -921,6 +974,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Success  200  {object}  models.Response{data=api.settingsSaved}
 // @Failure  400  {object}  api.errorBody  "A setting broke one of the rules, security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for. Nothing was stored"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
+// @Failure  403  {object}  api.errorBody  "The save sends the alerts somewhere they did not go and the token does not carry the read scope. Nothing was stored"
 // @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "api_port is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored"
 // @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
 // @Router       /settings [put]
@@ -998,6 +1052,15 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 	}
 
 	refused := guardStoredPassword(&req, &before, &updated)
+	if refused != nil {
+		return refused.answer(c)
+	}
+
+	// Decided on the set read inside the transaction, for the reason the
+	// password is decided again below: a save that landed in between can have
+	// turned an address sent again as it was stored into one this save would
+	// put back.
+	refused = alertTargetsRefused(c, &before, &updated)
 	if refused != nil {
 		return refused.answer(c)
 	}
@@ -1149,6 +1212,14 @@ func (h *SettingsHandler) protectionPasswordRefused(c *echo.Context, req *update
 		return false, nil
 	}
 
+	// Ahead of the password, so that a token the save is refused to whatever
+	// it types is not asked for one, and a password it sends is not checked
+	// and counted for a save that cannot go through.
+	refused := alertTargetsRefused(c, stored, &updated)
+	if refused != nil {
+		return false, refused
+	}
+
 	lowered := protectionLowered(stored, &updated)
 	if len(lowered) == 0 {
 		return false, nil
@@ -1162,7 +1233,7 @@ func (h *SettingsHandler) protectionPasswordRefused(c *echo.Context, req *update
 			errorArgs{"settings": strings.Join(lowered, ", ")})
 	}
 
-	refused := accountPasswordRefused(c, h.db, h.logger, req.AccountPassword, errSettingsAccountPasswordWrong)
+	refused = accountPasswordRefused(c, h.db, h.logger, req.AccountPassword, errSettingsAccountPasswordWrong)
 	if refused != nil {
 		// Written down for the reason the refused emptying of the log is: what
 		// the save would have done is what somebody working through a session

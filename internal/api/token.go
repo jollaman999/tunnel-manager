@@ -118,6 +118,10 @@ const (
 // certificate, ask a token for the account password as they ask a session, so
 // the scope opens the route and the password still stands in front of them.
 //
+// A save or an import of the settings that sends the alerts somewhere they did
+// not go asks the token for read as well, which the handler decides because
+// the route alone does not say: alertTargetsRefused says why.
+//
 // A route that is in none of the three tables is refused to a token, so a
 // route added later is closed to tokens until it is written in here.
 // TestEveryRouteIsInTheTokenTable in package main is what makes that show.
@@ -266,6 +270,33 @@ func tokenHasScope(stored, scope string) bool {
 	return false
 }
 
+// contextTokenScopesKey is where serveToken leaves the scopes of the token a
+// request came with, as they are stored, for the handlers whose route one
+// scope opens but whose change can hand out what another scope guards. A
+// request that came with a session has nothing there.
+const contextTokenScopesKey = "auth_token_scopes"
+
+// tokenLacksScope reports whether the request came with a token that was not
+// made with scope. A session lacks no scope, so a request that came with one
+// lacks nothing.
+func tokenLacksScope(c *echo.Context, scope string) bool {
+	stored, ok := c.Get(contextTokenScopesKey).(string)
+	if !ok {
+		return false
+	}
+
+	return !tokenHasScope(stored, scope)
+}
+
+// tokenScopeRefusal is the refusal of a change the token of the request was
+// not made with scope for. It is the refusal serveToken answers a route with,
+// under the route of the request, so that a script reads the scope it lacks
+// the same way wherever it was found to lack it.
+func tokenScopeRefusal(c *echo.Context, scope string) *refusal {
+	return refuse(http.StatusForbidden, errAuthTokenScopeMissing,
+		errorArgs{"scope": scope, "method": c.Request().Method, "path": c.Path()})
+}
+
 // hashAPIToken is what a token is stored and looked up as. SHA-256 and not
 // bcrypt, because the token is 32 random bytes: models.APIToken says why a slow
 // hash buys nothing for it.
@@ -397,6 +428,7 @@ func (h *AuthHandler) serveToken(c *echo.Context, next echo.HandlerFunc, token s
 
 	c.Set(contextUserIDKey, user.ID)
 	c.Set(contextPasswordLimiterKey, accountPasswordLimiter(h))
+	c.Set(contextTokenScopesKey, found.Scopes)
 
 	return next(c)
 }

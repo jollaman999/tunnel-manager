@@ -2092,7 +2092,9 @@ one. From a script, send it as `account_password` in the same body. Without it
 the save is refused with `400` under `settings.account_password.required`, with
 the settings it is about in `error_args.settings`; with one that does not open
 the account with `401` under `settings.account_password.wrong`; and after too
-many of those with `429`, on the counters the login uses. A token sends it too.
+many of those with `429`, on the counters the login uses. A token sends it too;
+one made without `read` is refused a new webhook, mail server or recipient
+before it is asked, see [With an API token](#with-an-api-token).
 Nothing of a refused body is stored, the other settings in it included. A value
 that breaks one of the rules above is refused under its own code first. A save
 that goes through is written to the log under `settings.protection_lowered`,
@@ -2862,7 +2864,7 @@ A token reaches only the routes of the scopes it was made with:
 | `hosts` | `POST /api/host`, `PUT` and `DELETE /api/host/:id` |
 | `tunnels` | The `POST`, `PUT` and `DELETE` of `/api/service-port`, `PUT /api/host/:id/service-port`, `POST /api/host/:id/reconnect`, and the `POST`, `PUT` and `DELETE` of `/api/host/:id/local-forward` |
 | `host-keys` | `POST /api/host/:id/host-key`, `POST /api/host-key` |
-| `settings` | `PUT /api/settings`, `POST /api/settings/alert/test-webhook`, `POST /api/settings/alert/test-smtp`, `POST /api/certificate/renew`, `PUT /api/certificate` |
+| `settings` | `PUT /api/settings`, `POST /api/settings/alert/test-webhook`, `POST /api/settings/alert/test-smtp`, `POST /api/certificate/renew`, `PUT /api/certificate`. Sending the alerts somewhere new needs `read` as well |
 | `transfer` | `/api/export/*`, `/api/import/*`. `POST /api/import/settings` needs `settings` as well |
 | `operations` | `POST /api/restart`, `/api/update/check`, `/api/update/install`, `/api/uninstall`, `/api/logs/clear` |
 
@@ -2872,6 +2874,19 @@ only where the file leaves the Tunnel Manager server less protected, so with
 `transfer` alone a token could change every other setting `settings` guards by
 importing a file it made itself. A token that lacks either is answered
 `403` with the scope it lacks.
+
+**A token without `read` cannot send the alerts somewhere new.** An alert
+carries the address, the SSH port and the id of a Host, the port the forward
+opens and the last error it failed with, which is what `read` guards. So a
+`PUT /api/settings` or `POST /api/import/settings` that sets `alert_webhook_url`
+or `smtp_host` where none was or replaces it, changes `smtp_port` while
+`smtp_host` stays, or adds an address to `smtp_to` needs `read` as well. Without
+it the change is answered `403` under `auth.token.scope_missing` with `read` as
+the scope, before the account password is asked for, and nothing in the body is
+stored. Removing a webhook, a mail server or a recipient, sending one again as
+it is stored, and every other setting need no `read`, and a session is not held
+to any of this. The two test buttons send to wherever their body names without
+`read`: a test alert names no Host.
 
 No scope opens `GET` and `PUT /api/account`, `/api/token`, `POST /api/setup` or
 `POST /api/logout`: a token cannot read or change the credentials, make another

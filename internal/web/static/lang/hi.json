@@ -1440,7 +1440,7 @@
   "tokens.scope-hosts.label": "Host बदलें",
   "tokens.scope-operations.label": "रीस्टार्ट, अपडेट, अनइंस्टॉल और लॉग खाली करना",
   "tokens.scope-read.label": "स्थिति और सभी सूचियाँ पढ़ें",
-  "tokens.scope-settings.label": "सेटिंग्स और प्रमाणपत्र बदलें",
+  "tokens.scope-settings.label": "सेटिंग्स और प्रमाणपत्र बदलें (अलर्ट को किसी नई जगह भेजने के लिए पढ़ने का स्कोप भी चाहिए)",
   "tokens.scope-transfer.label": "एक्सपोर्ट और इंपोर्ट (सेटिंग्स इंपोर्ट करने के लिए सेटिंग्स स्कोप भी चाहिए)",
   "tokens.scope-tunnels.label": "सर्विस पोर्ट, असाइनमेंट और लोकल फ़ॉरवर्ड बदलें",
   "tokens.scopes.error": "कम से कम एक स्कोप चुनें।",

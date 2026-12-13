@@ -1840,7 +1840,9 @@ Hyper-V や WinNAT 用に予約された範囲のように、システムが確�
 `account_password` で送ります。ないときは `400` (`settings.account_password.required`) で拒否し、
 対象の設定を `error_args.settings` に入れます。アカウントを開けなければ `401`
 (`settings.account_password.wrong`)、それが多すぎれば `429` で拒否し、ログインと同じカウンタを
-使います。トークンでの要求もこれを送ります。拒否した本文は、一緒に送ったほかの設定も含めて何も
+使います。トークンでの要求もこれを送ります。`read` なしで作ったトークンは、新しい webhook、
+メールサーバー、宛先を指定するとこれを求める前に拒否されます ([API トークンで](#api-トークンで)を
+参照)。拒否した本文は、一緒に送ったほかの設定も含めて何も
 保存しません。上の規則に反する値は、その規則のコードで先に拒否します。通った保存は
 `settings.protection_lowered` としてログに残り、その保存が上げたレベルが効く前に書かれます。
 
@@ -2515,7 +2517,7 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 | `hosts` | `POST /api/host`、`PUT` と `DELETE /api/host/:id` |
 | `tunnels` | `/api/service-port` の `POST`、`PUT`、`DELETE`、`PUT /api/host/:id/service-port`、`POST /api/host/:id/reconnect`、`/api/host/:id/local-forward` の `POST`、`PUT`、`DELETE` |
 | `host-keys` | `POST /api/host/:id/host-key`、`POST /api/host-key` |
-| `settings` | `PUT /api/settings`、`POST /api/settings/alert/test-webhook`、`POST /api/settings/alert/test-smtp`、`POST /api/certificate/renew`、`PUT /api/certificate` |
+| `settings` | `PUT /api/settings`、`POST /api/settings/alert/test-webhook`、`POST /api/settings/alert/test-smtp`、`POST /api/certificate/renew`、`PUT /api/certificate`。通知を新しい送り先に送らせるには `read` も必要です |
 | `transfer` | `/api/export/*`、`/api/import/*`。`POST /api/import/settings` には `settings` も必要です |
 | `operations` | `POST /api/restart`、`/api/update/check`、`/api/update/install`、`/api/uninstall`、`/api/logs/clear` |
 
@@ -2524,6 +2526,16 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 求められないので、`transfer` だけで開くとトークンが自分で作ったファイルを取り込んで `settings` が守る
 ほかの設定をすべて変えられてしまいます。どちらかが欠けた
 トークンには、欠けているスコープを示す `403` が返ります。
+
+**`read` のないトークンは、通知を新しい送り先に送らせることができません。** 通知には Host の
+アドレス、SSH ポート、id、フォワードが開くポート、最後のエラーが入り、これは `read` が守る情報です。
+そのため `PUT /api/settings` や `POST /api/import/settings` が、空だった `alert_webhook_url` や
+`smtp_host` を設定するか替える、`smtp_host` はそのままで `smtp_port` を変える、`smtp_to` にアドレスを
+加える場合は `read` も必要です。ないときはアカウントのパスワードを求める前に `403`
+(`auth.token.scope_missing`、スコープは `read`) で拒否し、本文の設定は何も保存しません。webhook、
+メールサーバー、宛先を消すこと、保存された値をそのまま送り直すこと、ほかの設定は `read` なしで
+できます。セッションにはこの規則はかかりません。2 つのテストボタンは `read` なしでも本文が指定した
+先に送ります。テストの通知には Host の情報が入りません。
 
 `GET` と `PUT /api/account`、`/api/token`、`POST /api/setup`、`POST /api/logout` はどのスコープでも
 開きません。トークンでアカウント情報を読むことも変えることも、トークンを増やすことも、セッションを得る

@@ -1440,7 +1440,7 @@
   "tokens.scope-hosts.label": "修改 Host",
   "tokens.scope-operations.label": "重启、更新、卸载和清空日志",
   "tokens.scope-read.label": "读取状态和所有列表",
-  "tokens.scope-settings.label": "修改设置和证书",
+  "tokens.scope-settings.label": "修改设置和证书（让告警发往新的地方还需要读取权限范围）",
   "tokens.scope-transfer.label": "导出和导入（导入设置还需要设置权限范围）",
   "tokens.scope-tunnels.label": "修改服务端口、分配和本地转发",
   "tokens.scopes.error": "请至少勾选一个权限范围。",
