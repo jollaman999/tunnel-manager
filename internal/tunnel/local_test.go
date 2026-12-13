@@ -269,19 +269,91 @@ func startEchoServiceAt(t *testing.T, address, prefix string) net.Listener {
 	return ln
 }
 
+// handedOutPorts are the ports freeDualStackPort has given to a test that has
+// not ended yet. The kernel knows nothing of them once the probing listener is
+// closed, so it may offer the same port again to the next call, and a test
+// that takes several ports for rows under a unique index or for listeners of
+// its own would then get two of the same.
+var handedOutPorts = struct {
+	sync.Mutex
+	ports map[int]bool
+}{ports: map[int]bool{}}
+
 // freeDualStackPort returns a port nothing listens on at the moment, taken from
-// the dual-stack wildcard so that it is free in both families.
+// the dual-stack wildcard so that it is free in both families. It is never a
+// port it has given to a test still running, and it is held back from the
+// other calls until the test that took it ends.
 func freeDualStackPort(t *testing.T) int {
 	t.Helper()
 
-	ln, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatalf("failed to find a free port: %v", err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
+	const attempts = 100
+	for range attempts {
+		ln, err := net.Listen("tcp", ":0")
+		if err != nil {
+			t.Fatalf("failed to find a free port: %v", err)
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		_ = ln.Close()
 
-	return port
+		handedOutPorts.Lock()
+		taken := handedOutPorts.ports[port]
+		if !taken {
+			handedOutPorts.ports[port] = true
+		}
+		handedOutPorts.Unlock()
+
+		if taken {
+			continue
+		}
+
+		t.Cleanup(func() {
+			handedOutPorts.Lock()
+			delete(handedOutPorts.ports, port)
+			handedOutPorts.Unlock()
+		})
+
+		return port
+	}
+
+	t.Fatalf("failed to find a free port in %d attempts that no running test was given", attempts)
+	return 0
+}
+
+// TestFreeDualStackPortGivesNoPortTwiceToRunningTests takes more ports in one
+// test than the kernel's range holds without repeating one by chance, and
+// every one of them has to differ. The ports of a test that has ended are
+// given back, so tests run over and over do not use the range up.
+func TestFreeDualStackPortGivesNoPortTwiceToRunningTests(t *testing.T) {
+	const picks = 2000
+
+	handedOutPorts.Lock()
+	before := len(handedOutPorts.ports)
+	handedOutPorts.Unlock()
+
+	t.Run("picks", func(t *testing.T) {
+		seen := make(map[int]int, picks)
+		for i := range picks {
+			port := freeDualStackPort(t)
+			if j, ok := seen[port]; ok {
+				t.Fatalf("pick %d returned port %d, already returned by pick %d of the same test", i, port, j)
+			}
+			seen[port] = i
+		}
+
+		handedOutPorts.Lock()
+		held := len(handedOutPorts.ports)
+		handedOutPorts.Unlock()
+		if held != before+picks {
+			t.Fatalf("%d ports are held back while the test runs, want %d", held, before+picks)
+		}
+	})
+
+	handedOutPorts.Lock()
+	after := len(handedOutPorts.ports)
+	handedOutPorts.Unlock()
+	if after != before {
+		t.Fatalf("%d ports are held back after the test that took them ended, want %d", after, before)
+	}
 }
 
 // newLocalForwardStubDB answers Host and LocalForward reads from what the
