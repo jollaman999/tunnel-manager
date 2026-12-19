@@ -139,9 +139,16 @@ func parseTunnelKey(key string) (uint, uint, bool) {
 // stopped, and the row stays, scope and all, so switching it on again brings
 // the tunnel back.
 //
-// The three tables are read once each and paired in memory. This runs on every
-// pass of the reconcile loop, so a statement per assignment would put the
-// number of tunnels of this installation onto the database every few seconds.
+// The three tables are read once each and paired in memory by
+// desiredTunnelsOf, which every pass of the reconcile loop runs through
+// readPassRows, so a statement per assignment would put the number of tunnels
+// of this installation onto the database every few seconds. desiredTunnels is
+// that same read for DesiredTunnelCount before the first pass has completed,
+// and it goes through readPassRows as well, so that the count is taken from
+// the tables as one transaction sees them. Read one after another, a change
+// committed between two of the reads is seen in part: an assignment moved to a
+// Host stored with it would name a Host read before the Host was, and be
+// passed over.
 //
 // An assignment naming a Host or a service port that is not there is passed
 // over. Nothing can be built from it: the address, the port and the credentials
@@ -150,12 +157,12 @@ func parseTunnelKey(key string) (uint, uint, bool) {
 // deleted either, because this is the read side of the loop and a delete here
 // would race the handler that is removing the rows.
 func (m *Manager) desiredTunnels() (map[string]desiredTunnel, error) {
-	hostByID, err := hostsByID(m.db)
+	rows, err := m.readPassRows()
 	if err != nil {
 		return nil, err
 	}
 
-	return desiredTunnelsOf(m.db, hostByID)
+	return rows.desired, nil
 }
 
 // hostsByID reads every Host through db, keyed by its ID. A pass reads it once

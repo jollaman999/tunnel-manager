@@ -1149,25 +1149,21 @@ func desiredLocalForwardsOf(db *gorm.DB, hostByID map[uint]*models.Host) (map[Lo
 // DesiredLocalForwardCount returns how many local forwards should be running.
 // It is taken from the last pass that completed, the way DesiredTunnelCount is
 // over the tunnels, so it cannot drift from what the loop tries to start, and
-// before the first pass it is counted with the code a pass uses. A count above
-// the number that report connected means a forward that should be up is not.
+// before the first pass it is counted with the code a pass uses, from the
+// tables read in one transaction as a pass reads them. A count above the
+// number that report connected means a forward that should be up is not.
 func (m *Manager) DesiredLocalForwardCount() (int, error) {
 	counts, ok := m.keptDesiredCounts()
 	if ok {
 		return counts.localForwards, nil
 	}
 
-	hostByID, err := hostsByID(m.db)
+	rows, err := m.readPassRows()
 	if err != nil {
 		return 0, err
 	}
 
-	desired, err := desiredLocalForwardsOf(m.db, hostByID)
-	if err != nil {
-		return 0, err
-	}
-
-	return len(desired), nil
+	return len(rows.desiredLocal), nil
 }
 
 // localForwardStart is a forward a pass starts once it has stopped everything
