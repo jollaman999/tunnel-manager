@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "{setting} 경로 {value} 는 쓸 수 없습니다. 이 경로는 데이터베이스 파일이 있는 디렉터리를 기준으로 읽으므로 상대 경로여야 하고, 절대 경로는 거부합니다",
   "answer.settings.reason.path_climbs_out.text": "{setting} 경로 {value} 는 쓸 수 없습니다. 데이터베이스 파일이 있는 디렉터리 아래에 있어야 하므로, .. 로 그 밖으로 나가는 경로는 거부합니다",
   "answer.settings.reason.path_data_directory.text": "{setting} 경로 {value} 는 쓸 수 없습니다. 이 경로는 데이터 디렉터리 안의 파일이 아니라 데이터 디렉터리 자체를 가리킵니다",
+  "answer.settings.reason.path_links_out.text": "{setting} 경로 {value} 는 쓸 수 없습니다. 데이터베이스 파일이 있는 디렉터리 아래에 있어야 하는데, 경로 중간의 심볼릭 링크가 그 디렉터리 밖을 가리킵니다",
   "answer.settings.reason.path_required.text": "{setting} 경로가 비어 있습니다. 경로를 넣으세요",
   "answer.settings.reason.path_windows_colon.text": "{setting} 경로 {value} 는 쓸 수 없습니다. Windows 는 이름 안의 콜론을 그 앞 파일의 스트림이 시작되는 자리로 읽으므로, 콜론이 든 경로는 거부합니다",
   "answer.settings.reason.path_windows_ending.text": "{setting} 경로 {value} 는 쓸 수 없습니다. Windows 는 이름 끝의 점이나 공백을 떼어 내고 파일을 열므로, 점이나 공백으로 끝나는 이름은 거부합니다",

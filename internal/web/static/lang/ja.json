@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "{setting}のパス {value} は使えません。データベースファイルがあるディレクトリを基準に読むため相対パスでなければならず、絶対パスは拒否されます",
   "answer.settings.reason.path_climbs_out.text": "{setting}のパス {value} は使えません。データベースファイルがあるディレクトリの下になければならないため、.. でその外に出るパスは拒否されます",
   "answer.settings.reason.path_data_directory.text": "{setting}のパス {value} は使えません。その中のファイルではなく、データディレクトリそのものを指しています",
+  "answer.settings.reason.path_links_out.text": "{setting}のパス {value} は使えません。データベースファイルがあるディレクトリの下になければなりませんが、パスの途中のシンボリックリンクがそのディレクトリの外を指しています",
   "answer.settings.reason.path_required.text": "{setting}のパスが空です。パスを入れてください",
   "answer.settings.reason.path_windows_colon.text": "{setting}のパス {value} は使えません。Windows は名前の中のコロンをその前のファイルのストリームの始まりとして読むため、コロンを含むパスは拒否されます",
   "answer.settings.reason.path_windows_ending.text": "{setting}のパス {value} は使えません。Windows は名前の末尾の点や空白を落としてファイルを開くため、点や空白で終わる名前は拒否されます",

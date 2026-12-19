@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "la ruta del {setting} {value} no es válida. Se lee a partir del directorio en el que está el archivo de la base de datos, así que tiene que ser relativa y una ruta absoluta se rechaza",
   "answer.settings.reason.path_climbs_out.text": "la ruta del {setting} {value} no es válida. Tiene que quedar dentro del directorio en el que está el archivo de la base de datos, así que se rechaza una ruta que salga de él con ..",
   "answer.settings.reason.path_data_directory.text": "la ruta del {setting} {value} no es válida. Nombra el propio directorio de datos y no un archivo dentro de él",
+  "answer.settings.reason.path_links_out.text": "la ruta del {setting} {value} no es válida. Tiene que quedar dentro del directorio en el que está el archivo de la base de datos, y un enlace simbólico en el camino la lleva fuera de ese directorio",
   "answer.settings.reason.path_required.text": "falta la ruta del {setting}",
   "answer.settings.reason.path_windows_colon.text": "la ruta del {setting} {value} no es válida. Windows lee los dos puntos dentro de un nombre como el inicio de un flujo del archivo anterior, así que se rechaza una ruta con dos puntos",
   "answer.settings.reason.path_windows_ending.text": "la ruta del {setting} {value} no es válida. Windows quita el punto o el espacio al final de un nombre y abre el archivo sin él, así que se rechaza un nombre que termine en uno de ellos",

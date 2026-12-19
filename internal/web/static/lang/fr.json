@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "le chemin du {setting} {value} n'est pas valable. Il est lu par rapport au répertoire où se trouve le fichier de base de données, il doit donc être relatif et un chemin absolu est refusé",
   "answer.settings.reason.path_climbs_out.text": "le chemin du {setting} {value} n'est pas valable. Il doit rester sous le répertoire où se trouve le fichier de base de données, donc un chemin qui en sort avec .. est refusé",
   "answer.settings.reason.path_data_directory.text": "le chemin du {setting} {value} n'est pas valable. Il désigne le répertoire de données lui-même et non un fichier qu'il contient",
+  "answer.settings.reason.path_links_out.text": "le chemin du {setting} {value} n'est pas valable. Il doit rester sous le répertoire où se trouve le fichier de base de données, et un lien symbolique sur le chemin le fait sortir de ce répertoire",
   "answer.settings.reason.path_required.text": "le chemin du {setting} est obligatoire",
   "answer.settings.reason.path_windows_colon.text": "le chemin du {setting} {value} n'est pas valable. Windows lit un deux-points dans un nom comme le début d'un flux du fichier qui le précède, donc un chemin qui contient un deux-points est refusé",
   "answer.settings.reason.path_windows_ending.text": "le chemin du {setting} {value} n'est pas valable. Windows retire un point ou une espace à la fin d'un nom et ouvre le fichier sans lui, donc un nom qui se termine par l'un d'eux est refusé",

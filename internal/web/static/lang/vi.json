@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "đường dẫn {setting} {value} không hợp lệ. Đường dẫn được đọc theo thư mục chứa tệp cơ sở dữ liệu, nên phải là đường dẫn tương đối và đường dẫn tuyệt đối bị từ chối",
   "answer.settings.reason.path_climbs_out.text": "đường dẫn {setting} {value} không hợp lệ. Đường dẫn phải nằm trong thư mục chứa tệp cơ sở dữ liệu, nên đường dẫn đi ra ngoài thư mục đó bằng .. bị từ chối",
   "answer.settings.reason.path_data_directory.text": "đường dẫn {setting} {value} không hợp lệ. Đường dẫn này chỉ chính thư mục dữ liệu chứ không phải một tệp trong đó",
+  "answer.settings.reason.path_links_out.text": "đường dẫn {setting} {value} không hợp lệ. Đường dẫn phải nằm trong thư mục chứa tệp cơ sở dữ liệu, nhưng một liên kết tượng trưng trên đường đi dẫn nó ra ngoài thư mục đó",
   "answer.settings.reason.path_required.text": "đường dẫn {setting} đang trống. Hãy nhập đường dẫn",
   "answer.settings.reason.path_windows_colon.text": "đường dẫn {setting} {value} không hợp lệ. Windows đọc dấu hai chấm trong tên là chỗ bắt đầu một luồng dữ liệu của tệp đứng trước, nên đường dẫn có dấu hai chấm bị từ chối",
   "answer.settings.reason.path_windows_ending.text": "đường dẫn {setting} {value} không hợp lệ. Windows bỏ dấu chấm hoặc dấu cách ở cuối tên rồi mới mở tệp, nên tên kết thúc bằng một trong hai dấu đó bị từ chối",

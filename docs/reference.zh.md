@@ -716,6 +716,18 @@ MCowBQYDK2VwAyEA57QsNFJidOS2ncMcnBU4nAiWvuw+M1+M9UKsIjdsvLw=
 Logs 页面又把它的末尾读回来，所以一个能离开那个目录的路径，会让这项设置变成让本进程往机器上
 任何一个文件里写、并读取它能打开的任何一个文件的通道。
 
+**密钥文件也不能经由符号链接离开。** 保存时会把正在用的密钥写到密钥文件最终指向的位置，所以路径上
+直到最后一个名字的每个链接都会一路跟到最终指向的位置，多级链接、链接目标里的 `..` 和路径深处被
+链接的目录也一样；最终位置不在数据库文件所在的目录底下时，保存或导入时会以 `reason_code`
+`settings.reason.path_links_out` 拒绝。路径本身里的 `..` 会像进程那样连同前一个名字一起去掉，所以
+`keys/../evil/k.key` 就是 `evil/k.key`。那个目录本身也会跟到最终指向的位置，所以数据目录本身就是
+链接的安装（比如把 `/var/lib/tunnel-manager` 链接到另一块磁盘）密钥文件照常可用，里面用这两个
+路径中任何一个指回该目录的链接也算在里面。这项比较在 Windows 和 macOS 上忽略大小写；在其他系统上，
+数据目录旁边只是大小写不同的目录算在外面。互相指向的链接环无法通过它打开任何东西，所以不按这条
+规则拒绝。在这条规则出现之前经由这种链接保存的密钥文件，启动时保持原样，因为那里的密钥就是能打开
+已存密码的密钥；但在移到里面之前，每次保存和导入都会被拒绝，移动可以在同一次保存里完成。日志文件
+不受这条规则约束，链接到 `/var/log` 的 `logs` 目录照常接受。
+
 **两者都不能指向 tunnel-manager 用来存放别的东西的文件：** 数据库文件，它的 `-wal`、`-shm` 和
 `-journal`，`initial-password`，`install.lock`，`update-install.problem`，`update-check.last`，`logs/update-install.log`，或者两者中的另一个。比较时忽略大小写，并把 `./x` 和 `x` 当作同一个
 文件；数据库文件指的是 `-db` 给的那个文件，不是默认值。日志器在读取密钥之前就打开了，所以指向密钥
@@ -1479,7 +1491,7 @@ Settings 页面。同样的值通过 `GET /api/settings` 和 `PUT /api/settings`
 | `monitoring_interval_sec`、`reconcile_interval_sec` | 1 到 3600。以前的版本没有上限，那时存下的大于 3600 的值会在下次启动时降到 3600，并在日志里留下一条警告，写明设置名和前后两个值。设置导入也会这样降低这类值，并列在 `items` 里 |
 | `reconnect_max_interval_sec` | 1 到 3600 |
 | `forward_max_ssh_connections` | 1 到 8 |
-| `security_key_file`、`logging_file_path` | 不能为空，而且要是数据库文件所在的目录底下的路径：绝对路径和用 `..` 爬出去的路径都会被拒绝。两者都不能指向数据库文件、它的 `-wal`、`-shm` 或 `-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、`logs/update-install.log`，或者另一个，比较时忽略大小写，也不能是指向这些文件的链接，不管它们现在是否存在。`security_key_file` 也不能是日志轮转当作轮转后文件的名字。在 Windows 上，`:` 和以点或空格结尾的名字也会被拒绝。见[文件放在哪里](#文件放在哪里) |
+| `security_key_file`、`logging_file_path` | 不能为空，而且要是数据库文件所在的目录底下的路径：绝对路径和用 `..` 爬出去的路径都会被拒绝。两者都不能指向数据库文件、它的 `-wal`、`-shm` 或 `-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、`logs/update-install.log`，或者另一个，比较时忽略大小写，也不能是指向这些文件的链接，不管它们现在是否存在。`security_key_file` 也不能是日志轮转当作轮转后文件的名字，也不能经由符号链接离开那个目录。在 Windows 上，`:` 和以点或空格结尾的名字也会被拒绝。见[文件放在哪里](#文件放在哪里) |
 | `logging_level` | `debug`、`info`、`warn`、`error`、`dpanic`、`panic` 或 `fatal` |
 | `logging_format` | `json` 或 `console` |
 | `logging_file_max_size` | 0 到 1048576（MB），`0` 按 `100` 计。以前的版本没有上限，那时存下的大于 1048576 的值会在下次启动时降到 1048576，并在日志里留下一条警告，写明设置名和前后两个值。设置导入也会这样降低这类值，并列在 `items` 里 |

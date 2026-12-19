@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "{setting} का पाथ {value} नहीं माना गया। यह उस डायरेक्टरी के हिसाब से पढ़ा जाता है जिसमें डेटाबेस फ़ाइल है, इसलिए इसे रिलेटिव पाथ होना चाहिए और एब्सोल्यूट पाथ नहीं माना जाता",
   "answer.settings.reason.path_climbs_out.text": "{setting} का पाथ {value} नहीं माना गया। इसे उस डायरेक्टरी के अंदर रहना चाहिए जिसमें डेटाबेस फ़ाइल है, इसलिए .. से उसके बाहर जाने वाला पाथ नहीं माना जाता",
   "answer.settings.reason.path_data_directory.text": "{setting} का पाथ {value} नहीं माना गया। यह डेटा डायरेक्टरी के अंदर की किसी फ़ाइल को नहीं, खुद डेटा डायरेक्टरी को बताता है",
+  "answer.settings.reason.path_links_out.text": "{setting} का पाथ {value} नहीं माना गया। इसे उस डायरेक्टरी के अंदर रहना चाहिए जिसमें डेटाबेस फ़ाइल है, और रास्ते का एक सिम्बॉलिक लिंक इसे उस डायरेक्टरी के बाहर ले जाता है",
   "answer.settings.reason.path_required.text": "{setting} का पाथ खाली है। कोई पाथ डालें",
   "answer.settings.reason.path_windows_colon.text": "{setting} का पाथ {value} नहीं माना गया। Windows नाम के अंदर के कोलन को उससे पहले की फ़ाइल की स्ट्रीम की शुरुआत मानता है, इसलिए कोलन वाला पाथ नहीं माना जाता",
   "answer.settings.reason.path_windows_ending.text": "{setting} का पाथ {value} नहीं माना गया। Windows नाम के आखिर का डॉट या स्पेस हटाकर फ़ाइल खोलता है, इसलिए डॉट या स्पेस पर खत्म होने वाला नाम नहीं माना जाता",

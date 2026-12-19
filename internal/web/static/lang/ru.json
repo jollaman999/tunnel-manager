@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "{setting}: путь {value} не подходит. Он читается относительно каталога, в котором лежит файл базы данных, поэтому должен быть относительным, а абсолютный путь отклоняется",
   "answer.settings.reason.path_climbs_out.text": "{setting}: путь {value} не подходит. Он должен оставаться внутри каталога, в котором лежит файл базы данных, поэтому путь, выходящий из него через .., отклоняется",
   "answer.settings.reason.path_data_directory.text": "{setting}: путь {value} не подходит. Он указывает на сам каталог данных, а не на файл в нём",
+  "answer.settings.reason.path_links_out.text": "{setting}: путь {value} не подходит. Он должен оставаться внутри каталога, в котором лежит файл базы данных, а символическая ссылка на этом пути выводит его за пределы этого каталога",
   "answer.settings.reason.path_required.text": "{setting}: путь не указан",
   "answer.settings.reason.path_windows_colon.text": "{setting}: путь {value} не подходит. Windows читает двоеточие в имени как начало потока предыдущего файла, поэтому путь с двоеточием отклоняется",
   "answer.settings.reason.path_windows_ending.text": "{setting}: путь {value} не подходит. Windows отбрасывает точку или пробел в конце имени и открывает файл без них, поэтому имя, оканчивающееся на них, отклоняется",

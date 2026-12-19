@@ -1437,6 +1437,18 @@ func TestEveryRuleOfTheSettingsIsNamed(t *testing.T) {
 		reached[settings.ErrPathWindowsEnding] = true
 	}
 
+	// A symbolic link takes a privilege Windows does not give every account,
+	// so where one cannot be made the rule is counted as reached.
+	err := os.Symlink(t.TempDir(), filepath.Join(dir, "out-link"))
+	switch {
+	case err == nil:
+		edits = append(edits, func(s *settings.Settings) { s.SecurityKeyFile = "out-link/tunnel-manager.key" })
+	case runtime.GOOS == "windows":
+		reached[settings.ErrPathLinksOut] = true
+	default:
+		t.Fatalf("failed to link out-link out of the data directory: %v", err)
+	}
+
 	for i, edit := range edits {
 		s := settings.Defaults()
 		edit(&s)

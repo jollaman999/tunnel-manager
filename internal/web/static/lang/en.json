@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "invalid {setting} path: {value}. It is read against the directory the database file is in, so it has to be a relative path and an absolute one is refused",
   "answer.settings.reason.path_climbs_out.text": "invalid {setting} path: {value}. It has to stay under the directory the database file is in, so a path that climbs out of it with .. is refused",
   "answer.settings.reason.path_data_directory.text": "invalid {setting} path: {value}. It names the data directory itself rather than a file in it",
+  "answer.settings.reason.path_links_out.text": "invalid {setting} path: {value}. It has to stay under the directory the database file is in, and a symbolic link on the way leads it out of that directory",
   "answer.settings.reason.path_required.text": "the {setting} is required",
   "answer.settings.reason.path_windows_colon.text": "invalid {setting} path: {value}. Windows reads a colon in a name as the start of a stream of the file before it, so a path with a colon in it is refused",
   "answer.settings.reason.path_windows_ending.text": "invalid {setting} path: {value}. Windows drops a dot or a space at the end of a name and opens the file without it, so a name that ends with one is refused",

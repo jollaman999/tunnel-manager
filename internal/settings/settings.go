@@ -415,6 +415,7 @@ var (
 	ErrPathAbsolute      = errors.New("an absolute path")
 	ErrPathClimbsOut     = errors.New("a path that climbs out of the data directory")
 	ErrPathDataDirectory = errors.New("a path that names the data directory")
+	ErrPathLinksOut      = errors.New("a path that a symbolic link leads out of the data directory")
 
 	ErrKeyFileNamesFile   = errors.New("a key file path that names a file of the installation")
 	ErrKeyFileReachesFile = errors.New("a key file path that is another name of a file of the installation")
@@ -891,6 +892,64 @@ func keyOnRotatedLog(dir string, keyFile string, logFile string) bool {
 	return samePath(filepath.Dir(key), logDir) && isRotatedLogName(filepath.Base(key), logName)
 }
 
+// linksOut says whether path, read against dir, ends outside dir once the
+// symbolic links on the way are followed.
+//
+// validateDataPath holds the spelling of the key file inside the data
+// directory, and a link in it leads anywhere all the same: a directory linked
+// onto /etc, or a key file that is itself a link, has the save write the key in
+// use where the link ends, with the directories above it, and the process runs
+// as root in the installation the service registers. So both the path
+// and dir are followed to where they end, and the one has to be under the
+// other. dir is followed as well because an installation whose data
+// directory is itself a link, such as /var/lib/tunnel-manager linked onto
+// another disk, keeps its files under the directory the link ends at, and a
+// link inside it that names that directory by its own path stays inside.
+//
+// The case is ignored where the file system ignores it, on Windows and macOS,
+// so that a link spelling the data directory in another case is taken for it.
+// Elsewhere two spellings are two directories, and a directory beside the data
+// directory under its name in another case is outside it.
+//
+// A path with more links in it than resolvedPath follows, which a loop of
+// links is, does not leave: the process cannot open it either, so nothing is
+// read or written through it anywhere.
+func linksOut(dir string, path string) bool {
+	base, ok := resolvedPath(dir, ".")
+	if !ok {
+		return false
+	}
+
+	target, ok := resolvedPath(dir, path)
+	if !ok {
+		return false
+	}
+
+	same := func(a, b string) bool { return a == b }
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		same = strings.EqualFold
+	}
+
+	if same(target, base) {
+		return false
+	}
+
+	prefix := base
+	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+		prefix += string(filepath.Separator)
+	}
+
+	return len(target) < len(prefix) || !same(target[:len(prefix)], prefix)
+}
+
+// linkedOut is the refusal of a path setting that linksOut says ends outside
+// the data directory.
+func linkedOut(setting string, path string) error {
+	return pathRefused(ErrPathLinksOut, setting, path, fmt.Sprintf("invalid %s path: %s. It has to stay "+
+		"under the directory the database file is in, and a symbolic link on the way leads it out of that "+
+		"directory", setting, path))
+}
+
 // ValidateFiles holds the two path settings apart from each other and from the
 // files the installation keeps beside the database file.
 //
@@ -929,8 +988,23 @@ func keyOnRotatedLog(dir string, keyFile string, logFile string) bool {
 // nothing the rotation touches, and an installation that keeps it there would
 // otherwise have every save refused.
 //
+// The key file may not leave the data directory through a symbolic link on the
+// way either, which linksOut explains. RepairPaths leaves a stored key file
+// that does alone, for the reason it leaves a key on the report of an update
+// install: the key there may be the key in use, and the startup reads it where
+// it always did, while a save is refused until the key file is moved inside.
+// The log file is not held to it: a logs directory linked onto /var/log is a
+// common way to keep the log with the other logs of the host, and holding the
+// log to it would refuse every save of such an installation.
+//
 // It expects both paths to have passed Validate.
 func (s *Settings) ValidateFiles(databaseFile string) error {
+	dir := filepath.Dir(databaseFile)
+
+	if linksOut(dir, s.SecurityKeyFile) {
+		return linkedOut(keyFileSetting, s.SecurityKeyFile)
+	}
+
 	file := installFileNamed(s.SecurityKeyFile, databaseFile)
 	if file != nil {
 		return fileRefused(ErrKeyFileNamesFile, keyFileSetting, s.SecurityKeyFile, *file,

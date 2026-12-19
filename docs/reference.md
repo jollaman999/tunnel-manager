@@ -957,6 +957,26 @@ back, so a path that could leave that directory made the setting a way to
 have this process write into any file on the machine and read any file it can
 open.
 
+**Nor may a symbolic link lead the key file out.** A save writes the key in
+use where the key file ends, so every link on the way, the last name included,
+is followed to where it ends, through a chain of links, a `..` in the target
+of a link and a linked directory deeper in the path, and a key file that ends
+outside the directory the database file is in is refused when it is saved or
+imported, with `reason_code` `settings.reason.path_links_out`. A `..` in the
+path itself is taken away with the name before it, as the process does, so
+`keys/../evil/k.key` is `evil/k.key`. That directory is followed to where it
+ends as well, so an installation whose data directory is itself a link, such
+as `/var/lib/tunnel-manager` linked onto another disk, keeps its key file, and
+a link inside it that names that directory by either of its paths stays
+inside. The case is ignored in that comparison on Windows and macOS; elsewhere
+a directory beside the data directory under its name in another case is
+outside it. A loop of links is not refused under this rule, since nothing can
+be opened through it. A key file stored through such a link while it was
+accepted is left as it is at the start, because the key there is the key the
+stored passwords open with, and every save and import is refused until it is
+moved inside, which the same save may do. The log file is not held to this
+rule: a `logs` directory linked onto `/var/log` is taken.
+
 **Neither may name a file tunnel-manager keeps something else in:** the
 database file, its `-wal`, `-shm` and `-journal`, `initial-password`,
 `install.lock`, `update-install.problem`, `update-check.last`, `logs/update-install.log`, or the other of the two. The comparison ignores case and reads `./x` and `x` as the
@@ -1982,7 +2002,7 @@ A save is refused before it is stored when a value would not hold:
 | `monitoring_interval_sec`, `reconcile_interval_sec` | 1 to 3600. An earlier version held them to no ceiling, and one it stored above 3600 is lowered to 3600 at the next start, with a warning in the log that names the setting and both values. A settings import lowers one the same way and lists it in `items` |
 | `reconnect_max_interval_sec` | 1 to 3600 |
 | `forward_max_ssh_connections` | 1 to 8 |
-| `security_key_file`, `logging_file_path` | Not empty, and a path under the directory the database file is in: an absolute path and one that climbs out with `..` are refused. Neither may name the database file, its `-wal`, `-shm` or `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, `logs/update-install.log`, or the other one, with the case ignored, nor be a link to one of them, whether or not it is there yet. `security_key_file` may not be a name the rotation of the log file takes for a file it rotated. On Windows a `:` and a name that ends with a dot or a space are refused as well. See [Where the files go](#where-the-files-go) |
+| `security_key_file`, `logging_file_path` | Not empty, and a path under the directory the database file is in: an absolute path and one that climbs out with `..` are refused. Neither may name the database file, its `-wal`, `-shm` or `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, `logs/update-install.log`, or the other one, with the case ignored, nor be a link to one of them, whether or not it is there yet. `security_key_file` may not be a name the rotation of the log file takes for a file it rotated, nor lead out of that directory through a symbolic link. On Windows a `:` and a name that ends with a dot or a space are refused as well. See [Where the files go](#where-the-files-go) |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic` or `fatal` |
 | `logging_format` | `json` or `console` |
 | `logging_file_max_size` | 0 to 1048576 (MB), with `0` read as `100`. An earlier version held it to no ceiling, and one it stored above 1048576 is lowered to 1048576 at the next start, with a warning in the log that names the setting and both values. A settings import lowers one the same way and lists it in `items` |

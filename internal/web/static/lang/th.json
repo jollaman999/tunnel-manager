@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "เส้นทางของ{setting} {value} ใช้ไม่ได้ เส้นทางนี้อ่านเทียบกับไดเรกทอรีที่ไฟล์ฐานข้อมูลอยู่ จึงต้องเป็นเส้นทางสัมพัทธ์ และเส้นทางสัมบูรณ์จะถูกปฏิเสธ",
   "answer.settings.reason.path_climbs_out.text": "เส้นทางของ{setting} {value} ใช้ไม่ได้ เส้นทางต้องอยู่ใต้ไดเรกทอรีที่ไฟล์ฐานข้อมูลอยู่ จึงปฏิเสธเส้นทางที่ออกไปนอกไดเรกทอรีนั้นด้วย ..",
   "answer.settings.reason.path_data_directory.text": "เส้นทางของ{setting} {value} ใช้ไม่ได้ เส้นทางนี้ชี้ไปที่ไดเรกทอรีข้อมูลเอง ไม่ใช่ไฟล์ในไดเรกทอรีนั้น",
+  "answer.settings.reason.path_links_out.text": "เส้นทางของ{setting} {value} ใช้ไม่ได้ เส้นทางต้องอยู่ใต้ไดเรกทอรีที่ไฟล์ฐานข้อมูลอยู่ แต่ลิงก์สัญลักษณ์ระหว่างทางพาออกไปนอกไดเรกทอรีนั้น",
   "answer.settings.reason.path_required.text": "เส้นทางของ{setting}ว่างอยู่ ใส่เส้นทาง",
   "answer.settings.reason.path_windows_colon.text": "เส้นทางของ{setting} {value} ใช้ไม่ได้ Windows อ่านเครื่องหมายทวิภาคในชื่อเป็นจุดเริ่มของสตรีมของไฟล์ที่อยู่ก่อนหน้า จึงปฏิเสธเส้นทางที่มีเครื่องหมายทวิภาค",
   "answer.settings.reason.path_windows_ending.text": "เส้นทางของ{setting} {value} ใช้ไม่ได้ Windows ตัดจุดหรือช่องว่างท้ายชื่อทิ้งแล้วจึงเปิดไฟล์ จึงปฏิเสธชื่อที่ลงท้ายด้วยจุดหรือช่องว่าง",

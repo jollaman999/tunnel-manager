@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "{setting}的路径 {value} 无效。它以数据库文件所在的目录为基准读取，因此必须是相对路径，绝对路径会被拒绝",
   "answer.settings.reason.path_climbs_out.text": "{setting}的路径 {value} 无效。它必须位于数据库文件所在的目录之下，因此用 .. 跳出该目录的路径会被拒绝",
   "answer.settings.reason.path_data_directory.text": "{setting}的路径 {value} 无效。它指向数据目录本身，而不是其中的文件",
+  "answer.settings.reason.path_links_out.text": "{setting}的路径 {value} 无效。它必须位于数据库文件所在的目录之下，而路径上的符号链接把它引到了该目录之外",
   "answer.settings.reason.path_required.text": "{setting}的路径为空。请填写路径",
   "answer.settings.reason.path_windows_colon.text": "{setting}的路径 {value} 无效。Windows 把名字中的冒号当作前面那个文件的流的开头，因此含有冒号的路径会被拒绝",
   "answer.settings.reason.path_windows_ending.text": "{setting}的路径 {value} 无效。Windows 会去掉名字末尾的点或空格后再打开文件，因此以点或空格结尾的名字会被拒绝",

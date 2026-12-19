@@ -446,3 +446,261 @@ func TestValidateFilesRefusesALinkToARotatedLog(t *testing.T) {
 		})
 	}
 }
+
+// linkOutCase is a key file read through symbolic links in the data
+// directory, and whether the links lead it out of the data directory. A
+// target written as <out> is a directory outside the data directory and one
+// written as <dir> the data directory, both as absolute paths.
+type linkOutCase struct {
+	name  string
+	links [][2]string
+	path  string
+	out   bool
+}
+
+func linkOutCases() []linkOutCase {
+	return []linkOutCase{
+		{"a directory linked outside", [][2]string{{"evil", "<out>"}}, "evil/x", true},
+		{"a directory linked outside, reached with ..", [][2]string{{"evil", "<out>"}}, "keys/../evil/x", true},
+		{"a link to a link outside", [][2]string{{"evil", "<out>"}, {"evil2", "evil"}}, "evil2/x", true},
+		{"a relative link that climbs out", [][2]string{{"evil", "../out"}}, "evil/x", true},
+		{"a relative link that climbs out through a directory inside", [][2]string{{"keys/evil", "../../out"}},
+			"keys/evil/x", true},
+		{"a linked directory deeper in the path", [][2]string{{"keys/sub", "<out>"}}, "keys/sub/deeper/x", true},
+		{"a file that is a link outside", [][2]string{{"x", "<out>/x"}}, "x", true},
+		{"a file that is a link to the directory above", [][2]string{{"x", ".."}}, "x", true},
+		{"a directory beside the data directory in another case", [][2]string{{"evil", "<dir>/../DATA"}},
+			"evil/x", true},
+		{"a directory linked inside", [][2]string{{"inner", "keys"}}, "inner/x", false},
+		{"a directory linked inside by its absolute path", [][2]string{{"inner", "<dir>/keys"}}, "inner/x", false},
+		{"a link that climbs out and back in", [][2]string{{"inner", "../data/keys"}}, "inner/x", false},
+		{"a link onto the data directory", [][2]string{{"inner", "."}}, "inner/x", false},
+		{"a loop of links", [][2]string{{"loop-a", "loop-b"}, {"loop-b", "loop-a"}}, "loop-a/x", false},
+	}
+}
+
+// linkOutDirectories makes a data directory named data with the files of the
+// installation in it, and a directory named out beside it, and the directory
+// DATA beside both where the file system tells it from data. It returns the
+// database file.
+func linkOutDirectories(t *testing.T) string {
+	t.Helper()
+
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "data")
+
+	for _, name := range []string{"data/keys", "out"} {
+		err := os.MkdirAll(filepath.Join(parent, filepath.FromSlash(name)), 0o700)
+		if err != nil {
+			t.Fatalf("failed to create %s: %v", name, err)
+		}
+	}
+
+	_, err := os.Stat(filepath.Join(parent, "DATA"))
+	if err != nil {
+		err = os.Mkdir(filepath.Join(parent, "DATA"), 0o700)
+		if err != nil {
+			t.Fatalf("failed to create DATA: %v", err)
+		}
+	}
+
+	return filepath.Join(dir, "tunnel-manager.db")
+}
+
+// placeLinkOut makes the links of c in the data directory of databaseFile.
+func placeLinkOut(t *testing.T, databaseFile string, c linkOutCase) {
+	t.Helper()
+
+	dir := filepath.Dir(databaseFile)
+	out := filepath.Join(filepath.Dir(dir), "out")
+
+	for _, link := range c.links {
+		target := strings.NewReplacer("<out>", out, "<dir>", dir).Replace(link[1])
+		path := filepath.Join(dir, filepath.FromSlash(link[0]))
+
+		err := os.Symlink(target, path)
+		if err != nil {
+			t.Fatalf("failed to link %s to %s: %v", link[0], target, err)
+		}
+	}
+}
+
+// caseIgnored says whether the file system of dir takes data and DATA for one
+// name.
+func caseIgnored(t *testing.T, dir string) bool {
+	t.Helper()
+
+	lower, err := os.Stat(filepath.Join(filepath.Dir(dir), "data"))
+	if err != nil {
+		t.Fatalf("failed to look at data: %v", err)
+	}
+
+	upper, err := os.Stat(filepath.Join(filepath.Dir(dir), "DATA"))
+	if err != nil {
+		t.Fatalf("failed to look at DATA: %v", err)
+	}
+
+	return os.SameFile(lower, upper)
+}
+
+// TestValidateFilesRefusesAKeyFileALinkLeadsOut is a key file whose spelling
+// stays in the data directory while a symbolic link on the way leads it out,
+// where the save would write the key in use. The link is followed however the
+// path reaches it, and a link that ends inside the data directory is a key file
+// of its own. A directory beside the data directory under its name in another
+// case is outside it where the file system tells the two apart.
+func TestValidateFilesRefusesAKeyFileALinkLeadsOut(t *testing.T) {
+	for _, c := range linkOutCases() {
+		t.Run(c.name, func(t *testing.T) {
+			databaseFile := linkOutDirectories(t)
+			placeLinkOut(t, databaseFile, c)
+
+			out := c.out
+			if strings.Contains(c.name, "another case") && caseIgnored(t, filepath.Dir(databaseFile)) {
+				out = false
+			}
+
+			s := Defaults()
+			s.SecurityKeyFile = c.path
+
+			err := s.Validate()
+			if err != nil {
+				t.Fatalf("Validate refused the set, so the case is not about the links: %v", err)
+			}
+
+			err = s.ValidateFiles(databaseFile)
+			if !out {
+				if err != nil {
+					t.Errorf("ValidateFiles refused a key file that stays inside: %v", err)
+				}
+				return
+			}
+
+			var refusal *SettingError
+			if !errors.As(err, &refusal) || refusal.Rule != ErrPathLinksOut {
+				t.Fatalf("ValidateFiles answered %q with %v, want %v", c.path, err, ErrPathLinksOut)
+			}
+
+			want := "invalid encryption key file path: " + c.path + ". It has to stay under the directory the " +
+				"database file is in, and a symbolic link on the way leads it out of that directory"
+			if err.Error() != want {
+				t.Errorf("the refusal reads\n%q\nwant\n%q", err.Error(), want)
+			}
+
+			if refusal.Value != c.path || refusal.Values["setting"] != keyFileSetting ||
+				refusal.Named["setting"] != "security_key_file" {
+				t.Errorf("the refusal names %q, %v, %v", refusal.Value, refusal.Values, refusal.Named)
+			}
+		})
+	}
+}
+
+// TestValidateFilesTakesALogALinkLeadsOut is the log file kept through a link
+// out of the data directory, such as a logs directory linked onto /var/log,
+// which is a common way to keep the log with the other logs of the host. The
+// rule the key file is held to is not the log file's, so such an installation
+// can go on saving its settings.
+func TestValidateFilesTakesALogALinkLeadsOut(t *testing.T) {
+	for _, c := range linkOutCases() {
+		if !c.out {
+			continue
+		}
+
+		t.Run(c.name, func(t *testing.T) {
+			databaseFile := linkOutDirectories(t)
+			placeLinkOut(t, databaseFile, c)
+
+			s := Defaults()
+			s.LoggingFilePath = c.path
+
+			err := s.ValidateFiles(databaseFile)
+			if err != nil {
+				t.Errorf("ValidateFiles refused the log %q: %v", c.path, err)
+			}
+		})
+	}
+}
+
+// TestValidateFilesTakesPathsInADataDirectoryThatIsALink is the installation
+// whose data directory is itself a link, such as /var/lib/tunnel-manager
+// linked onto another disk, started with -db on the link. Its paths are held
+// to the directory the link ends at, so the defaults are taken, and so is a
+// link inside that names the data directory by either of its two paths.
+func TestValidateFilesTakesPathsInADataDirectoryThatIsALink(t *testing.T) {
+	real := filepath.Dir(linkOutDirectories(t))
+	linked := filepath.Join(t.TempDir(), "linked")
+
+	err := os.Symlink(real, linked)
+	if err != nil {
+		t.Fatalf("failed to link the data directory: %v", err)
+	}
+
+	databaseFile := filepath.Join(linked, "tunnel-manager.db")
+
+	placeLinkOut(t, filepath.Join(real, "tunnel-manager.db"), linkOutCase{links: [][2]string{
+		{"by-real", real + "/keys"},
+		{"by-link", linked + "/keys"},
+		{"climbing", "../" + filepath.Base(real) + "/keys"},
+	}})
+
+	for _, path := range []string{Defaults().SecurityKeyFile, "by-real/x", "by-link/x", "climbing/x"} {
+		s := Defaults()
+		s.SecurityKeyFile = path
+
+		err := s.ValidateFiles(databaseFile)
+		if err != nil {
+			t.Errorf("ValidateFiles refused %q in a data directory that is a link: %v", path, err)
+		}
+	}
+
+	s := Defaults()
+	s.SecurityKeyFile = "evil/x"
+	placeLinkOut(t, filepath.Join(real, "tunnel-manager.db"), linkOutCase{links: [][2]string{{"evil", "<out>"}}})
+
+	err = s.ValidateFiles(databaseFile)
+	if !errors.Is(err, ErrPathLinksOut) {
+		t.Errorf("ValidateFiles answered a link out of a data directory that is a link with %v", err)
+	}
+}
+
+// TestRepairPathsLeavesAKeyFileALinkLeadsOut is the installation that keeps
+// its key through a link out of the data directory, which was taken until the
+// save refused it. The key there is the key the stored passwords open with,
+// and a default in its place would have the startup make a new key and stop,
+// so the startup comes up on the path as it was and Load reads it. The save is
+// what refuses it, until the key file is moved inside.
+func TestRepairPathsLeavesAKeyFileALinkLeadsOut(t *testing.T) {
+	databaseFile := linkOutDirectories(t)
+	placeLinkOut(t, databaseFile, linkOutCase{links: [][2]string{{"evil", "<out>"}}})
+
+	db := newDB(t)
+
+	_, err := Load(db)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	storeByHand(t, db, map[string]interface{}{"security_key_file": "evil/tunnel-manager.key"})
+
+	changes, err := RepairPaths(db, databaseFile)
+	if err != nil {
+		t.Fatalf("RepairPaths: %v", err)
+	}
+	if len(changes) != 0 {
+		t.Fatalf("RepairPaths changed %+v", changes)
+	}
+
+	reloaded, err := Load(db)
+	if err != nil {
+		t.Fatalf("Load after the repair: %v", err)
+	}
+
+	if reloaded.SecurityKeyFile != "evil/tunnel-manager.key" {
+		t.Errorf("the startup reads the key %q, want evil/tunnel-manager.key", reloaded.SecurityKeyFile)
+	}
+
+	err = reloaded.ValidateFiles(databaseFile)
+	if !errors.Is(err, ErrPathLinksOut) {
+		t.Errorf("a save of the set as it is stored is answered with %v, want %v", err, ErrPathLinksOut)
+	}
+}

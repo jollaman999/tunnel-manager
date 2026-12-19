@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "o caminho do {setting} {value} não é válido. Ele é lido a partir do diretório em que está o arquivo do banco de dados, então precisa ser relativo e um caminho absoluto é recusado",
   "answer.settings.reason.path_climbs_out.text": "o caminho do {setting} {value} não é válido. Ele precisa ficar dentro do diretório em que está o arquivo do banco de dados, então um caminho que sai dele com .. é recusado",
   "answer.settings.reason.path_data_directory.text": "o caminho do {setting} {value} não é válido. Ele indica o próprio diretório de dados e não um arquivo dentro dele",
+  "answer.settings.reason.path_links_out.text": "o caminho do {setting} {value} não é válido. Ele precisa ficar dentro do diretório em que está o arquivo do banco de dados, e um link simbólico no caminho o leva para fora desse diretório",
   "answer.settings.reason.path_required.text": "falta o caminho do {setting}",
   "answer.settings.reason.path_windows_colon.text": "o caminho do {setting} {value} não é válido. O Windows lê dois-pontos em um nome como o início de um fluxo do arquivo anterior, então um caminho com dois-pontos é recusado",
   "answer.settings.reason.path_windows_ending.text": "o caminho do {setting} {value} não é válido. O Windows remove um ponto ou um espaço no fim de um nome e abre o arquivo sem ele, então um nome que termina com um deles é recusado",

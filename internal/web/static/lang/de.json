@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "Der Pfad {value} für „{setting}“ ist ungültig. Er wird relativ zu dem Verzeichnis gelesen, in dem die Datenbankdatei liegt, muss also relativ sein, und ein absoluter Pfad wird abgelehnt",
   "answer.settings.reason.path_climbs_out.text": "Der Pfad {value} für „{setting}“ ist ungültig. Er muss unter dem Verzeichnis bleiben, in dem die Datenbankdatei liegt, daher wird ein Pfad abgelehnt, der es mit .. verlässt",
   "answer.settings.reason.path_data_directory.text": "Der Pfad {value} für „{setting}“ ist ungültig. Er bezeichnet das Datenverzeichnis selbst und keine Datei darin",
+  "answer.settings.reason.path_links_out.text": "Der Pfad {value} für „{setting}“ ist ungültig. Er muss unter dem Verzeichnis bleiben, in dem die Datenbankdatei liegt, und ein symbolischer Link auf dem Weg führt ihn aus diesem Verzeichnis hinaus",
   "answer.settings.reason.path_required.text": "Der Pfad für „{setting}“ fehlt",
   "answer.settings.reason.path_windows_colon.text": "Der Pfad {value} für „{setting}“ ist ungültig. Windows liest einen Doppelpunkt in einem Namen als Beginn eines Datenstroms der Datei davor, daher wird ein Pfad mit Doppelpunkt abgelehnt",
   "answer.settings.reason.path_windows_ending.text": "Der Pfad {value} für „{setting}“ ist ungültig. Windows lässt einen Punkt oder ein Leerzeichen am Ende eines Namens weg und öffnet die Datei ohne ihn, daher wird ein Name abgelehnt, der auf eines davon endet",

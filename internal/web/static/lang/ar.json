@@ -112,6 +112,7 @@
   "answer.settings.reason.path_absolute.text": "مسار {setting} {value} غير صالح. يُقرأ بالنسبة إلى الدليل الذي فيه ملف قاعدة البيانات، لذا يجب أن يكون مسارًا نسبيًا ويُرفض المسار المطلق",
   "answer.settings.reason.path_climbs_out.text": "مسار {setting} {value} غير صالح. يجب أن يبقى داخل الدليل الذي فيه ملف قاعدة البيانات، لذا يُرفض المسار الذي يخرج منه بـ ..",
   "answer.settings.reason.path_data_directory.text": "مسار {setting} {value} غير صالح. يشير إلى دليل البيانات نفسه لا إلى ملف فيه",
+  "answer.settings.reason.path_links_out.text": "مسار {setting} {value} غير صالح. يجب أن يبقى داخل الدليل الذي فيه ملف قاعدة البيانات، لكن رابطًا رمزيًا في الطريق يُخرجه من ذلك الدليل",
   "answer.settings.reason.path_required.text": "مسار {setting} فارغ. أدخل مسارًا",
   "answer.settings.reason.path_windows_colon.text": "مسار {setting} {value} غير صالح. يقرأ Windows النقطتين في الاسم على أنهما بداية تدفق للملف الذي قبلهما، لذا يُرفض المسار الذي فيه نقطتان",
   "answer.settings.reason.path_windows_ending.text": "مسار {setting} {value} غير صالح. يحذف Windows النقطة أو المسافة في آخر الاسم ويفتح الملف من دونها، لذا يُرفض الاسم الذي ينتهي بإحداهما",
