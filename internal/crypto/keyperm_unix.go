@@ -3,8 +3,10 @@
 package crypto
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"syscall"
 
 	"go.uber.org/zap"
 )
@@ -32,6 +34,26 @@ func NarrowPrivateDir(path string) ([]string, error) {
 // MkdirAllPrivate is os.MkdirAll. The mode is what keeps others out on Unix.
 func MkdirAllPrivate(path string, perm os.FileMode) error {
 	return os.MkdirAll(path, perm)
+}
+
+// syncDir flushes the directory at path to the disk, so that a file just made
+// in it is still named there after a crash. A file system that does not flush
+// directories says so with EINVAL or an unsupported operation; the file's own
+// flush is all such a file system offers, and refusing the key over it would
+// stop every startup on it.
+func syncDir(path string) error {
+	d, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+
+	err = d.Sync()
+	closeErr := d.Close()
+	if err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, errors.ErrUnsupported) {
+		return err
+	}
+
+	return closeErr
 }
 
 // ReservePrivateFile does nothing on Unix. Whatever opens the file afterwards

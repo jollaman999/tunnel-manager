@@ -196,9 +196,18 @@ func createKey(path string) ([]byte, error) {
 	return key, nil
 }
 
+// writeKeyBytes is (*os.File).Write. It is held in a variable so that a test
+// can put a failure in its place: a full disk is what makes the write of a key
+// file fail, and that is not something a test can bring about.
+var writeKeyBytes = (*os.File).Write
+
 // writeKey writes key as a new key file at path, making the directories above
 // it with keyDirMode. A file that is already at path is not written over, and
 // the error is then os.ErrExist.
+//
+// A key file this call made and could not finish is removed before the error
+// is returned. Left behind, it would be a key file of the wrong size that every
+// later startup refuses, even once the disk that filled up has room again.
 func writeKey(path string, key []byte) error {
 	dir := filepath.Dir(path)
 	err := MkdirAllPrivate(dir, keyDirMode)
@@ -211,7 +220,25 @@ func writeKey(path string, key []byte) error {
 		return fmt.Errorf("failed to create the key file %s: %w", path, err)
 	}
 
-	_, err = f.Write(key)
+	err = fillKeyFile(f, path, key)
+	if err != nil {
+		// The file is closed by now: Windows does not remove a file that is
+		// still open, and CreatePrivateFile opens it without sharing.
+		removeErr := os.Remove(path)
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			return fmt.Errorf("%w, and the unfinished key file could not be removed, so it has to be removed by hand: %v", err, removeErr)
+		}
+		return err
+	}
+
+	return nil
+}
+
+// fillKeyFile writes key into f, the new key file at path, gets it and the
+// directory entry that names it to the disk and closes f. f is closed on every
+// return.
+func fillKeyFile(f *os.File, path string, key []byte) error {
+	_, err := writeKeyBytes(f, key)
 	if err != nil {
 		_ = f.Close()
 		return fmt.Errorf("failed to write the key file %s: %w", path, err)
@@ -224,9 +251,24 @@ func writeKey(path string, key []byte) error {
 		return fmt.Errorf("failed to set the permission of the key file %s: %w", path, err)
 	}
 
+	err = f.Sync()
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("failed to flush the key file %s to disk: %w", path, err)
+	}
+
 	err = f.Close()
 	if err != nil {
 		return fmt.Errorf("failed to close the key file %s: %w", path, err)
+	}
+
+	// The key is on disk only once the directory entry that names it is too:
+	// a key file lost in a crash after passwords were encrypted with its key
+	// would have the next startup make a new key that opens none of them.
+	dir := filepath.Dir(path)
+	err = syncDir(dir)
+	if err != nil {
+		return fmt.Errorf("failed to flush the key directory %s to disk: %w", dir, err)
 	}
 
 	return nil

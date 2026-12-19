@@ -258,6 +258,13 @@ func MkdirAllPrivate(path string, perm os.FileMode) error {
 	return nil
 }
 
+// syncDir does nothing on Windows. A directory cannot be flushed through the
+// read-only handle os.Open gives for one, since FlushFileBuffers wants write
+// access, so the flush of the new file itself is what is done there.
+func syncDir(path string) error {
+	return nil
+}
+
 // ReservePrivateFile creates the file empty with CreatePrivateFile when it is
 // not there yet, and leaves one that is there alone.
 //
