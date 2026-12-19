@@ -1,3 +1,23 @@
+# v5.3.6
+
+## Add/fix features:
+
+- **A token without the read scope cannot change the sender address of the alerts.** The envelope sender of the alert mails, `smtp_from`, was outside the rule that keeps such a token from sending the alerts somewhere new, and a mail that bounced could go back to it with the alert in it. Setting or changing it now also needs the read scope, by a save, a settings import and a mail test alike, and without it the request is answered 403 `auth.token.scope_missing`.
+- **A failed alert test tells a token without the read scope what sort of failure it was and not where.** A test of the stored webhook or mail server answered with the error as it came, the address and port of the mail server, of the place a webhook redirected to, the name on a certificate or the words a server answered with among it. Such a token is now told the kind of failure under `reason_code`, and the HTTP status or the SMTP reply code where there is one; a session and a token with the read scope are told the whole error as before.
+- **A key file can no longer be set where a symbolic link leads it out of the data directory.** A link inside the data directory to a directory outside let `security_key_file` put the encryption key there. A key file a link on the way leads out of the directory is now refused with 400 by a save and by a settings import; a data directory that is itself a link, and a `logs` directory linked to another place, are taken as before. An installation whose key is already there starts as before and is asked to move the key on its next save.
+- **An install is refused while an uninstall runs, and an uninstall while an install runs, from a terminal as well.** The uninstall on the Settings screen looked for a running install and then began, and an `-install` typed at a terminal in between went ahead beside it; `-uninstall` at a terminal took no lock at all. Both uninstalls now hold the install lock until they end, and an install that finds it held is refused. Where the lock cannot be taken for another reason the uninstall goes on and says so, in the log as `uninstall.install_lock_failed` or on the terminal.
+- **An install sent with a token in the moment an uninstall closes the database is answered 409 `update.uninstall_running`**, as one sent from a session is, instead of 500.
+- **A refusal to delete a Host other Hosts reach through names them once to a token without the read scope.** It named them by id twice; `error_args.hosts` now holds a phrase under `hosts_code` and `host_ids` holds the ids. The Korean and Hindi sentences of the port refusals read right with the phrase a token without the read scope is told in place of a target.
+- **The failed dials of the connections taken just before a forward or a tunnel stopped are counted on the one line a minute** instead of a line each.
+- **The number of tunnels and forwards that should run is counted from the tables at one moment before the first pass**, as a pass reads them.
+
+## Notes:
+
+- **A token without the read scope that sets or changes `smtp_from` is answered 403.** Give it the read scope as well if it is meant to do that.
+- **A token without the read scope reads `host_ids`, not `error_args.hosts`, for the ids of the Hosts a refused delete names.** In v5.3.5 `error_args.hosts` held the ids for such a token.
+- **A key file a symbolic link leads out of the data directory is refused.** An installation that has one there has every save refused until the key is moved inside.
+- **While an uninstall runs, `-install` at a terminal is refused**, and `-uninstall` at a terminal is refused while an install runs.
+
 # v5.3.5
 
 ## Add/fix features:
