@@ -70,6 +70,7 @@
   "answer.import.reason.log_limit_over_ceiling.text": "o arquivo traz {carried}, mais do que o {stored} a que esta configuração é limitada, então {stored} foi salvo no lugar",
   "answer.import.reason.path_outside.text": "o arquivo traz {carried}, que não indica um arquivo dentro do diretório em que está o arquivo do banco de dados, então {stored} foi salvo no lugar",
   "answer.import.reason.path_windows_name.text": "o arquivo traz {carried}, que o Windows abre como outro arquivo, porque lê dois-pontos como o início de um fluxo e remove um ponto ou um espaço no fim de um nome, então {stored} foi salvo no lugar",
+  "answer.local_forward.target_withheld.text": "um destino que não é mostrado a um token criado sem o escopo read",
   "answer.settings.file.database.text": "o arquivo do banco de dados",
   "answer.settings.file.database_journal.text": "o journal de rollback do arquivo do banco de dados",
   "answer.settings.file.database_shm.text": "o arquivo de memória compartilhada do arquivo do banco de dados",

@@ -2527,7 +2527,7 @@ func (h *TransferHandler) ExportSettings(c *echo.Context) error {
 // @Failure  400  {object}  api.errorBody  "The file does not open, its settings do not pass the rules of the Settings screen, its security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  403  {object}  api.errorBody  "The file sends the alerts somewhere they did not go and the token does not carry the read scope. Nothing was stored"
-// @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "The api_port of the file is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored"
+// @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "The api_port of the file is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored. A token made without the read scope is told the Host in the way by its id alone, in error_args.host and in data, and of a local forward not where it reaches: error_args.target carries a phrase in its place, named by error_args.target_code, and host_address, target_address and target_port of data are empty"
 // @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
 // @Router       /import/settings [post]
 func (h *TransferHandler) ImportSettings(c *echo.Context) error {
@@ -2668,7 +2668,7 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 	// only when the port changes, for the same reason.
 	if updated.APIPort != before.APIPort {
 		refused, err := apiPortRefused(tx, apiPortCodes{errImportSettingsAPIPortForward, errImportSettingsAPIPortSocks}, updated.APIPort, before.APIPort,
-			h.hosts.runningAPIPort)
+			h.hosts.runningAPIPort, tokenLacksScope(c, TokenScopeRead))
 		if err != nil {
 			tx.Rollback()
 			h.hosts.logger.Error("failed to look for a local forward while importing",

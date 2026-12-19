@@ -104,6 +104,7 @@ func newChangeAnswerServer(t *testing.T) *changeAnswerServer {
 	g.POST("/token", authHandler.CreateToken)
 	g.POST("/host", hosts.CreateHost)
 	g.PUT("/host/:id", hosts.UpdateHost)
+	g.DELETE("/host/:id", hosts.DeleteHost)
 	g.POST("/host/:id/host-key", hosts.ApproveHostKey)
 	g.POST("/host/:id/reconnect", hosts.ReconnectHost)
 	g.PUT("/host/:id/service-port", hosts.UpdateHostServicePorts)

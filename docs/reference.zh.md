@@ -358,7 +358,8 @@ Tunnel Manager 服务器上开端口。用已被另一个本地转发或某台 H
 `api_port` 时，如果新端口是某个本地转发或 SOCKS5 代理打开的端口，就用 `409` 拒绝，不保存任何内容。
 拒绝里带着那个本地转发，或在 `socks_host` 里带着那台 Host，还有 `suggested_port`（比它大、本地
 转发、SOCKS5 代理、已保存的 `api_port`、现在正在监听的端口和请求的 `api_port` 都没占用的第一个
-端口），设置页面会弹出一个窗口，把本地转发或代理移到别的端口，保存时也可以改为移动 API 端口。1024 以下的
+端口），设置页面会弹出一个窗口，把本地转发或代理移到别的端口，保存时也可以改为移动 API 端口。对不带 `read`
+创建的令牌只用 id 指出 Host，也不说明转发的目标，见[使用 API 令牌](#使用-api-令牌)。1024 以下的
 端口由这个进程自己打开，所以适用[以非 root 用户运行](#以非-root-用户运行)里的规则。
 
 **关闭的本地转发仍然占着它的 `local_port`。** 它不开端口，也不建 SSH 连接，但上面的每一项检查都
@@ -2218,6 +2219,14 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 向 `POST /api/host/:id/host-key` 或 `POST /api/host-key` 发送和在等的那个不一样的指纹时，仍以同样的
 `host.host_key.fingerprint_changed` 和状态码拒绝，但 `error_args.waiting` 里放的不是指纹，而是
 `error_args.waiting_code` 所指的短语：在等的密钥列表属于读取的信息，核对指纹是为了只让看过密钥的人批准。
+`POST /api/host`、`PUT /api/host/:id`、`POST /api/host/:id/local-forward`、
+`PUT /api/host/:id/local-forward/:number`、`PUT /api/settings` 或 `POST /api/import/settings`
+要用的端口已被其他 Host 的本地转发或 SOCKS5 代理打开时，仍以同样的代码和状态码拒绝，但 `error_args.host`
+用 id 而不是地址指出那台 Host；若是本地转发，`error_args.target` 里放的不是转发目标，而是
+`error_args.target_code` 所指的短语。`data` 里的 `host_address`、`target_address` 和 `target_port`
+为空，移动转发或代理时要用的编号、Host id 和端口照常保留。以 `host.delete.used_as_jump` 拒绝的
+`DELETE /api/host/:id` 不只在 `host_ids`，在 `error_args.hosts` 里也用 id 指出经过它的那些 Host，
+`data` 里每台 Host 只有 `id`，`address` 和 `port` 为空。
 修改本身照常进行，会话和带 `read` 的令牌收到的仍是整行或全部设置。
 
 令牌的有效期是 30、90、365 天或永不过期，默认 90 天。**修改账号的用户名或密码会吊销每个令牌**，
@@ -2564,7 +2573,8 @@ curl -s -b cookies.txt -X PUT "$BASE/api/host/4" \
 
 **在别的 Host 的跳板路线上的 Host 不会被删除。** 删除会以 `host.delete.used_as_jump` 被 `409`
 拒绝：`error_args` 里的 `host_ids` 和 `hosts` 指出经过它的那些 Host，`data` 把它们写成
-`[{"id":..., "address":..., "port":...}]`，让界面能指到那些行。请先把它从那些路线上拿掉。
+`[{"id":..., "address":..., "port":...}]`，让界面能指到那些行。对不带 `read` 创建的令牌只给出 id，
+见[使用 API 令牌](#使用-api-令牌)。请先把它从那些路线上拿掉。
 
 **两台 Host 只要 SSH 端口不同，就可以用同一个地址**，因为同一个私有地址，经由不同的 Host 到达的
 是不同的机器。把 Host 注册或改到另一台 Host 的地址和 SSH 端口上的请求，会以 `host.address.taken`

@@ -70,6 +70,7 @@
   "answer.import.reason.log_limit_over_ceiling.text": "the file carries {carried}, which is above the {stored} this setting is held to, so {stored} was stored instead",
   "answer.import.reason.path_outside.text": "the file carries {carried}, which does not name a file under the directory the database file is in, so {stored} was stored instead",
   "answer.import.reason.path_windows_name.text": "the file carries {carried}, which Windows opens as another file, since it reads a colon as the start of a stream and drops a dot or a space at the end of a name, so {stored} was stored instead",
+  "answer.local_forward.target_withheld.text": "a target not shown to a token made without the read scope",
   "answer.settings.file.database.text": "the database file",
   "answer.settings.file.database_journal.text": "the rollback journal of the database file",
   "answer.settings.file.database_shm.text": "the shared memory file of the database file",

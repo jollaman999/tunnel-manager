@@ -70,6 +70,7 @@
   "answer.import.reason.log_limit_over_ceiling.text": "le fichier indique {carried}, ce qui dépasse les {stored} auxquels ce paramètre est limité, donc {stored} a été enregistré à la place",
   "answer.import.reason.path_outside.text": "le fichier indique {carried}, qui ne désigne pas un fichier sous le répertoire où se trouve le fichier de base de données, donc {stored} a été enregistré à la place",
   "answer.import.reason.path_windows_name.text": "le fichier indique {carried}, que Windows ouvre comme un autre fichier, car il lit un deux-points comme le début d'un flux et retire un point ou une espace à la fin d'un nom, donc {stored} a été enregistré à la place",
+  "answer.local_forward.target_withheld.text": "une destination qui n'est pas montrée à un jeton créé sans la portée read",
   "answer.settings.file.database.text": "le fichier de base de données",
   "answer.settings.file.database_journal.text": "le journal de retour arrière du fichier de base de données",
   "answer.settings.file.database_shm.text": "le fichier de mémoire partagée du fichier de base de données",

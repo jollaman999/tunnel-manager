@@ -398,7 +398,8 @@ IPv6 주소와 CIDR 블록을 쉼표나 공백으로 나눠 `192.0.2.0/24, 198.5
 아무것도 저장하지 않습니다. 거부 응답에는 그 로컬 포워딩, 또는 `socks_host` 에 그 Host 가 실리고,
 `suggested_port`(그 포트 위로 로컬 포워딩, SOCKS5 프록시, 저장된 `api_port`, 지금 듣고 있는 포트,
 요청한 `api_port` 어느 것도 쓰지 않는 첫 포트)가 같이 실립니다. 설정 화면은 로컬 포워딩이나
-프록시를, 저장일 때는 API 포트를 대신 다른 포트로 옮기는 창을 띄웁니다. 1024 미만 포트는 이
+프록시를, 저장일 때는 API 포트를 대신 다른 포트로 옮기는 창을 띄웁니다. `read` 없이 만든 토큰에는
+Host 를 id 로만 알려 주고 포워딩이 가는 곳은 알려 주지 않습니다([API 토큰으로](#api-토큰으로) 참조). 1024 미만 포트는 이
 프로세스가 직접 여므로 [비root로 실행하는 경우](#비root로-실행하는-경우)의 규칙을 따릅니다.
 
 **꺼진 로컬 포워딩도 `local_port` 를 계속 쥡니다.** 포트를 열지 않고 SSH 연결도 하지 않지만,
@@ -2496,7 +2497,15 @@ id, 포워딩이 여는 포트, 마지막 오류가 담기고, 이것은 `read` 
 `POST /api/host/:id/host-key` 나 `POST /api/host-key` 에 기다리는 것과 다른 지문을 보내면 같은
 `host.host_key.fingerprint_changed` 와 같은 상태 코드로 거부하지만, `error_args.waiting` 에는 지문
 대신 `error_args.waiting_code` 가 가리키는 문구가 들어갑니다. 기다리는 키 목록은 읽기 정보이고, 지문을
-비교하는 것은 키를 본 사람만 승인하게 하려는 것입니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
+비교하는 것은 키를 본 사람만 승인하게 하려는 것입니다. `POST /api/host`, `PUT /api/host/:id`,
+`POST /api/host/:id/local-forward`, `PUT /api/host/:id/local-forward/:number`, `PUT /api/settings`,
+`POST /api/import/settings` 가 다른 Host 의 로컬 포워딩이나 SOCKS5 프록시가 연 포트를 달라고 하면 같은
+코드와 같은 상태 코드로 거부하지만, `error_args.host` 는 그 Host 를 주소가 아니라 id 로 가리키고, 로컬
+포워딩이면 `error_args.target` 에 가는 곳 대신 `error_args.target_code` 가 가리키는 문구가 들어갑니다.
+`data` 의 `host_address`, `target_address`, `target_port` 는 비어 있고, 포워딩이나 프록시를 옮길 때 쓰는
+번호, Host id, 포트는 그대로 담깁니다. `host.delete.used_as_jump` 로 거부되는 `DELETE /api/host/:id` 는
+그 Host 를 거쳐 가는 Host 들을 `host_ids` 뿐 아니라 `error_args.hosts` 에서도 id 로 알려 주고, `data` 에는
+각 Host 의 `id` 만 담기며 `address` 와 `port` 는 비어 있습니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
 있는 토큰은 행이나 설정 전체를 받습니다.
 
 토큰의 유효기간은 30, 90, 365일 또는 무기한이고 기본은 90일입니다. **계정의 사용자명이나
@@ -2873,7 +2882,8 @@ curl -s -b cookies.txt -X PUT "$BASE/api/host/4" \
 **다른 Host 의 점프 경로에 있는 Host 는 지우지 않습니다.** 삭제는
 `host.delete.used_as_jump` 로 `409` 거부됩니다. `error_args` 의 `host_ids` 와 `hosts` 가 그
 Host 를 점프 호스트로 쓰는 Host 들을 알려 주고, `data` 가 그것을 `[{"id":..., "address":..., "port":...}]`
-로 실어 화면이 그 행을 가리킬 수 있게 합니다. 먼저 그 경로들에서 빼십시오.
+로 실어 화면이 그 행을 가리킬 수 있게 합니다. `read` 없이 만든 토큰에는 id 만 알려 줍니다([API 토큰으로](#api-토큰으로) 참조).
+먼저 그 경로들에서 빼십시오.
 
 **두 Host 가 SSH 포트만 다르면 주소를 같이 쓸 수 있습니다.** 같은 사설 주소라도 어느 Host 를
 거쳐 닿느냐에 따라 다른 장비이기 때문입니다. 다른 Host 의 주소와 SSH 포트로 등록하거나 고치는

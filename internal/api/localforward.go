@@ -142,9 +142,12 @@ func isAPIPort(port int, storedPort int, runningPort int) bool {
 // on this machine it must not meet: the port of this server, stored or running,
 // the port of another forward and the port of a SOCKS5 proxy. hostID and
 // number are the row being changed, or both zero for a new one, which is a row
-// no stored forward can be. A non-nil refusal is the answer; a non-nil error is a failed read,
+// no stored forward can be. lacksRead is whether the request came with a token
+// made without read, which the Host of a proxy in the way is named to by its
+// id alone. A non-nil refusal is the answer; a non-nil error is a failed read,
 // which the caller answers with the failure of its own write.
-func localPortRefused(tx *gorm.DB, hostID uint, number uint, localPort int, apiPort int, runningPort int) (*refusal, error) {
+func localPortRefused(tx *gorm.DB, hostID uint, number uint, localPort int, apiPort int, runningPort int,
+	lacksRead bool) (*refusal, error) {
 	if isAPIPort(localPort, apiPort, runningPort) {
 		return refuse(http.StatusConflict, errLocalForwardPortIsAPIPort,
 			errorArgs{"local_port": strconv.Itoa(localPort)}), nil
@@ -171,10 +174,35 @@ func localPortRefused(tx *gorm.DB, hostID uint, number uint, localPort int, apiP
 
 	if proxy != nil {
 		return refuse(http.StatusConflict, errLocalForwardPortSocks,
-			errorArgs{"local_port": strconv.Itoa(localPort), "host": proxy.Address}), nil
+			errorArgs{"local_port": strconv.Itoa(localPort),
+				"host": portHolderName(proxy.ID, proxy.Address, lacksRead)}), nil
 	}
 
 	return nil, nil
+}
+
+// textLocalForwardTargetWithheld names what a token made without read is told
+// in place of the target of a local forward a refusal over a port runs into,
+// and localForwardTargetWithheld is its English.
+const (
+	textLocalForwardTargetWithheld textCode = "local_forward.target_withheld"
+	localForwardTargetWithheld              = "a target not shown to a token made without the read scope"
+)
+
+// portHolderName is how a refusal over a port names the Host whose local
+// forward or SOCKS5 proxy opens it already: by its address, which is what the
+// screens show it by, and by its id when the Host is gone or the request came
+// with a token made without read. The addresses of the Hosts are a read, and a
+// token refused GET /api/host that was told them here could ask for one port
+// after another and read the address of every Host that opens one. The id is
+// what the proxy or the forward is moved with, and is the one thing the
+// change answers that token with as well.
+func portHolderName(id uint, address string, lacksRead bool) string {
+	if lacksRead || address == "" {
+		return strconv.FormatUint(uint64(id), 10)
+	}
+
+	return address
 }
 
 // checkLocalForwardSources holds the allowed sources a request carries to the
@@ -293,12 +321,20 @@ type apiPortCodes struct {
 // the caller answers under, storedPort is the api_port stored now and
 // runningPort the port this process listens on, which the suggested port stays
 // clear of as well. Like localPortRefused, a non-nil error is a failed read.
-func apiPortRefused(tx *gorm.DB, codes apiPortCodes, apiPort int, storedPort int, runningPort int) (*refusal, error) {
+//
+// lacksRead is whether the request came with a token made without read. That
+// token is refused under the same code and status, with the Host named by its
+// id and, of a local forward, the target in place of where it reaches, in the
+// sentence and in the data alike: where a forward reaches and the address of
+// its Host are what GET /api/host/:id/local-forward guards, and the number,
+// the Host and the port are what the forward is moved with.
+func apiPortRefused(tx *gorm.DB, codes apiPortCodes, apiPort int, storedPort int, runningPort int,
+	lacksRead bool) (*refusal, error) {
 	var holder models.LocalForward
 
 	err := tx.Where("local_port = ?", apiPort).First(&holder).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return apiPortSocksRefused(tx, codes.socks, apiPort, storedPort, runningPort)
+		return apiPortSocksRefused(tx, codes.socks, apiPort, storedPort, runningPort, lacksRead)
 	}
 	if err != nil {
 		return nil, err
@@ -306,12 +342,10 @@ func apiPortRefused(tx *gorm.DB, codes apiPortCodes, apiPort int, storedPort int
 
 	// A row whose Host is gone is named by the number, as an import names it.
 	hostIP := ""
-	host := strconv.FormatUint(uint64(holder.HostID), 10)
 
 	var owner models.Host
 	if tx.First(&owner, holder.HostID).Error == nil {
 		hostIP = owner.Address
-		host = owner.Address
 	}
 
 	suggested, err := freeLocalPort(tx, apiPort, storedPort, runningPort)
@@ -319,26 +353,40 @@ func apiPortRefused(tx *gorm.DB, codes apiPortCodes, apiPort int, storedPort int
 		return nil, err
 	}
 
-	return refuse(http.StatusConflict, codes.forward, errorArgs{
+	held := apiPortHolder{
+		Number:        holder.Number,
+		HostID:        holder.HostID,
+		HostAddress:   hostIP,
+		LocalPort:     holder.LocalPort,
+		TargetAddress: holder.TargetAddress,
+		TargetPort:    holder.TargetPort,
+	}
+	target := net.JoinHostPort(holder.TargetAddress, strconv.Itoa(holder.TargetPort))
+
+	if lacksRead {
+		held.HostAddress = ""
+		held.TargetAddress = ""
+		held.TargetPort = 0
+		target = localForwardTargetWithheld
+	}
+
+	refused := refuse(http.StatusConflict, codes.forward, errorArgs{
 		"api_port": strconv.Itoa(apiPort),
-		"host":     host,
-		"target":   net.JoinHostPort(holder.TargetAddress, strconv.Itoa(holder.TargetPort)),
-	}).carrying(apiPortTaken{
-		LocalForward: apiPortHolder{
-			Number:        holder.Number,
-			HostID:        holder.HostID,
-			HostAddress:   hostIP,
-			LocalPort:     holder.LocalPort,
-			TargetAddress: holder.TargetAddress,
-			TargetPort:    holder.TargetPort,
-		},
-		SuggestedPort: suggested,
-	}), nil
+		"host":     portHolderName(holder.HostID, hostIP, lacksRead),
+		"target":   target,
+	}).carrying(apiPortTaken{LocalForward: held, SuggestedPort: suggested})
+
+	if lacksRead {
+		refused.named(map[string]textCode{"target": textLocalForwardTargetWithheld}, nil)
+	}
+
+	return refused, nil
 }
 
 // apiPortSocksRefused is the half of apiPortRefused that looks at the SOCKS5
 // proxies.
-func apiPortSocksRefused(tx *gorm.DB, code errorCode, apiPort int, storedPort int, runningPort int) (*refusal, error) {
+func apiPortSocksRefused(tx *gorm.DB, code errorCode, apiPort int, storedPort int, runningPort int,
+	lacksRead bool) (*refusal, error) {
 	holder, err := socksHolder(tx, apiPort, 0)
 	if err != nil || holder == nil {
 		return nil, err
@@ -349,17 +397,19 @@ func apiPortSocksRefused(tx *gorm.DB, code errorCode, apiPort int, storedPort in
 		return nil, err
 	}
 
+	held := &apiPortSocksHolder{
+		HostID:      holder.ID,
+		HostAddress: holder.Address,
+		SocksPort:   holder.SocksPort,
+	}
+	if lacksRead {
+		held.HostAddress = ""
+	}
+
 	return refuse(http.StatusConflict, code, errorArgs{
 		"api_port": strconv.Itoa(apiPort),
-		"host":     holder.Address,
-	}).carrying(apiPortTaken{
-		SocksHost: &apiPortSocksHolder{
-			HostID:      holder.ID,
-			HostAddress: holder.Address,
-			SocksPort:   holder.SocksPort,
-		},
-		SuggestedPort: suggested,
-	}), nil
+		"host":     portHolderName(holder.ID, holder.Address, lacksRead),
+	}).carrying(apiPortTaken{SocksHost: held, SuggestedPort: suggested}), nil
 }
 
 // freeLocalPort is the first port after taken that no local forward and no
@@ -488,7 +538,7 @@ func (h *Handler) ListHostLocalForwards(c *echo.Context) error {
 // @Success  201  {object}  models.Response{data=api.localForwardView}  "The forward as added. A token made without the read scope is answered with data holding host_id and number alone"
 // @Failure  400  {object}  api.errorBody  "The body is refused, carries the old name target_ip in place of target_address, or allowed_sources is not a list of addresses and CIDR blocks"
 // @Failure  404  {object}  api.errorBody  "No such Host"
-// @Failure  409  {object}  api.errorBody  "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server"
+// @Failure  409  {object}  api.errorBody  "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server. A token made without the read scope is told the Host of the SOCKS5 proxy by its id alone, in error_args.host"
 // @Router       /host/{id}/local-forward [post]
 func (h *Handler) CreateHostLocalForward(c *echo.Context) error {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
@@ -542,7 +592,8 @@ func (h *Handler) CreateHostLocalForward(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errHostFetchFailed)
 	}
 
-	refused, err := localPortRefused(tx, 0, 0, req.LocalPort, apiPort, h.runningAPIPort)
+	refused, err := localPortRefused(tx, 0, 0, req.LocalPort, apiPort, h.runningAPIPort,
+		tokenLacksScope(c, TokenScopeRead))
 	if err != nil {
 		tx.Rollback()
 		h.logger.Error("failed to fetch local forwards", logid.LocalForwardListFetchFailed.Field(),
@@ -666,7 +717,7 @@ func (h *Handler) GetLocalForward(c *echo.Context) error {
 // @Success  200  {object}  models.Response{data=api.localForwardView}  "The forward as the change left it. A token made without the read scope is answered with data holding host_id and number alone"
 // @Failure  400  {object}  api.errorBody  "The body is refused, carries the old name target_ip in place of target_address, or allowed_sources is not a list of addresses and CIDR blocks"
 // @Failure  404  {object}  api.errorBody  "The Host carries no forward with that number"
-// @Failure  409  {object}  api.errorBody  "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server"
+// @Failure  409  {object}  api.errorBody  "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server. A token made without the read scope is told the Host of the SOCKS5 proxy by its id alone, in error_args.host"
 // @Router       /host/{id}/local-forward/{number} [put]
 func (h *Handler) UpdateLocalForward(c *echo.Context) error {
 	hostID, number, refusedPath := localForwardPath(c)
@@ -721,7 +772,8 @@ func (h *Handler) UpdateLocalForward(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errLocalForwardFetchFailed)
 	}
 
-	refused, err := localPortRefused(tx, lf.HostID, lf.Number, req.LocalPort, apiPort, h.runningAPIPort)
+	refused, err := localPortRefused(tx, lf.HostID, lf.Number, req.LocalPort, apiPort, h.runningAPIPort,
+		tokenLacksScope(c, TokenScopeRead))
 	if err != nil {
 		tx.Rollback()
 		h.logger.Error("failed to fetch local forwards", logid.LocalForwardListFetchFailed.Field(),

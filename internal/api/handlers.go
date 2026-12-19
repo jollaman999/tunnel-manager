@@ -510,7 +510,7 @@ func hostWriteRefused(tx *gorm.DB, writeErr error, self uint, address string, po
 // @Param   body  body  models.CreateHostRequest  true  "The Host to register"
 // @Success  201  {object}  models.Response{data=api.hostView}  "The Host as registered. A token made without the read scope is answered with data holding the id alone"
 // @Failure  400  {object}  api.errorBody  "The body is refused, carries the old name ip in place of address, the private key cannot be read, the SOCKS5 proxy is switched on without a port or with allowed sources that do not read, or the jump route names a Host that is not registered, names one twice or is longer than 8"
-// @Failure  409  {object}  api.errorBody  "Another Host is registered on the address and SSH port, the addresses compared without regard to case or to how an IP address is written, or socks_port is the port of this server, of the SOCKS5 proxy of another Host or of a local forward"
+// @Failure  409  {object}  api.errorBody  "Another Host is registered on the address and SSH port, the addresses compared without regard to case or to how an IP address is written, or socks_port is the port of this server, of the SOCKS5 proxy of another Host or of a local forward. A token made without the read scope is told the Host that opens the port by its id alone, in error_args.host"
 // @Router       /host [post]
 func (h *Handler) CreateHost(c *echo.Context) error {
 	refusedField := renamedFieldRefused(c, "ip", "address")
@@ -629,7 +629,8 @@ func (h *Handler) CreateHost(c *echo.Context) error {
 	}
 
 	if host.SocksEnabled {
-		refused, err = socksPortRefused(tx, host.ID, host.SocksPort, apiPort, h.runningAPIPort)
+		refused, err = socksPortRefused(tx, host.ID, host.SocksPort, apiPort, h.runningAPIPort,
+			tokenLacksScope(c, TokenScopeRead))
 		if err != nil {
 			tx.Rollback()
 			h.logger.Error("failed to fetch Hosts", logid.HostListFetchFailed.Field(),
@@ -942,7 +943,7 @@ func (h *Handler) GetHost(c *echo.Context) error {
 // @Failure  400  {object}  api.errorBody  "The body is refused, carries the old name ip in place of address, the jump route names a Host that is not registered, the Host itself, one Host twice or is longer than 8, or account_password is empty where it is asked for"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  404  {object}  api.errorBody  "No such Host"
-// @Failure  409  {object}  api.errorBody  "The address or the SSH port is changed to the two another Host is registered on, the addresses compared without regard to case or to how an IP address is written, or the SOCKS5 proxy is switched on or moved to the port of this server, of the SOCKS5 proxy of another Host or of a local forward"
+// @Failure  409  {object}  api.errorBody  "The address or the SSH port is changed to the two another Host is registered on, the addresses compared without regard to case or to how an IP address is written, or the SOCKS5 proxy is switched on or moved to the port of this server, of the SOCKS5 proxy of another Host or of a local forward. A token made without the read scope is told the Host that opens the port by its id alone, in error_args.host"
 // @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
 // @Router       /host/{id} [put]
 func (h *Handler) UpdateHost(c *echo.Context) error {
@@ -1150,7 +1151,8 @@ func (h *Handler) UpdateHost(c *echo.Context) error {
 	// what opens it, so that a change of another field is not refused over a
 	// port that is stored already.
 	if host.SocksEnabled && (!socksBefore || host.SocksPort != portBefore) {
-		refused, err = socksPortRefused(tx, host.ID, host.SocksPort, apiPort, h.runningAPIPort)
+		refused, err = socksPortRefused(tx, host.ID, host.SocksPort, apiPort, h.runningAPIPort,
+			tokenLacksScope(c, TokenScopeRead))
 		if err != nil {
 			tx.Rollback()
 			h.logger.Error("failed to fetch Hosts", logid.HostListFetchFailed.Field(),
@@ -1345,7 +1347,7 @@ func changeMovesHost(db *gorm.DB, host models.Host, req *models.UpdateHostReques
 // @Param   id  path  int  true  "The id of the Host"
 // @Success  200  {object}  models.Response{data=string}
 // @Failure  404  {object}  api.errorBody  "No such Host"
-// @Failure  409  {object}  api.errorBody{data=[]api.jumpUser}  "The Host is on the jump route of other Hosts"
+// @Failure  409  {object}  api.errorBody{data=[]api.jumpUser}  "The Host is on the jump route of other Hosts. A token made without the read scope is told those Hosts by their ids alone: error_args.hosts carries the ids, and address and port of data are empty"
 // @Router       /host/{id} [delete]
 func (h *Handler) DeleteHost(c *echo.Context) error {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
@@ -1383,7 +1385,7 @@ func (h *Handler) DeleteHost(c *echo.Context) error {
 	}
 	if len(users) > 0 {
 		tx.Rollback()
-		return jumpUsersRefusal(users).answer(c)
+		return jumpUsersRefusal(users, tokenLacksScope(c, TokenScopeRead)).answer(c)
 	}
 
 	err = tx.Delete(&host).Error

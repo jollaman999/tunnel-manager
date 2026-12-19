@@ -986,7 +986,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Failure  400  {object}  api.errorBody  "A setting broke one of the rules, security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for. Nothing was stored"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  403  {object}  api.errorBody  "The save sends the alerts somewhere they did not go and the token does not carry the read scope. Nothing was stored"
-// @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "api_port is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored"
+// @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "api_port is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored. A token made without the read scope is told the Host in the way by its id alone, in error_args.host and in data, and of a local forward not where it reaches: error_args.target carries a phrase in its place, named by error_args.target_code, and host_address, target_address and target_port of data are empty"
 // @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
 // @Router       /settings [put]
 func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
@@ -1099,7 +1099,7 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 	// another setting is not refused over a port that is already stored.
 	if updated.APIPort != before.APIPort {
 		refused, err := apiPortRefused(tx, apiPortCodes{errSettingsAPIPortLocalForward, errSettingsAPIPortSocks}, updated.APIPort, before.APIPort,
-			h.startup.APIPort)
+			h.startup.APIPort, tokenLacksScope(c, TokenScopeRead))
 		if err != nil {
 			tx.Rollback()
 			h.logger.Error("failed to fetch local forwards", logid.LocalForwardListFetchFailed.Field(),

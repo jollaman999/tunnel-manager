@@ -418,7 +418,8 @@ IPv6 のないマシンは IPv4 側だけを開きます。どちらも開けな
 `socks_host` にその Host と、`suggested_port` (そのポートより上で、ローカルフォワード、SOCKS5
 プロキシ、保存されている `api_port`、今待ち受けているポート、求められた `api_port` のどれも
 使っていない最初のポート) が載り、設定画面はローカルフォワードかプロキシを、保存のときは代わりに
-API ポートを別のポートへ移すパネルを出します。1024 未満のポートはこのプロセス自身が開くので、
+API ポートを別のポートへ移すパネルを出します。`read` なしで作ったトークンには Host を id でだけ伝え、
+フォワードの転送先は伝えません ([API トークンで](#api-トークンで)を参照)。1024 未満のポートはこのプロセス自身が開くので、
 [非 root ユーザーで動かす](#非-root-ユーザーで動かす)の規則に従います。
 
 **オフのローカルフォワードも `local_port` を持ち続けます。** ポートを開かず SSH 接続もしません
@@ -2589,7 +2590,15 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 `POST /api/host/:id/host-key` や `POST /api/host-key` に待っているものと違う指紋を送ると、同じ
 `host.host_key.fingerprint_changed` と同じステータスで拒否しますが、`error_args.waiting` には指紋の
 代わりに `error_args.waiting_code` が指す語句が入ります。待っている鍵の一覧は読み取りの情報で、指紋を
-照らし合わせるのは鍵を見た人だけが承認できるようにするためです。変更そのものは同じように行われ、
+照らし合わせるのは鍵を見た人だけが承認できるようにするためです。`POST /api/host`、`PUT /api/host/:id`、
+`POST /api/host/:id/local-forward`、`PUT /api/host/:id/local-forward/:number`、`PUT /api/settings`、
+`POST /api/import/settings` がほかの Host のローカルフォワードや SOCKS5 プロキシが開いているポートを求めると、
+同じコードと同じステータスで拒否しますが、`error_args.host` はその Host をアドレスではなく id で示し、
+ローカルフォワードなら `error_args.target` には転送先の代わりに `error_args.target_code` が指す語句が
+入ります。`data` の `host_address`、`target_address`、`target_port` は空になり、フォワードやプロキシを
+移すときに使う番号、Host の id、ポートはそのまま入ります。`host.delete.used_as_jump` で拒否される
+`DELETE /api/host/:id` は、その Host を経由する Host を `host_ids` だけでなく `error_args.hosts` でも
+id で示し、`data` には各 Host の `id` だけが入り、`address` と `port` は空になります。変更そのものは同じように行われ、
 セッションと `read` のあるトークンには行や設定の全体を返します。
 
 トークンの有効期間は 30、90、365 日または無期限で、既定は 90 日です。**アカウントのユーザー名
@@ -2974,7 +2983,8 @@ curl -s -b cookies.txt -X PUT "$BASE/api/host/4" \
 **ほかの Host のジャンプ経路にある Host は削除しません。** 削除は `host.delete.used_as_jump` で
 `409` として拒否されます。`error_args` の `host_ids` と `hosts` がその Host をジャンプホストとして使う Host を
 示し、`data` がそれを `[{"id":..., "address":..., "port":...}]` として載せるので、画面はその行を
-指せます。先にそれらの経路から外してください。
+指せます。`read` なしで作ったトークンには id だけを伝えます ([API トークンで](#api-トークンで)を参照)。
+先にそれらの経路から外してください。
 
 **2 つの Host は、SSH ポートが違えば同じアドレスを使えます。** 同じプライベートアドレスでも、
 どの Host を経由して届くかによって別のマシンだからです。ほかの Host のアドレスと SSH ポートで

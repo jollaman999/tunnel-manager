@@ -471,7 +471,9 @@ and nothing is stored. The refusal carries that forward, or that Host in
 SOCKS5 proxy, the stored `api_port`, the port listened on now and the asked for
 one hold, and
 the Settings screen answers it with a panel that moves the forward or the proxy
-to another port, or on a save the API port instead. A port below 1024 is opened by this process itself, so it is held to
+to another port, or on a save the API port instead. A token made without `read`
+is told the Host by its id and not where the forward reaches, see
+[With an API token](#with-an-api-token). A port below 1024 is opened by this process itself, so it is held to
 the rule in [Running as a non-root user](#running-as-a-non-root-user).
 
 **A forward that is switched off still holds its `local_port`.** It opens no
@@ -2958,9 +2960,20 @@ and `POST /api/restart` with no `data`. A fingerprint sent to
 is refused under the same `host.host_key.fingerprint_changed` and status, but
 `error_args.waiting` carries a phrase named by `error_args.waiting_code` in place
 of the fingerprint: the keys waiting are a read, and the comparison is there so
-that a key is approved only by someone who has seen it. The change is made the
-same way either way, and a session and a token with `read` are answered with the
-whole of it.
+that a key is approved only by someone who has seen it. A port that a local
+forward or the SOCKS5 proxy of another Host opens, asked for by `POST /api/host`,
+`PUT /api/host/:id`, `POST /api/host/:id/local-forward`,
+`PUT /api/host/:id/local-forward/:number`, `PUT /api/settings` or
+`POST /api/import/settings`, is refused under the same code and status, but
+`error_args.host` names that Host by its id and not by its address, and of a local
+forward `error_args.target` carries a phrase named by `error_args.target_code` in
+place of where it reaches. In `data`, `host_address`, `target_address` and
+`target_port` are left empty, and the number, the Host id and the ports, which the
+forward or the proxy is moved with, stay. A `DELETE /api/host/:id` refused under
+`host.delete.used_as_jump` names the Hosts that go through it by their ids in
+`error_args.hosts` as well as in `host_ids`, and `data` carries each with its `id`
+alone, `address` and `port` left empty. The change is made the same way either
+way, and a session and a token with `read` are answered with the whole of it.
 
 A token lives 30, 90 or 365 days, or never runs out; 90 is the default. **Changing
 the username or the password of the account revokes every token**, see
@@ -3374,7 +3387,8 @@ curl -s -b cookies.txt -X PUT "$BASE/api/host/4" \
 with `409` under `host.delete.used_as_jump`: `error_args` names the Hosts that
 use it as a jump host in `host_ids` and `hosts`, and `data` carries them as
 `[{"id":..., "address":..., "port":...}]`, so that a screen can point at the
-rows. Take it off those routes first.
+rows. A token made without `read` is told the ids alone, see
+[With an API token](#with-an-api-token). Take it off those routes first.
 
 **Two Hosts may share an address on different SSH ports**, since the same
 private address is a different machine behind each Host it is reached through.

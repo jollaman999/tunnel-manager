@@ -152,12 +152,27 @@ func jumpUsersOf(tx *gorm.DB, hostID uint) ([]jumpUser, error) {
 // jumpUsersRefusal is the refusal of deleting a Host that users go through.
 // The Hosts are named in the sentence by address and handed over whole beside
 // it, so that a screen can point at the rows.
-func jumpUsersRefusal(users []jumpUser) *refusal {
+//
+// lacksRead is whether the request came with a token made without read. That
+// token is refused under the same code and status, with the Hosts named by
+// their ids and handed over with the id alone, for the reason portHolderName
+// gives: the address and the SSH port of a Host are a read, and the id is
+// what the route of the Host is changed with.
+func jumpUsersRefusal(users []jumpUser, lacksRead bool) *refusal {
 	ids := make([]string, 0, len(users))
 	addresses := make([]string, 0, len(users))
 
-	for _, user := range users {
-		ids = append(ids, strconv.FormatUint(uint64(user.ID), 10))
+	for i, user := range users {
+		id := strconv.FormatUint(uint64(user.ID), 10)
+		ids = append(ids, id)
+
+		if lacksRead {
+			addresses = append(addresses, id)
+			users[i] = jumpUser{ID: user.ID}
+
+			continue
+		}
+
 		addresses = append(addresses, net.JoinHostPort(user.Address, strconv.Itoa(user.Port)))
 	}
 

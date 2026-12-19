@@ -70,6 +70,7 @@
   "answer.import.reason.log_limit_over_ceiling.text": "в файле указано {carried}, а это больше {stored}, которым ограничена эта настройка, поэтому вместо этого сохранено {stored}",
   "answer.import.reason.path_outside.text": "в файле указан {carried}, а это не файл внутри каталога, в котором лежит файл базы данных, поэтому вместо него сохранён {stored}",
   "answer.import.reason.path_windows_name.text": "в файле указан {carried}, а Windows открывает по нему другой файл: двоеточие он читает как начало потока, а точку или пробел в конце имени отбрасывает, поэтому вместо него сохранён {stored}",
+  "answer.local_forward.target_withheld.text": "цель, которая не показывается токену, созданному без области read",
   "answer.settings.file.database.text": "файл базы данных",
   "answer.settings.file.database_journal.text": "журнал отката файла базы данных",
   "answer.settings.file.database_shm.text": "файл разделяемой памяти файла базы данных",

@@ -52,9 +52,9 @@ func socksHolder(tx *gorm.DB, port int, id uint) (*models.Host, error) {
 }
 
 // localForwardHolder is the local forward that opens port, and the Host it
-// belongs to named the way the screens show it: by its address, or by its
-// number when the Host is gone. The forward is nil when none opens it.
-func localForwardHolder(tx *gorm.DB, port int) (*models.LocalForward, string, error) {
+// belongs to named as portHolderName names it. The forward is nil when none
+// opens it.
+func localForwardHolder(tx *gorm.DB, port int, lacksRead bool) (*models.LocalForward, string, error) {
 	var holder models.LocalForward
 
 	err := tx.Where("local_port = ?", port).First(&holder).Error
@@ -65,14 +65,14 @@ func localForwardHolder(tx *gorm.DB, port int) (*models.LocalForward, string, er
 		return nil, "", err
 	}
 
-	owner := strconv.FormatUint(uint64(holder.HostID), 10)
+	address := ""
 
 	var host models.Host
 	if tx.First(&host, holder.HostID).Error == nil {
-		owner = host.Address
+		address = host.Address
 	}
 
-	return &holder, owner, nil
+	return &holder, portHolderName(holder.HostID, address, lacksRead), nil
 }
 
 // checkSocks holds the SOCKS5 fields a Host is to be stored with to the rules
@@ -98,8 +98,9 @@ func checkSocks(host *models.Host) *refusal {
 // what else on this machine it must not meet: the port of this server, stored
 // or running, the proxy of another Host and a local forward. It is
 // localPortRefused seen from the other side, and a non-nil error is a failed
-// read in the same way.
-func socksPortRefused(tx *gorm.DB, id uint, port int, apiPort int, runningPort int) (*refusal, error) {
+// read in the same way. lacksRead is whether the request came with a token
+// made without read, which the Host in the way is named to by its id alone.
+func socksPortRefused(tx *gorm.DB, id uint, port int, apiPort int, runningPort int, lacksRead bool) (*refusal, error) {
 	socksPort := strconv.Itoa(port)
 
 	if isAPIPort(port, apiPort, runningPort) {
@@ -113,10 +114,10 @@ func socksPortRefused(tx *gorm.DB, id uint, port int, apiPort int, runningPort i
 	}
 	if other != nil {
 		return refuse(http.StatusConflict, errHostSocksPortTaken,
-			errorArgs{"socks_port": socksPort, "host": other.Address}), nil
+			errorArgs{"socks_port": socksPort, "host": portHolderName(other.ID, other.Address, lacksRead)}), nil
 	}
 
-	forward, owner, err := localForwardHolder(tx, port)
+	forward, owner, err := localForwardHolder(tx, port, lacksRead)
 	if err != nil {
 		return nil, err
 	}

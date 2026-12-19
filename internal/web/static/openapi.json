@@ -571,7 +571,7 @@
                         }
                     },
                     "409": {
-                        "description": "Another Host is registered on the address and SSH port, the addresses compared without regard to case or to how an IP address is written, or socks_port is the port of this server, of the SOCKS5 proxy of another Host or of a local forward",
+                        "description": "Another Host is registered on the address and SSH port, the addresses compared without regard to case or to how an IP address is written, or socks_port is the port of this server, of the SOCKS5 proxy of another Host or of a local forward. A token made without the read scope is told the Host that opens the port by its id alone, in error_args.host",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -832,7 +832,7 @@
                         }
                     },
                     "409": {
-                        "description": "The address or the SSH port is changed to the two another Host is registered on, the addresses compared without regard to case or to how an IP address is written, or the SOCKS5 proxy is switched on or moved to the port of this server, of the SOCKS5 proxy of another Host or of a local forward",
+                        "description": "The address or the SSH port is changed to the two another Host is registered on, the addresses compared without regard to case or to how an IP address is written, or the SOCKS5 proxy is switched on or moved to the port of this server, of the SOCKS5 proxy of another Host or of a local forward. A token made without the read scope is told the Host that opens the port by its id alone, in error_args.host",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -894,7 +894,7 @@
                         }
                     },
                     "409": {
-                        "description": "The Host is on the jump route of other Hosts",
+                        "description": "The Host is on the jump route of other Hosts. A token made without the read scope is told those Hosts by their ids alone: error_args.hosts carries the ids, and address and port of data are empty",
                         "schema": {
                             "allOf": [
                                 {
@@ -1152,7 +1152,7 @@
                         }
                     },
                     "409": {
-                        "description": "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server",
+                        "description": "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server. A token made without the read scope is told the Host of the SOCKS5 proxy by its id alone, in error_args.host",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -1287,7 +1287,7 @@
                         }
                     },
                     "409": {
-                        "description": "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server",
+                        "description": "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server. A token made without the read scope is told the Host of the SOCKS5 proxy by its id alone, in error_args.host",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -1632,7 +1632,7 @@
                         }
                     },
                     "409": {
-                        "description": "The api_port of the file is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored",
+                        "description": "The api_port of the file is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored. A token made without the read scope is told the Host in the way by its id alone, in error_args.host and in data, and of a local forward not where it reaches: error_args.target carries a phrase in its place, named by error_args.target_code, and host_address, target_address and target_port of data are empty",
                         "schema": {
                             "allOf": [
                                 {
@@ -2517,7 +2517,7 @@
                         }
                     },
                     "409": {
-                        "description": "api_port is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored",
+                        "description": "api_port is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored. A token made without the read scope is told the Host in the way by its id alone, in error_args.host and in data, and of a local forward not where it reaches: error_args.target carries a phrase in its place, named by error_args.target_code, and host_address, target_address and target_port of data are empty",
                         "schema": {
                             "allOf": [
                                 {
