@@ -2070,8 +2070,7 @@ func (t *SSHTunnel) Stop(m *Manager) error {
 	t.client = nil
 	t.clientMu.Unlock()
 
-	err := m.db.Where("host_id = ? and sp_id = ?", t.HostID, t.SPID).
-		Delete(&models.Tunnel{}).Error
+	err := m.deleteTunnelRow(*t.HostID, *t.SPID)
 	if err != nil {
 		return fmt.Errorf("failed to delete tunnel: %w", err)
 	}

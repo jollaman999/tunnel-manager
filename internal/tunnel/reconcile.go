@@ -351,6 +351,8 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 	wait := m.newStopWait()
 	wait.cancel = ctx.Done()
 
+	m.deleteLeftTunnelRows(&result)
+
 	hostByID, err := m.hostsByID()
 	if err != nil {
 		return result, err

@@ -174,6 +174,13 @@ type Manager struct {
 	// it, since the row is what the stop deletes and the start may yet fail.
 	starting map[string]chan struct{}
 
+	// rowsLeft holds, under m.mu, the tunnels whose stop could not delete
+	// their row, by the same key. The tunnel is out of m.tunnels by then, and
+	// nothing else looks at the row again until the process starts over, so it
+	// would go on reading as the connection it last was. Every reconcile pass
+	// deletes these rows again first (deleteLeftTunnelRows).
+	rowsLeft map[string]tunnelRef
+
 	// signers holds the private key of every Host as it was last read, so
 	// that the key is read once rather than once for every connection made
 	// with it. What is kept and when it is read again is at signerCache.
@@ -377,6 +384,7 @@ func NewManager(db *gorm.DB, logger *zap.Logger, cipher *crypto.Cipher, monitori
 		tunnels:               make(map[string]*SSHTunnel),
 		stopping:              make(map[string]chan struct{}),
 		starting:              make(map[string]chan struct{}),
+		rowsLeft:              make(map[string]tunnelRef),
 		logger:                logger,
 		cipher:                cipher,
 		monitoringIntervalSec: monitoringIntervalSec,
@@ -1419,7 +1427,7 @@ func (m *Manager) stopTunnel(hostID uint, spID uint, wait *stopWait) error {
 		return err
 	}
 
-	err = s.tunnel.Stop(m)
+	err = m.stopTaken(s)
 
 	m.waitForStarts([]*stoppingTunnel{s}, wait)
 	m.letGo(s)
@@ -1462,7 +1470,7 @@ func (m *Manager) stopTunnels(refs []tunnelRef, wait *stopWait) []error {
 
 		stopped = append(stopped, s)
 
-		err = s.tunnel.Stop(m)
+		err = m.stopTaken(s)
 		if err != nil {
 			errs[i] = fmt.Errorf("failed to stop tunnel: %w", err)
 		}
@@ -1540,7 +1548,8 @@ func (w *stopWait) forEnd(ended <-chan struct{}) bool {
 
 // stoppingTunnel is a tunnel StopTunnel has taken out of m.tunnels, with the
 // key it is marked under in m.stopping and the channel closed when it is let
-// go.
+// go. deleteLeftTunnelRows marks a key the same way for a row whose tunnel is
+// gone, and tunnel is nil then.
 type stoppingTunnel struct {
 	hostID  uint
 	spID    uint
@@ -1589,6 +1598,84 @@ func (m *Manager) letGo(s *stoppingTunnel) {
 	delete(m.stopping, s.key)
 	m.mu.Unlock()
 	close(s.stopped)
+}
+
+// stopTaken stops a tunnel takeTunnel took out of m.tunnels. Stop fails only
+// when the row of the tunnel could not be deleted, and the row is then left to
+// the next reconcile pass. It is recorded while the key is still marked in
+// m.stopping, so no start under the key can have made a row of its own yet.
+func (m *Manager) stopTaken(s *stoppingTunnel) error {
+	err := s.tunnel.Stop(m)
+	if err != nil {
+		m.mu.Lock()
+		m.rowsLeft[s.key] = tunnelRef{hostID: s.hostID, spID: s.spID}
+		m.mu.Unlock()
+	}
+
+	return err
+}
+
+// deleteTunnelRow deletes the row of the tunnel under the Host and the service
+// port.
+func (m *Manager) deleteTunnelRow(hostID uint, spID uint) error {
+	return m.db.Where("host_id = ? and sp_id = ?", hostID, spID).
+		Delete(&models.Tunnel{}).Error
+}
+
+// deleteLeftTunnelRows deletes again the rows the stops of their tunnels could
+// not delete (stopTaken). A reconcile pass calls it before it reads anything,
+// so a tunnel the pass starts again under one of the keys makes a row of its
+// own rather than taking over the one left, with the status it last had.
+//
+// The row is the one a start under the same key makes, so it is deleted the
+// way StopTunnel deletes it: the key is marked in m.stopping under m.mu, which
+// StartTunnel waits on before it registers, and the delete runs with m.mu let
+// go. A key a tunnel is registered under is not marked. A running tunnel made
+// its row after the stop that left it, and the row is that tunnel's, so it is
+// no longer left. A tunnel still being started may yet fail to make its row,
+// which leaves the old one, so its key is tried again at the next pass. A key
+// marked by a stop that has not finished is tried again at the next pass too.
+func (m *Manager) deleteLeftTunnelRows(result *ReconcileResult) {
+	var marked []*stoppingTunnel
+
+	m.mu.Lock()
+	for key, ref := range m.rowsLeft {
+		if _, starting := m.starting[key]; starting {
+			continue
+		}
+
+		if _, running := m.tunnels[key]; running {
+			delete(m.rowsLeft, key)
+			continue
+		}
+
+		if _, stopping := m.stopping[key]; stopping {
+			continue
+		}
+
+		s := &stoppingTunnel{hostID: ref.hostID, spID: ref.spID, key: key, stopped: make(chan struct{})}
+		m.stopping[key] = s.stopped
+		marked = append(marked, s)
+	}
+	m.mu.Unlock()
+
+	for _, s := range marked {
+		err := m.deleteTunnelRow(s.hostID, s.spID)
+		if err != nil {
+			m.logger.Error("failed to stop tunnel",
+				logid.TunnelStopFailed.Field(),
+				zap.Error(fmt.Errorf("failed to delete tunnel: %w", err)),
+				zap.Uint("host_id", s.hostID),
+				zap.Uint("sp_id", s.spID))
+			result.Failed++
+		} else {
+			m.mu.Lock()
+			delete(m.rowsLeft, s.key)
+			m.mu.Unlock()
+		}
+
+		m.letGo(s)
+	}
 }
 
 // waitForStarts waits for the Start of every tunnel given to return, out of
@@ -1711,7 +1798,7 @@ func (m *Manager) StopAllTunnels() {
 
 		stopped = append(stopped, s)
 
-		err = s.tunnel.Stop(m)
+		err = m.stopTaken(s)
 		if err != nil {
 			m.logger.Error("failed to stop tunnel",
 				logid.TunnelStopFailed.Field(),
