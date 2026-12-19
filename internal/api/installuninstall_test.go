@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/install"
+	"github.com/jollaman999/tunnel-manager/internal/models"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 	"go.uber.org/zap"
@@ -310,5 +312,127 @@ func TestAnInstallAfterTheUninstallIsRefusedOnTheRoute(t *testing.T) {
 
 	if got := started.Load(); got != 0 {
 		t.Errorf("an install was started %d times after the uninstall, want none", got)
+	}
+}
+
+// installRouterToken is the API token the install route tests send. It carries
+// the operations scope, which is what opens the install to a token.
+const installRouterToken = apiTokenPrefix + "install-route-test-token" // hook:allow
+
+// failingReads makes every read of one table fail while a table is named,
+// which is what a read of the database an uninstall has closed under it looks
+// like from the middleware. Nothing fails while it names none.
+type failingReads struct {
+	table atomic.Value
+}
+
+func newFailingReads(t *testing.T, db *gorm.DB) *failingReads {
+	t.Helper()
+
+	f := &failingReads{}
+	f.table.Store("")
+
+	err := db.Callback().Query().Before("gorm:query").Register("test:failing_reads", func(tx *gorm.DB) {
+		if name, _ := f.table.Load().(string); name != "" && tx.Statement.Table == name {
+			_ = tx.AddError(errors.New("sql: database is closed"))
+		}
+	})
+	if err != nil {
+		t.Fatalf("failed to register the failing read: %v", err)
+	}
+
+	return f
+}
+
+// TestAnInstallTheMiddlewareLetThroughBeforeTheCloseIsRefusedAsUnderWay is a
+// press on Install that was looked at a moment before an uninstall took its
+// place, and whose read of the database came after that one closed it. The
+// read fails because of the uninstall and not on its own, so the answer is the
+// conflict of the Update screen, whether the press came on a session or with
+// a token and whichever of the token and the account the read was of. Nothing
+// is installed either way.
+func TestAnInstallTheMiddlewareLetThroughBeforeTheCloseIsRefusedAsUnderWay(t *testing.T) {
+	db := updateAccountDB(t)
+
+	err := db.AutoMigrate(&models.APIToken{})
+	if err != nil {
+		t.Fatalf("failed to migrate the tokens: %v", err)
+	}
+
+	err = db.Create(&models.APIToken{Name: "script", Hash: hashAPIToken(installRouterToken),
+		Scopes: TokenScopeOperations}).Error
+	if err != nil {
+		t.Fatalf("failed to write the token: %v", err)
+	}
+
+	up, started := newInstallingHandler(t, db)
+
+	var looked atomic.Int32
+
+	authHandler := NewAuthHandler(db, zap.NewNop(), filepath.Join(t.TempDir(), "initial"))
+	authHandler.WatchUninstall(func() bool {
+		return looked.Add(1) > 1
+	})
+
+	e := echo.New()
+	e.Use(middleware.Recover())
+
+	g := e.Group("/api")
+	g.Use(authHandler.RequireSession())
+	g.POST("/login", authHandler.Login)
+	g.POST("/update/install", up.InstallUpdate)
+
+	cookies := csrfLoginCookies(t, e, loginBody(t, "operator", hostKeyAccountPassword))
+	body := `{"password":"` + hostKeyAccountPassword + `"}`
+
+	withToken := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/update/install", strings.NewReader(body))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		req.Header.Set(echo.HeaderAuthorization, bearerScheme+" "+installRouterToken)
+
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		return rec
+	}
+
+	withSession := func() *httptest.ResponseRecorder {
+		return do(e, http.MethodPost, "/api/update/install", body, cookies...)
+	}
+
+	reads := newFailingReads(t, db)
+
+	for _, sent := range []struct {
+		name  string
+		table string
+		send  func() *httptest.ResponseRecorder
+	}{
+		{"on the session, with the account read failing", "user", withSession},
+		{"with a token, with the token read failing", "api_tokens", withToken},
+		{"with a token, with the account read failing", "user", withToken},
+	} {
+		looked.Store(0)
+		reads.table.Store(sent.table)
+
+		rec := sent.send()
+
+		reads.table.Store("")
+
+		if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != errUpdateUninstallRunning {
+			t.Errorf("POST /api/update/install %s = %d (%s), want %d with error_code %q", sent.name,
+				rec.Code, rec.Body.String(), http.StatusConflict, errUpdateUninstallRunning)
+		}
+	}
+
+	looked.Store(1)
+
+	rec := withToken()
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != errUpdateUninstallRunning {
+		t.Errorf("POST /api/update/install with a token while an uninstall is under way = %d (%s), "+
+			"want %d with error_code %q", rec.Code, rec.Body.String(), http.StatusConflict, errUpdateUninstallRunning)
+	}
+
+	if got := started.Load(); got != 0 {
+		t.Errorf("an install was started %d times beside the uninstall, want none", got)
 	}
 }

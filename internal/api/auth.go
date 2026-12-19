@@ -517,6 +517,25 @@ func (h *AuthHandler) installDuringUninstall(c *echo.Context) bool {
 	return h.uninstallUnderWay()
 }
 
+// uninstallConflict is the error_code a request is answered with, under the
+// conflict, when it is one that uninstallRunning or installDuringUninstall
+// finds, and empty when it is not. The middleware asks it before any
+// credential is read, and again where a read of the session's account or of
+// the token failed, whichever credential the request carries: an uninstall
+// that took its place after the first look can have closed the database under
+// that read, which did not fail on its own then.
+func (h *AuthHandler) uninstallConflict(c *echo.Context) errorCode {
+	if h.uninstallRunning(c) {
+		return errUninstallRunning
+	}
+
+	if h.installDuringUninstall(c) {
+		return errUpdateUninstallRunning
+	}
+
+	return ""
+}
+
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
@@ -1057,12 +1076,8 @@ func (h *AuthHandler) RequireSession() echo.MiddlewareFunc {
 			// An uninstall behind one that is under way is answered before
 			// any credential is read, and so is the install of an update.
 			// uninstallRunning says why.
-			if h.uninstallRunning(c) {
-				return failure(c, http.StatusConflict, errUninstallRunning)
-			}
-
-			if h.installDuringUninstall(c) {
-				return failure(c, http.StatusConflict, errUpdateUninstallRunning)
+			if code := h.uninstallConflict(c); code != "" {
+				return failure(c, http.StatusConflict, code)
 			}
 
 			// A request that brings an API token is served on the token alone,
@@ -1102,12 +1117,8 @@ func (h *AuthHandler) RequireSession() echo.MiddlewareFunc {
 				// An uninstall that took its place after the check above can
 				// have closed the database under this read. The read did not
 				// fail on its own then, and the answer is the conflict.
-				if h.uninstallRunning(c) {
-					return failure(c, http.StatusConflict, errUninstallRunning)
-				}
-
-				if h.installDuringUninstall(c) {
-					return failure(c, http.StatusConflict, errUpdateUninstallRunning)
+				if code := h.uninstallConflict(c); code != "" {
+					return failure(c, http.StatusConflict, code)
 				}
 
 				h.logger.Error("failed to read the account", logid.AccountReadFailed.Field(), zap.Error(err))
