@@ -798,7 +798,7 @@ tunnel-manager 가 쓰는 나머지 전부가 그 파일이 있는 디렉터리�
 파일이나 읽게 하는 통로가 됩니다.
 
 **둘 다 tunnel-manager 가 다른 것을 담아 두는 파일을 가리킬 수 없습니다.** 데이터베이스 파일, 그
-`-wal`, `-shm`, `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, 그리고 둘 중 다른 쪽입니다. 비교는 대소문자를
+`-wal`, `-shm`, `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, `logs/update-install.log`, 그리고 둘 중 다른 쪽입니다. 비교는 대소문자를
 무시하고 `./x` 와 `x` 를 같은 파일로 읽으며, 데이터베이스 파일은 기본값이 아니라 `-db` 가
 가리키는 파일입니다. 로거는 키를 읽기 전에 열리므로, 로그 파일이 키 파일을 가리키면 로그가
 키에 써지고 다음 기동은 읽을 수 없는 키에서 멈춥니다.
@@ -815,6 +815,24 @@ tunnel-manager 가 쓰는 나머지 전부가 그 파일이 있는 디렉터리�
 `tunnel-manager.db::$DATA` 는 모두 데이터베이스 파일을 엽니다. Linux 와 macOS 에서는 그것들이
 별개의 이름이라 그대로 받습니다. Windows 에서 가져온 파일에 그런 경로가 들어 있으면 그 자리에
 기본값을 저장하고, `items` 에 `import.reason.path_windows_name` 으로 알립니다.
+
+**키 파일은 로거가 지난 로그 파일로 보는 이름이어서도 안 됩니다.** 로그 파일이 정해진 크기를 넘으면
+로거는 그 파일을 로그 파일 옆에 로그 파일 이름에서 확장자를 뺀 것, 대시, 시각, 확장자 순서의 이름으로
+넘겨 지난 로그 파일로 남기고(`logs/tunnel-manager-2026-12-19T01-02-03.000.log` 처럼), 압축하면 뒤에
+`.gz` 를 붙입니다.
+로거는 로그 파일을 열 때마다 그런 이름의 파일을 `logging_file_compress`, `logging_file_max_backups`,
+`logging_file_max_age` 대로 압축하거나 너무 많거나 오래됐다고 지웁니다. 키 파일이 그 자리에 있으면
+다음 기동 뒤에 사라지고, 그다음 기동은 새 키를 만든 뒤 저장된 비밀번호에서 멈춥니다. 대소문자는
+무시하며, 로그 파일이 있는 디렉터리로 링크한 디렉터리와 그런 이름으로 가는 링크인 키 파일도 같이
+봅니다. 두 경로 중 어느 쪽을 바꾼 저장이나 가져오기든 거부하며, `reason_code` 는
+`settings.reason.key_file_rotated_log` 이고 로그 파일은 `error_args.log` 에 담깁니다. 로그 파일 옆의
+다른 이름(`logs/tunnel-manager.key` 처럼)은 받습니다.
+
+아직 허용되던 때 키 파일을 `logs/update-install.log` 나 그런 이름에 저장해 둔 설치는, 위의 파일들과
+달리 기동 때 그대로 둡니다. 앞의 것은 systemd 가 띄우지 않은 설치만 비우고 뒤의 것은 위 세 설정이
+정한 만큼만 없애므로, 키가 거기 남아 있는 동안은 그것이 쓰는 키이고, 기본값으로 되돌리면 기동이 새
+키를 만들고 멈추기 때문입니다. 키 파일을 그 자리에서 옮기기
+전까지는 모든 저장이 거부되며, 같은 저장에서 옮겨도 됩니다.
 
 아직 허용되던 때 그런 경로를 저장해 둔 Tunnel Manager 서버는 그 대신 기본값으로 올라오고, 무엇을 무엇으로
 되돌렸는지 알립니다. 로그 파일이 키 파일을 가리키면 되돌리는 쪽은 로그 파일입니다.
@@ -1650,7 +1668,7 @@ Tunnel Manager 서버가 보여주는 언어이고, 언어를 고른 사람은 �
 | `monitoring_interval_sec`, `reconcile_interval_sec` | 1 에서 3600. 이전 버전은 상한이 없었고, 그때 3600 보다 크게 저장된 값은 다음 기동 때 3600 으로 낮춰지며 설정 이름과 이전 값, 새 값이 경고로 로그에 남음. 설정 가져오기도 같은 값을 같은 식으로 낮추고 `items` 에 적음 |
 | `reconnect_max_interval_sec` | 1 에서 3600 |
 | `forward_max_ssh_connections` | 1 에서 8 |
-| `security_key_file`, `logging_file_path` | 비어 있으면 안 되고, 데이터베이스 파일이 있는 디렉터리 아래의 경로여야 함. 절대 경로와 `..` 로 밖으로 나가는 경로는 거부됨. 대소문자를 무시하고, 데이터베이스 파일, 그 `-wal`, `-shm`, `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, 또는 다른 쪽을 가리킬 수 없고, 그 파일들이 아직 없더라도 그 파일들로 가는 링크여서도 안 됨. Windows 에서는 `:` 와 끝이 점이나 공백인 이름도 거부됨. [파일이 어디에 생기나](#파일이-어디에-생기나) 참조 |
+| `security_key_file`, `logging_file_path` | 비어 있으면 안 되고, 데이터베이스 파일이 있는 디렉터리 아래의 경로여야 함. 절대 경로와 `..` 로 밖으로 나가는 경로는 거부됨. 대소문자를 무시하고, 데이터베이스 파일, 그 `-wal`, `-shm`, `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, `logs/update-install.log`, 또는 다른 쪽을 가리킬 수 없고, 그 파일들이 아직 없더라도 그 파일들로 가는 링크여서도 안 됨. `security_key_file` 은 로거가 지난 로그 파일로 보는 이름일 수 없음. Windows 에서는 `:` 와 끝이 점이나 공백인 이름도 거부됨. [파일이 어디에 생기나](#파일이-어디에-생기나) 참조 |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic`, `fatal` 중 하나 |
 | `logging_format` | `json` 또는 `console` |
 | `logging_file_max_size` | 0 에서 1048576 (MB). `0` 은 `100` 으로 읽음. 이전 버전은 상한이 없었고, 그때 1048576 보다 크게 저장된 값은 다음 기동 때 1048576 으로 낮춰지며 설정 이름과 이전 값, 새 값이 경고로 로그에 남음. 설정 가져오기도 같은 값을 같은 식으로 낮추고 `items` 에 적음 |

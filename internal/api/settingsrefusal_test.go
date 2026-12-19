@@ -211,6 +211,8 @@ func settingsRefusalCases() []settingsRefusalCase {
 				"would be written into",
 			fileArgs("settings.reason.log_file_names_file", logFileWords, "settings.name.logging_file_path",
 				"keys/tunnel-manager.key", "the encryption key file", "settings.file.security_key_file")},
+		keyFileOnInstallReportCase,
+		keyFileOnRotatedLogCase,
 	}
 
 	// The log file on each file of the installation, so that every file a
@@ -224,6 +226,7 @@ func settingsRefusalCases() []settingsRefusalCase {
 		{"update-install.problem", "the reason a failed update leaves for the Update screen",
 			"settings.file.install_problem"},
 		{"update-check.last", "the time of the last look for a newer release", "settings.file.update_check"},
+		{"logs/update-install.log", "the report of an update install", "settings.file.install_report"},
 	} {
 		cases = append(cases, settingsRefusalCase{"log file on " + file.path,
 			map[string]interface{}{"logging_file_path": file.path},
@@ -249,6 +252,31 @@ func settingsRefusalCases() []settingsRefusalCase {
 
 	return cases
 }
+
+// keyFileOnInstallReportCase is the key file on the report an update install
+// writes when systemd does not start it, which the install empties as it opens
+// it. The next startup then reads a key of no bytes and stops.
+var keyFileOnInstallReportCase = settingsRefusalCase{"key file on the report of an update install",
+	map[string]interface{}{"security_key_file": "logs/update-install.log"},
+	"invalid encryption key file path: logs/update-install.log. It names the report of an update install, " +
+		"which the key would be read from and written into",
+	fileArgs("settings.reason.key_file_names_file", keyFileWords, "settings.name.security_key_file",
+		"logs/update-install.log", "the report of an update install", "settings.file.install_report")}
+
+// keyFileOnRotatedLogCase is the key file under a name the rotation of the log
+// file takes for a rotated log, which the logger compresses or removes when the
+// next startup opens it, so that the startup after it makes a new key.
+var keyFileOnRotatedLogCase = settingsRefusalCase{"key file on a rotated log",
+	map[string]interface{}{"security_key_file": "logs/tunnel-manager-2000-01-01T00-00-00.000.log"},
+	"invalid encryption key file path: logs/tunnel-manager-2000-01-01T00-00-00.000.log. The rotation of the " +
+		"log file logs/tunnel-manager.log takes it for a log file it rotated, and compresses or removes it",
+	map[string]string{
+		"reason_code":  "settings.reason.key_file_rotated_log",
+		"value":        "logs/tunnel-manager-2000-01-01T00-00-00.000.log",
+		"setting":      keyFileWords,
+		"setting_code": "settings.name.security_key_file",
+		"log":          "logs/tunnel-manager.log",
+	}}
 
 func bodyOf(t *testing.T, body map[string]interface{}) string {
 	t.Helper()
@@ -365,6 +393,8 @@ func TestASettingsImportRefusalNamesItsRule(t *testing.T) {
 				"database file, which the key would be read from and written into",
 			fileArgs("settings.reason.key_file_names_file", keyFileWords, "settings.name.security_key_file",
 				"tunnel-manager.db-wal", "the write-ahead log of the database file", "settings.file.database_wal")},
+		keyFileOnInstallReportCase,
+		keyFileOnRotatedLogCase,
 		{"UI language", map[string]interface{}{"ui_default_language": "xx"},
 			"invalid UI language: xx",
 			map[string]string{"reason_code": "settings.reason.ui_language_unsupported", "value": "xx"}},

@@ -351,7 +351,7 @@ func installReportPath(databaseFile string, apart bool) string {
 		return "the journal"
 	}
 
-	return filepath.Join(filepath.Dir(databaseFile), "logs", "update-install.log")
+	return filepath.Join(filepath.Dir(databaseFile), settings.InstallReportFile)
 }
 
 // installProblemPath is where an install this service started leaves why it

@@ -420,6 +420,7 @@ var (
 	ErrKeyFileReachesFile = errors.New("a key file path that is another name of a file of the installation")
 	ErrLogFileNamesFile   = errors.New("a log file path that names a file of the installation")
 	ErrLogFileReachesFile = errors.New("a log file path that is another name of a file of the installation")
+	ErrKeyFileRotatedLog  = errors.New("a key file path that the log rotation takes for a rotated log file")
 )
 
 // pathRefused is a refusal of one of the two path settings, written with the
@@ -581,14 +582,27 @@ const installProblemFileName = "update-install.problem"
 // look, so a key or a log kept there would be replaced by a time at the next.
 const updateCheckFileName = "update-check.last"
 
+// InstallReportFile is where an install started by the Update screen or the
+// update loop as a plain child of the service, rather than handed to systemd,
+// writes what it says, read against the directory the database file is in. The
+// service opens it afresh and empty before every such install, so a key or a
+// log kept there would be emptied by the next one. The service opens the report
+// under this name, so the name a setting is refused for is the file that is
+// emptied.
+const InstallReportFile = "logs/update-install.log"
+
 // installFile is a file this installation keeps beside the database file under
 // a name no setting chooses, together with the words it is named by in a
 // refusal and the name a refusal carries beside those words, which does not
 // change when the English does.
+//
+// keyKept marks a file RepairPaths leaves a stored key file on, which
+// keyRepaired explains.
 type installFile struct {
-	name string
-	what string
-	id   string
+	name    string
+	what    string
+	id      string
+	keyKept bool
 }
 
 // installFiles lists the files beside the database file that a path setting
@@ -608,7 +622,22 @@ func installFiles(databaseFile string) []installFile {
 		{name: installProblemFileName, what: "the reason a failed update leaves for the Update screen",
 			id: "install_problem"},
 		{name: updateCheckFileName, what: "the time of the last look for a newer release", id: "update_check"},
+		{name: InstallReportFile, what: "the report of an update install", id: "install_report", keyKept: true},
 	}
+}
+
+// keyRepaired says whether RepairPaths puts a stored key file that names file,
+// or opens it under another name, back to its default.
+//
+// The report of an update install is the one it does not. The startup neither
+// empties nor removes it, and an install that systemd starts does not write it
+// at all, so a key stored there may well be the key in use still. Put back to
+// the default, the path would have the startup make a new key that opens none
+// of the stored passwords and stop on them, which takes the server away from
+// an installation that was running. Left as it is, the startup reads the key it
+// always read, and a save is refused until the key is moved off the report.
+func keyRepaired(file *installFile) bool {
+	return file != nil && !file.keyKept
 }
 
 // samePath says whether two paths read against the same directory name the
@@ -787,6 +816,80 @@ func installFileReached(path string, databaseFile string) *installFile {
 	return nil
 }
 
+// The timestamp the rotation of the log file puts into the name of a file it
+// rotated, and what it appends to one it compressed afterwards. They are spelled
+// out because lumberjack keeps them unexported
+// (gopkg.in/natefinch/lumberjack.v2@v2.2.1, backupTimeFormat and
+// compressSuffix), as internal/install and the uninstall in internal/api spell
+// them for the files they remove.
+const (
+	rotatedLogTimeFormat     = "2006-01-02T15-04-05.000"
+	rotatedLogCompressSuffix = ".gz"
+)
+
+// isRotatedLogName says whether the rotation of a log file named logName takes
+// name, a file in the same directory, for a file it rotated: the name of the
+// log file without its extension, a dash, a time in rotatedLogTimeFormat and the
+// extension, with rotatedLogCompressSuffix after it or without. The rotation
+// reads the directory whenever the logger opens the file, and compresses what
+// it finds under such a name or removes it as one too many or too old.
+//
+// The case is ignored, the T of the time included, for the reason samePath
+// ignores it: on a file system that takes two spellings for one name, the name
+// the rotation renames a log file to is the file the key is kept in.
+func isRotatedLogName(name string, logName string) bool {
+	extension := filepath.Ext(logName)
+	prefix := strings.TrimSuffix(logName, extension) + "-"
+
+	for _, suffix := range []string{extension, extension + rotatedLogCompressSuffix} {
+		if len(name) < len(prefix)+len(suffix) {
+			continue
+		}
+
+		if !strings.EqualFold(name[:len(prefix)], prefix) || !strings.EqualFold(name[len(name)-len(suffix):], suffix) {
+			continue
+		}
+
+		_, err := time.Parse(rotatedLogTimeFormat, strings.ToUpper(name[len(prefix):len(name)-len(suffix)]))
+		if err == nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+// keyOnRotatedLog says whether the key file, read against dir, is in the
+// directory of the log file under a name the rotation of that log file takes
+// for one it rotated.
+//
+// The names are compared first, which holds for a key that is not written yet.
+// The rotation lists the directory the log file is named in, through whatever
+// links lead to it, and goes by the name of the log file as it is written, so
+// the directory of the log file is followed to where it ends and the key file
+// to the name it ends at as well: a directory linked onto the logs, and a key
+// file that is a link to a rotated name, put the key where the rotation reaches
+// it all the same.
+func keyOnRotatedLog(dir string, keyFile string, logFile string) bool {
+	logName := filepath.Base(logFile)
+
+	if samePath(filepath.Dir(keyFile), filepath.Dir(logFile)) && isRotatedLogName(filepath.Base(keyFile), logName) {
+		return true
+	}
+
+	key, ok := resolvedPath(dir, keyFile)
+	if !ok {
+		return false
+	}
+
+	logDir, ok := resolvedPath(dir, filepath.Dir(logFile))
+	if !ok {
+		return false
+	}
+
+	return samePath(filepath.Dir(key), logDir) && isRotatedLogName(filepath.Base(key), logName)
+}
+
 // ValidateFiles holds the two path settings apart from each other and from the
 // files the installation keeps beside the database file.
 //
@@ -813,6 +916,17 @@ func installFileReached(path string, databaseFile string) *installFile {
 // the same reason the symbolic links on the way are followed to the name they
 // end at whether or not a file is there under it, so a link to the rollback
 // journal is refused while there is no journal.
+//
+// The rotation of the log file is one more thing that writes beside it. A key
+// file under a name the rotation takes for a file it rotated is compressed or
+// removed by the logger the next startup opens, and the startup after it makes
+// a new key that opens none of the stored passwords and stops. It is refused
+// whichever of the two paths put it there, since a log file moved onto the
+// directory and the name of a key reaches it as surely as a key moved beside
+// the log. Only the names the rotation takes are refused, and not the whole
+// directory of the log file: a key kept there under a name of its own is
+// nothing the rotation touches, and an installation that keeps it there would
+// otherwise have every save refused.
 //
 // It expects both paths to have passed Validate.
 func (s *Settings) ValidateFiles(databaseFile string) error {
@@ -854,6 +968,18 @@ func (s *Settings) ValidateFiles(databaseFile string) error {
 		return fileRefused(ErrLogFileReachesFile, logFileSetting, s.LoggingFilePath, keyFile,
 			fmt.Sprintf("invalid %s path: %s. It is another name of the %s, which the log would "+
 				"be written into", logFileSetting, s.LoggingFilePath, keyFileSetting))
+	}
+
+	if keyOnRotatedLog(filepath.Dir(databaseFile), s.SecurityKeyFile, s.LoggingFilePath) {
+		return &SettingError{
+			Rule:   ErrKeyFileRotatedLog,
+			Value:  s.SecurityKeyFile,
+			Values: map[string]string{"setting": keyFileSetting, "log": s.LoggingFilePath},
+			Named:  map[string]string{"setting": settingNames[keyFileSetting]},
+			sentence: fmt.Sprintf("invalid %s path: %s. The rotation of the log file %s takes it for a log "+
+				"file it rotated, and compresses or removes it", keyFileSetting, s.SecurityKeyFile,
+				s.LoggingFilePath),
+		}
 	}
 
 	return nil
@@ -1657,6 +1783,15 @@ func SealLegacyAlertColumns(db *gorm.DB, cipher *crypto.Cipher) (bool, error) {
 // stored passwords stops the startup, and the line this writes says which path
 // was dropped.
 //
+// A key file is not put back where the key in it may still be the key in use:
+// on the report of an update install (keyRepaired), which only an install
+// systemd does not start empties, and under a name the rotation of the log file
+// takes for a rotated log, which the rotation compresses or removes only as far
+// as the compress setting and the two bounds on the rotated files say. While
+// the key is there, putting the path back would turn a startup that reads it
+// into one that makes a new key and stops. ValidateFiles still refuses the set,
+// so the next save moves the key off it.
+//
 // The repair is stored and not just held for this process, so that the screen
 // shows the path the server is running on. Only the columns that were repaired
 // are written, so a row that is refused for some other reason is left for Load
@@ -1675,8 +1810,8 @@ func RepairPaths(db *gorm.DB, databaseFile string) ([]Change, error) {
 	dir := filepath.Dir(databaseFile)
 
 	keyFile := stored.SecurityKeyFile
-	if validateDataPath(keyFileSetting, keyFile) != nil || installFileNamed(keyFile, databaseFile) != nil ||
-		installFileReached(keyFile, databaseFile) != nil {
+	if validateDataPath(keyFileSetting, keyFile) != nil || keyRepaired(installFileNamed(keyFile, databaseFile)) ||
+		keyRepaired(installFileReached(keyFile, databaseFile)) {
 		keyFile = defaults.SecurityKeyFile
 	}
 

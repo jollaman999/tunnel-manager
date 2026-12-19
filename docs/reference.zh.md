@@ -712,7 +712,7 @@ Logs 页面又把它的末尾读回来，所以一个能离开那个目录的路
 任何一个文件里写、并读取它能打开的任何一个文件的通道。
 
 **两者都不能指向 tunnel-manager 用来存放别的东西的文件：** 数据库文件，它的 `-wal`、`-shm` 和
-`-journal`，`initial-password`，`install.lock`，`update-install.problem`，`update-check.last`，或者两者中的另一个。比较时忽略大小写，并把 `./x` 和 `x` 当作同一个
+`-journal`，`initial-password`，`install.lock`，`update-install.problem`，`update-check.last`，`logs/update-install.log`，或者两者中的另一个。比较时忽略大小写，并把 `./x` 和 `x` 当作同一个
 文件；数据库文件指的是 `-db` 给的那个文件，不是默认值。日志器在读取密钥之前就打开了，所以指向密钥
 文件的日志文件会写进密钥里，下次启动就会停在一个读不了的密钥上。
 
@@ -725,6 +725,19 @@ Logs 页面又把它的末尾读回来，所以一个能离开那个目录的路
 `tunnel-manager.db.`、`tunnel-manager.db ` 和 `tunnel-manager.db::$DATA` 打开的都是数据库文件。
 在 Linux 和 macOS 上，它们是各自独立的名字，照常接受。在 Windows 上导入的文件里如果带着这样的
 路径，会改存默认值，并在 `items` 里以 `import.reason.path_windows_name` 说明。
+
+**密钥文件也不能是日志轮转当作轮转后文件的名字。** 轮转把轮转后的文件留在日志文件旁边，名字是日志
+文件名去掉扩展名、一个连字符、时间和扩展名（例如 `logs/tunnel-manager-2026-12-19T01-02-03.000.log`），
+压缩后再加上 `.gz`。日志器每次打开日志文件时，都会按 `logging_file_compress`、
+`logging_file_max_backups` 和 `logging_file_max_age` 压缩这种名字的文件，或者因为太多、太旧把它删掉。
+密钥文件放在那里，下次启动之后就没了，再下一次启动会新建一把密钥，然后停在已存的密码上。比较时忽略
+大小写，链接到日志文件所在目录的目录、以及指向这种名字的链接密钥文件也一样算。不管保存或导入改的是
+两个路径中的哪一个都会被拒绝，`reason_code` 是 `settings.reason.key_file_rotated_log`，日志文件在
+`error_args.log` 里。日志文件旁边的其他名字（例如 `logs/tunnel-manager.key`）照常接受。
+
+在还接受的时候把密钥文件存成 `logs/update-install.log` 或这种名字的安装，和上面那些文件不同，启动时
+保持原样：前者只有不由 systemd 启动的安装才会清空，后者只按上面三个设置被处理，所以密钥还在那里时
+它就是正在用的密钥，换回默认值会让启动新建一把密钥然后停下。在把密钥文件移走之前，每次保存都会被拒绝，可以在同一次保存里移走。
 
 在还接受这种路径的时候存过一个的 Tunnel Manager 服务器，改用默认值启动，并说明它把什么换成了什么。日志文件指向
 密钥文件时，被换回去的是日志文件：
@@ -1461,7 +1474,7 @@ Settings 页面。同样的值通过 `GET /api/settings` 和 `PUT /api/settings`
 | `monitoring_interval_sec`、`reconcile_interval_sec` | 1 到 3600。以前的版本没有上限，那时存下的大于 3600 的值会在下次启动时降到 3600，并在日志里留下一条警告，写明设置名和前后两个值。设置导入也会这样降低这类值，并列在 `items` 里 |
 | `reconnect_max_interval_sec` | 1 到 3600 |
 | `forward_max_ssh_connections` | 1 到 8 |
-| `security_key_file`、`logging_file_path` | 不能为空，而且要是数据库文件所在的目录底下的路径：绝对路径和用 `..` 爬出去的路径都会被拒绝。两者都不能指向数据库文件、它的 `-wal`、`-shm` 或 `-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`，或者另一个，比较时忽略大小写，也不能是指向这些文件的链接，不管它们现在是否存在。在 Windows 上，`:` 和以点或空格结尾的名字也会被拒绝。见[文件放在哪里](#文件放在哪里) |
+| `security_key_file`、`logging_file_path` | 不能为空，而且要是数据库文件所在的目录底下的路径：绝对路径和用 `..` 爬出去的路径都会被拒绝。两者都不能指向数据库文件、它的 `-wal`、`-shm` 或 `-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、`logs/update-install.log`，或者另一个，比较时忽略大小写，也不能是指向这些文件的链接，不管它们现在是否存在。`security_key_file` 也不能是日志轮转当作轮转后文件的名字。在 Windows 上，`:` 和以点或空格结尾的名字也会被拒绝。见[文件放在哪里](#文件放在哪里) |
 | `logging_level` | `debug`、`info`、`warn`、`error`、`dpanic`、`panic` 或 `fatal` |
 | `logging_format` | `json` 或 `console` |
 | `logging_file_max_size` | 0 到 1048576（MB），`0` 按 `100` 计。以前的版本没有上限，那时存下的大于 1048576 的值会在下次启动时降到 1048576，并在日志里留下一条警告，写明设置名和前后两个值。设置导入也会这样降低这类值，并列在 `items` 里 |

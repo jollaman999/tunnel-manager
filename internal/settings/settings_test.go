@@ -1034,6 +1034,9 @@ func TestValidateFilesRefusesAPathOnAFileOfTheInstallation(t *testing.T) {
 		"./Update-Install.Problem",
 		"update-check.last",
 		"./Update-Check.Last",
+		"logs/update-install.log",
+		"./Logs/Update-Install.LOG",
+		"keys/../logs//update-install.log",
 	}
 
 	for _, file := range files {
@@ -1105,6 +1108,86 @@ func TestValidateFilesAcceptsPathsOfTheirOwn(t *testing.T) {
 		{"tunnel-manager.db.key", "tunnel-manager.db-wal.log"},
 		{"keys/initial-password", "initial-password.log"},
 		{"keys/tunnel-manager.key", "keys/tunnel-manager.key.log"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.key+" "+c.log, func(t *testing.T) {
+			s := Defaults()
+			s.SecurityKeyFile = c.key
+			s.LoggingFilePath = c.log
+
+			err := s.ValidateFiles(testDatabaseFile)
+			if err != nil {
+				t.Errorf("ValidateFiles refused key %q and log %q: %v", c.key, c.log, err)
+			}
+		})
+	}
+}
+
+// TestValidateFilesRefusesTheKeyOnARotatedLog is the key file under a name the
+// rotation of the log file takes for one of the files it rotated: the log file
+// without its extension, a dash, the time of the rotation and the extension,
+// with .gz after it once it is compressed, in the directory of the log file. The
+// logger opened at the next startup compresses such a file or removes it as too
+// old, and the startup after that makes a new key that opens none of the stored
+// passwords. The spellings are the ones that reach that name: a different case,
+// a ./ and a .. on the way, a doubled separator, and a log file moved onto the
+// directory and the name of a key that was already there.
+func TestValidateFilesRefusesTheKeyOnARotatedLog(t *testing.T) {
+	cases := []struct{ key, log string }{
+		{"logs/tunnel-manager-2000-01-01T00-00-00.000.log", "logs/tunnel-manager.log"},
+		{"logs/tunnel-manager-2000-01-01T00-00-00.000.log.gz", "logs/tunnel-manager.log"},
+		{"logs/tunnel-manager-2999-12-31T23-59-59.999.log", "logs/tunnel-manager.log"},
+		{"Logs/Tunnel-Manager-2000-01-01t00-00-00.000.LOG", "logs/tunnel-manager.log"},
+		{"LOGS/TUNNEL-MANAGER-2000-01-01T00-00-00.000.LOG.GZ", "logs/tunnel-manager.log"},
+		{"./logs/../logs//tunnel-manager-2000-01-01T00-00-00.000.log", "logs/tunnel-manager.log"},
+		{"keys/../logs/tunnel-manager-2000-01-01T00-00-00.000.log.gz", "./logs/tunnel-manager.log"},
+		{"keys/k-2000-01-01T00-00-00.000.key", "keys/k.key"},
+		{"app-2000-01-01T00-00-00.000.log", "app.log"},
+		{"logs/app-2000-01-01T00-00-00.000", "logs/app"},
+		{"logs/app-2000-01-01T00-00-00.000.gz", "logs/app"},
+		{"logs/a.b-2000-01-01T00-00-00.000.c", "logs/a.b.c"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.key+" "+c.log, func(t *testing.T) {
+			s := Defaults()
+			s.SecurityKeyFile = c.key
+			s.LoggingFilePath = c.log
+
+			if err := s.Validate(); err != nil {
+				t.Fatalf("Validate refused the set, so the case is not about the files: %v", err)
+			}
+
+			err := s.ValidateFiles(testDatabaseFile)
+
+			var refusal *SettingError
+			if !errors.As(err, &refusal) {
+				t.Fatalf("ValidateFiles let the key %q through beside the log %q: %v", c.key, c.log, err)
+			}
+			if refusal.Value != c.key || refusal.Named["setting"] != "security_key_file" ||
+				refusal.Values["log"] != c.log || !strings.Contains(err.Error(), "rotat") {
+				t.Errorf("ValidateFiles refused the set as %+v: %v", refusal, err)
+			}
+		})
+	}
+}
+
+// TestValidateFilesAcceptsAKeyBesideTheLog is the other half. A key in the
+// directory of the log file under a name the rotation does not take is a file
+// of its own, and so is a rotated name of the log in another directory, or of
+// another log, or one whose time does not read as the rotation writes it.
+func TestValidateFilesAcceptsAKeyBesideTheLog(t *testing.T) {
+	cases := []struct{ key, log string }{
+		{"logs/tunnel-manager.key", "logs/tunnel-manager.log"},
+		{"logs/tunnel-manager-old.log", "logs/tunnel-manager.log"},
+		{"logs/tunnel-manager-2000-01-01T00-00-00.log", "logs/tunnel-manager.log"},
+		{"logs/tunnel-manager-2000-01-01T00-00-00.000.key", "logs/tunnel-manager.log"},
+		{"logs/tunnel-manager-2000-01-01T00-00-00.000.log.zip", "logs/tunnel-manager.log"},
+		{"logs/other-2000-01-01T00-00-00.000.log", "logs/tunnel-manager.log"},
+		{"keys/tunnel-manager-2000-01-01T00-00-00.000.log", "logs/tunnel-manager.log"},
+		{"logs/old/tunnel-manager-2000-01-01T00-00-00.000.log", "logs/tunnel-manager.log"},
+		{"tunnel-manager-2000-01-01T00-00-00.000.log", "logs/tunnel-manager.log"},
 	}
 
 	for _, c := range cases {
@@ -1557,6 +1640,82 @@ func TestRepairPathsPutsAPathOnAFileOfTheInstallationBackToItsDefault(t *testing
 			err = reloaded.ValidateFiles(testDatabaseFile)
 			if err != nil {
 				t.Errorf("the repaired set is still refused: %v", err)
+			}
+		})
+	}
+}
+
+// TestRepairPathsLeavesAKeyThatMayStillBeTheKeyInUse is the installation that
+// stored its key on the report of an update install, or on a name the rotation
+// of the log file takes for a rotated log, while either was accepted. Neither
+// file is emptied or removed by the startup itself, so the key there is still
+// the one the stored passwords open with, and a key path put back to its
+// default would have the startup make a new key that opens none of them. The
+// startup comes up on the path as it was, as it did before the save refused it;
+// a log file on the report is a log like any other, and goes back to its
+// default the way a log on any other file of the installation does.
+func TestRepairPathsLeavesAKeyThatMayStillBeTheKeyInUse(t *testing.T) {
+	defaults := Defaults()
+
+	cases := []struct {
+		name     string
+		key, log string
+		want     []Change
+	}{
+		{
+			name: "the key on the report of an update install",
+			key:  "logs/update-install.log",
+			log:  defaults.LoggingFilePath,
+		},
+		{
+			name: "the key on a rotated log",
+			key:  "logs/tunnel-manager-2000-01-01T00-00-00.000.log",
+			log:  defaults.LoggingFilePath,
+		},
+		{
+			name: "the log on the report of an update install",
+			key:  defaults.SecurityKeyFile,
+			log:  "./Logs/update-install.log",
+			want: []Change{{Name: "logging.file.path", From: "./Logs/update-install.log",
+				To: defaults.LoggingFilePath}},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			db := newDB(t)
+
+			_, err := Load(db)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+
+			storeByHand(t, db, map[string]interface{}{
+				"security_key_file": c.key,
+				"logging_file_path": c.log,
+			})
+
+			changes, err := RepairPaths(db, testDatabaseFile)
+			if err != nil {
+				t.Fatalf("RepairPaths: %v", err)
+			}
+
+			if len(changes) != len(c.want) {
+				t.Fatalf("RepairPaths reported %+v, want %+v", changes, c.want)
+			}
+			for i := range c.want {
+				if changes[i] != c.want[i] {
+					t.Errorf("RepairPaths reported %+v, want %+v", changes[i], c.want[i])
+				}
+			}
+
+			reloaded, err := Load(db)
+			if err != nil {
+				t.Fatalf("Load after the repair: %v", err)
+			}
+
+			if reloaded.SecurityKeyFile != c.key {
+				t.Errorf("security.key_file = %q after the repair, want %q", reloaded.SecurityKeyFile, c.key)
 			}
 		})
 	}

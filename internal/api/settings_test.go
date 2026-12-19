@@ -1402,6 +1402,8 @@ func TestEveryRuleOfTheSettingsIsNamed(t *testing.T) {
 		func(s *settings.Settings) { s.SecurityKeyFile = "db-link" },
 		func(s *settings.Settings) { s.LoggingFilePath = "update-check.last" },
 		func(s *settings.Settings) { s.LoggingFilePath = "key-link" },
+		func(s *settings.Settings) { s.SecurityKeyFile = "logs/update-install.log" },
+		func(s *settings.Settings) { s.SecurityKeyFile = "logs/tunnel-manager-2000-01-01T00-00-00.000.log.gz" },
 		func(s *settings.Settings) { s.LoggingLevel = "loud" },
 		func(s *settings.Settings) { s.LoggingFormat = "xml" },
 		func(s *settings.Settings) { s.LoggingFileMaxSize = 1048577 },

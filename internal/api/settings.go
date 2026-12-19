@@ -844,7 +844,8 @@ func settingRefused(err error, code errorCode) *refusal {
 // the settings package. Each is the sentence that package writes, with the
 // values in it named: {value} is the value that was refused, {setting} the
 // setting a rule more than one setting is held to was broken on, {what} the
-// file a path names, and {max} the bound a number was held to.
+// file a path names, {log} the log file whose rotation a key file is refused
+// beside, and {max} the bound a number was held to.
 const (
 	textSettingsReasonAPIPortInvalid       textCode = "settings.reason.api_port_invalid"
 	textSettingsReasonIntervalInvalid      textCode = "settings.reason.interval_invalid"
@@ -858,6 +859,7 @@ const (
 	textSettingsReasonKeyFileReachesFile   textCode = "settings.reason.key_file_reaches_file"
 	textSettingsReasonLogFileNamesFile     textCode = "settings.reason.log_file_names_file"
 	textSettingsReasonLogFileReachesFile   textCode = "settings.reason.log_file_reaches_file"
+	textSettingsReasonKeyFileRotatedLog    textCode = "settings.reason.key_file_rotated_log"
 	textSettingsReasonLogLevelInvalid      textCode = "settings.reason.log_level_invalid"
 	textSettingsReasonLogFormatInvalid     textCode = "settings.reason.log_format_invalid"
 	textSettingsReasonLogMaxSizeInvalid    textCode = "settings.reason.log_max_size_invalid"
@@ -896,6 +898,7 @@ const (
 	textSettingsFileInstallLock     textCode = "settings.file.install_lock"
 	textSettingsFileInstallProblem  textCode = "settings.file.install_problem"
 	textSettingsFileUpdateCheck     textCode = "settings.file.update_check"
+	textSettingsFileInstallReport   textCode = "settings.file.install_report"
 	textSettingsFileKeyFile         textCode = "settings.file.security_key_file"
 )
 
@@ -913,6 +916,7 @@ var settingsReasonTexts = map[error]textCode{
 	settings.ErrKeyFileReachesFile:         textSettingsReasonKeyFileReachesFile,
 	settings.ErrLogFileNamesFile:           textSettingsReasonLogFileNamesFile,
 	settings.ErrLogFileReachesFile:         textSettingsReasonLogFileReachesFile,
+	settings.ErrKeyFileRotatedLog:          textSettingsReasonKeyFileRotatedLog,
 	settings.ErrLogLevelInvalid:            textSettingsReasonLogLevelInvalid,
 	settings.ErrLogFormatInvalid:           textSettingsReasonLogFormatInvalid,
 	settings.ErrLogMaxSizeInvalid:          textSettingsReasonLogMaxSizeInvalid,
@@ -955,6 +959,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 		"install_lock":      textSettingsFileInstallLock,
 		"install_problem":   textSettingsFileInstallProblem,
 		"update_check":      textSettingsFileUpdateCheck,
+		"install_report":    textSettingsFileInstallReport,
 		"security_key_file": textSettingsFileKeyFile,
 	},
 }
@@ -969,6 +974,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Description  smtp_password is write-only: a read says only smtp_password_set, an empty or missing one keeps the stored password, and smtp_password_clear removes it. While a password is stored, a body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password, or it is refused with 400 under settings.smtp_password.required; with smtp_auth none or smtp_password_clear the stored password is removed instead.
 // @Description  alert_webhook_url is write-only in the same way: a read says only alert_webhook_url_set, an empty or missing one keeps the stored address, and alert_webhook_url_clear removes it. A new address and the clear in one body store the address.
 // @Description  A security_key_file that changes has the encryption key in use written to that file before anything is stored, with permission 0600 and the directories above it, so that the next start reads the key the stored passwords open with. A file already there is taken when it holds that key, and is otherwise left as it is and refused with 400 under settings.security_key_file.another_key; a key that cannot be written is answered with 500 under settings.security_key_file.write_failed. Either way nothing was stored.
+// @Description  A security_key_file is refused with 400 under settings.refused before anything is written when it names logs/update-install.log, which an update install empties, or a name the rotation of logging_file_path takes for a file it rotated: the log file name without its extension, a dash, a time such as 2026-12-19T01-02-03.000 and the extension, with .gz or without, in the directory of the log file. The case is ignored, a directory linked onto the one the log file is in counts as that directory, and either path changing onto the other is refused. error_args.reason_code is settings.reason.key_file_rotated_log for the rotation, and error_args.log the log file.
 // @Description  A token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the save sends the alerts somewhere they did not go: an alert_webhook_url set where none was or replaced, an smtp_host set where none was or replaced, smtp_port changed while smtp_host stays, or an address added to smtp_to. An alert carries the address, the SSH port and the id of a Host, the local port and the last error, which read is the scope for. Removing a webhook, a mail server or a recipient, and sending one again as it is stored, does not need read, and neither does a session. This is decided before account_password is.
 // @Description  account_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), logging_file_path to any other path, update_auto_install from false to true, alert_after_sec to a longer delay while a webhook or a mail server is set, a stored alert_webhook_url removed or replaced, a stored smtp_host removed or replaced, smtp_port changed while smtp_host stays, or an address of smtp_to left out while smtp_host stays. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a webhook or a mail server set where none was, an address added to smtp_to, or a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         settings

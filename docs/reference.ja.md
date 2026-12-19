@@ -826,7 +826,7 @@ MCowBQYDK2VwAyEA57QsNFJidOS2ncMcnBU4nAiWvuw+M1+M9UKsIjdsvLw=
 開けるファイルならどれでも読ませる通り道にしてしまいます。
 
 **どちらも、tunnel-manager がほかのものを入れているファイルを指せません。** データベースファイル、
-その `-wal`、`-shm`、`-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、そして 2 つのうちのもう一方です。比較は
+その `-wal`、`-shm`、`-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、`logs/update-install.log`、そして 2 つのうちのもう一方です。比較は
 大文字と小文字を区別せず、`./x` と `x` を同じファイルとして読みます。データベースファイルは既定値
 ではなく `-db` が指すファイルです。ロガーはキーを読むより前に開かれるので、キーファイルを指す
 ログファイルはキーに書き込み、次の起動は読めないキーで止まります。
@@ -843,6 +843,24 @@ MCowBQYDK2VwAyEA57QsNFJidOS2ncMcnBU4nAiWvuw+M1+M9UKsIjdsvLw=
 `tunnel-manager.db::$DATA` はどれもデータベースファイルを開きます。Linux と macOS ではそれらは
 別の名前なので、そのまま受け付けます。Windows でインポートしたファイルにそうしたパスがあれば、
 代わりに既定値を保存し、`items` に `import.reason.path_windows_name` として示します。
+
+**キーファイルは、ログのローテーションがローテート済みのファイルとみなす名前であってもいけません。**
+ローテーションはローテートしたファイルをログファイルの隣に、ログファイルの名前から拡張子を除いたもの、
+ダッシュ、時刻、拡張子の順の名前で残し（`logs/tunnel-manager-2026-12-19T01-02-03.000.log` のように）、
+圧縮すると後ろに `.gz` を付けます。ロガーはログファイルを開くたびに、そうした名前のファイルを
+`logging_file_compress`、`logging_file_max_backups`、`logging_file_max_age` のとおりに圧縮するか、
+多すぎる・古すぎるとして削除します。キーファイルがそこにあると次の起動のあとに消え、その次の起動は
+新しいキーを作って保存済みのパスワードで止まります。大文字と小文字は区別せず、ログファイルのある
+ディレクトリへリンクしたディレクトリや、そうした名前へのリンクであるキーファイルも同じに扱います。
+2 つのパスのどちらを変える保存やインポートでも拒否し、`reason_code` は
+`settings.reason.key_file_rotated_log`、ログファイルは `error_args.log` に入ります。ログファイルの隣でも
+ほかの名前（`logs/tunnel-manager.key` など）は受け付けます。
+
+まだ受け付けていた頃にキーファイルを `logs/update-install.log` やそうした名前に保存したインストールは、
+上のファイルと違って起動のときそのままにします。前者を空にするのは systemd が起動しないインストール
+だけで、後者は上の 3 つの設定のとおりにしか消されないので、キーがそこにある間はそれが使っているキーで
+あり、既定値に戻すと起動が新しいキーを作って止まるからです。キーファイルを
+そこから移すまではどの保存も拒否され、同じ保存で移してもかまいません。
 
 まだ受け付けていた頃にそうしたパスを保存した Tunnel Manager サーバーは、代わりに既定値で起動し、何を何に
 戻したかを知らせます。ログファイルがキーファイルを指しているときは、戻されるのはログファイルの
@@ -1707,7 +1725,7 @@ Tunnel Manager サーバーが表示する言語であり、言語を選んだ�
 | `monitoring_interval_sec`, `reconcile_interval_sec` | 1 から 3600。以前のバージョンには上限がなく、そのとき 3600 より大きく保存された値は次の起動で 3600 に下げられ、設定の名前と前後の値が警告としてログに残る。設定のインポートも同じ値を同じように下げ、`items` に載せる |
 | `reconnect_max_interval_sec` | 1 から 3600 |
 | `forward_max_ssh_connections` | 1 から 8 |
-| `security_key_file`, `logging_file_path` | 空でなく、データベースファイルがあるディレクトリの下のパスであること。絶対パスと `..` で外へ出るパスは拒否されます。大文字と小文字を区別せず、データベースファイル、その `-wal`、`-shm`、`-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、またはもう一方を指すことも、それらのファイルがまだなくても、それらへのリンクであることもできません。Windows では `:` と、末尾が点か空白の名前も拒否されます。[ファイルが置かれる場所](#ファイルが置かれる場所)を参照してください |
+| `security_key_file`, `logging_file_path` | 空でなく、データベースファイルがあるディレクトリの下のパスであること。絶対パスと `..` で外へ出るパスは拒否されます。大文字と小文字を区別せず、データベースファイル、その `-wal`、`-shm`、`-journal`、`initial-password`、`install.lock`、`update-install.problem`、`update-check.last`、`logs/update-install.log`、またはもう一方を指すことも、それらのファイルがまだなくても、それらへのリンクであることもできません。`security_key_file` は、ログのローテーションがローテート済みのファイルとみなす名前であってもいけません。Windows では `:` と、末尾が点か空白の名前も拒否されます。[ファイルが置かれる場所](#ファイルが置かれる場所)を参照してください |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic`, `fatal` のいずれか |
 | `logging_format` | `json` か `console` |
 | `logging_file_max_size` | 0 から 1048576 (MB)。`0` は `100` と読む。以前のバージョンには上限がなく、そのとき 1048576 より大きく保存された値は次の起動で 1048576 に下げられ、設定の名前と前後の値が警告としてログに残る。設定のインポートも同じ値を同じように下げ、`items` に載せる |

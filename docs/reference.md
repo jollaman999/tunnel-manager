@@ -948,7 +948,7 @@ open.
 
 **Neither may name a file tunnel-manager keeps something else in:** the
 database file, its `-wal`, `-shm` and `-journal`, `initial-password`,
-`install.lock`, `update-install.problem`, `update-check.last`, or the other of the two. The comparison ignores case and reads `./x` and `x` as the
+`install.lock`, `update-install.problem`, `update-check.last`, `logs/update-install.log`, or the other of the two. The comparison ignores case and reads `./x` and `x` as the
 same file, and the database file is named by the file `-db` names, not by the
 default. The logger is opened before the key is read, so a log file on the key
 file writes into the key and the next start stops on a key it cannot read.
@@ -968,6 +968,29 @@ reads a colon as the start of a stream of the file, so `tunnel-manager.db.`,
 On Linux and macOS those are names of their own and are taken. An imported
 file that carries one on Windows has the default stored in its place, and
 `items` says so under `import.reason.path_windows_name`.
+
+**Nor may the key file be a name the log rotation takes for a file it
+rotated.** The rotation keeps those beside the log file under its name without
+the extension, a dash, the time and the extension, such as
+`logs/tunnel-manager-2026-12-19T01-02-03.000.log`, with `.gz` after it once
+compressed. Whenever the logger opens the log file it compresses what it finds
+under such a name, or removes it as one too many or too old, as
+`logging_file_compress`, `logging_file_max_backups` and `logging_file_max_age`
+say; a key file there is gone after the next start, and the start after that
+makes a new key and stops on the stored passwords. The case is ignored, and a
+directory linked onto the one the log file is in, or a key file that is a link
+to such a name, counts the same. The save or import is refused whichever of the
+two paths it changes, with `reason_code` `settings.reason.key_file_rotated_log`
+and the log file in `error_args.log`. Any other name beside the log file, such
+as `logs/tunnel-manager.key`, is taken.
+
+A key file stored on `logs/update-install.log` or on such a name while either
+was accepted is left where it is at the start, unlike the files above: only an
+install that systemd does not start empties the one, and the other is taken
+away only as far as those three settings say, so while the key is there it is
+the key in use, and the default would have the start make a new key and stop.
+Every save is refused until the key file is moved off it, which the same save
+may do.
 
 A Tunnel Manager server that stored such a path while it was still accepted
 comes up on
@@ -1948,7 +1971,7 @@ A save is refused before it is stored when a value would not hold:
 | `monitoring_interval_sec`, `reconcile_interval_sec` | 1 to 3600. An earlier version held them to no ceiling, and one it stored above 3600 is lowered to 3600 at the next start, with a warning in the log that names the setting and both values. A settings import lowers one the same way and lists it in `items` |
 | `reconnect_max_interval_sec` | 1 to 3600 |
 | `forward_max_ssh_connections` | 1 to 8 |
-| `security_key_file`, `logging_file_path` | Not empty, and a path under the directory the database file is in: an absolute path and one that climbs out with `..` are refused. Neither may name the database file, its `-wal`, `-shm` or `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, or the other one, with the case ignored, nor be a link to one of them, whether or not it is there yet. On Windows a `:` and a name that ends with a dot or a space are refused as well. See [Where the files go](#where-the-files-go) |
+| `security_key_file`, `logging_file_path` | Not empty, and a path under the directory the database file is in: an absolute path and one that climbs out with `..` are refused. Neither may name the database file, its `-wal`, `-shm` or `-journal`, `initial-password`, `install.lock`, `update-install.problem`, `update-check.last`, `logs/update-install.log`, or the other one, with the case ignored, nor be a link to one of them, whether or not it is there yet. `security_key_file` may not be a name the rotation of the log file takes for a file it rotated. On Windows a `:` and a name that ends with a dot or a space are refused as well. See [Where the files go](#where-the-files-go) |
 | `logging_level` | `debug`, `info`, `warn`, `error`, `dpanic`, `panic` or `fatal` |
 | `logging_format` | `json` or `console` |
 | `logging_file_max_size` | 0 to 1048576 (MB), with `0` read as `100`. An earlier version held it to no ceiling, and one it stored above 1048576 is lowered to 1048576 at the next start, with a warning in the log that names the setting and both values. A settings import lowers one the same way and lists it in `items` |

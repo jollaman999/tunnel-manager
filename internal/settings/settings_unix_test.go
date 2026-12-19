@@ -373,3 +373,76 @@ func TestRepairPathsPutsAnotherNameOfAFileThatIsThereBackToItsDefault(t *testing
 		})
 	}
 }
+
+// TestValidateFilesRefusesALinkToARotatedLog is the key file that reaches a
+// name the rotation of the log file takes for a rotated log through symbolic
+// links: a directory linked onto the directory of the log file, from either
+// side, and a key file that is itself a link to such a name. The rotation lists
+// the directory the log file is in through the links on the way to it and
+// removes what it finds there under its own names, whatever the key was named
+// by. A link elsewhere that leads into another directory is a file of its own.
+func TestValidateFilesRefusesALinkToARotatedLog(t *testing.T) {
+	cases := []struct {
+		name     string
+		links    [][2]string
+		key, log string
+		refused  bool
+	}{
+		{"a key in a directory linked onto the logs", [][2]string{{"logs-link", "logs"}},
+			"logs-link/tunnel-manager-2000-01-01T00-00-00.000.log", "logs/tunnel-manager.log", true},
+		{"a key in a directory linked onto the logs, compressed", [][2]string{{"logs-link", "logs"}},
+			"logs-link/TUNNEL-MANAGER-2000-01-01T00-00-00.000.LOG.GZ", "logs/tunnel-manager.log", true},
+		{"a log in a directory linked onto the key", [][2]string{{"logs-link", "logs"}},
+			"logs/tunnel-manager-2000-01-01T00-00-00.000.log", "logs-link/tunnel-manager.log", true},
+		{"a key that is a link to a rotated name",
+			[][2]string{{"keys/other.key", "../logs/tunnel-manager-2000-01-01T00-00-00.000.log.gz"}},
+			"keys/other.key", "logs/tunnel-manager.log", true},
+		{"a key in a directory linked elsewhere", [][2]string{{"logs-link", "archive"}},
+			"logs-link/tunnel-manager-2000-01-01T00-00-00.000.log", "logs/tunnel-manager.log", false},
+		{"a key that is a link to a name of its own",
+			[][2]string{{"keys/other.key", "../logs/tunnel-manager.key"}},
+			"keys/other.key", "logs/tunnel-manager.log", false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			databaseFile := linkedDataDirectory(t)
+			dir := filepath.Dir(databaseFile)
+
+			for _, name := range []string{"logs", "archive"} {
+				err := os.MkdirAll(filepath.Join(dir, name), 0o700)
+				if err != nil {
+					t.Fatalf("failed to create %s: %v", name, err)
+				}
+			}
+
+			danglingLinked(t, databaseFile, danglingLinkCase{links: c.links})
+
+			s := Defaults()
+			s.SecurityKeyFile = c.key
+			s.LoggingFilePath = c.log
+
+			if err := s.Validate(); err != nil {
+				t.Fatalf("Validate refused the set, so the case is not about the files: %v", err)
+			}
+
+			err := s.ValidateFiles(databaseFile)
+
+			if !c.refused {
+				if err != nil {
+					t.Errorf("ValidateFiles refused a key of its own: %v", err)
+				}
+				return
+			}
+
+			var refusal *SettingError
+			if !errors.As(err, &refusal) {
+				t.Fatalf("ValidateFiles let the key %q through beside the log %q: %v", c.key, c.log, err)
+			}
+			if refusal.Value != c.key || refusal.Named["setting"] != "security_key_file" ||
+				!strings.Contains(err.Error(), "rotat") {
+				t.Errorf("ValidateFiles refused the set as %+v: %v", refusal, err)
+			}
+		})
+	}
+}
