@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/crypto"
@@ -100,6 +101,73 @@ func LockInstall(dataDir string) (func(installed bool), error) {
 			removeEmptyDirs(made)
 		}
 	}, nil
+}
+
+// InstallHold is the lock of an installation held by an uninstall rather than
+// by an install. HoldInstalls says why.
+type InstallHold struct {
+	file *os.File
+	path string
+	once sync.Once
+}
+
+// HoldInstalls takes the lock an install takes (LockInstall) for an uninstall,
+// the one on the Settings screen or an -uninstall typed at a terminal, and
+// fails with ErrInstallRunning where an install or another uninstall holds it. Every install of the installation is refused from then on, an
+// -install typed at a terminal among them, since the lock is the first thing
+// an install takes and what it is refused by. An install let through beside
+// the uninstall downloads a release while the files are removed and then makes
+// the data directory again, registers the service and starts it, which is an
+// installation with no account in it.
+//
+// Looking at the lock and going on after (InstallRunning) leaves the gap
+// between the two to an install, and the uninstall is seconds long after the
+// look, so the lock is taken instead: of the two that ask for it, the system
+// hands it to one.
+//
+// The data directory is not made here, and a directory that is not there is
+// a failure that says so (fs.ErrNotExist). Making it would leave a directory
+// behind for an uninstall that removes what is in it.
+//
+// The lock goes with the process, however the process ends, so an uninstall
+// that never reaches its end holds nothing once its process has gone.
+// BeforeRemovingDataDir and Release say when it goes before that.
+func HoldInstalls(dataDir string) (*InstallHold, error) {
+	path := InstallLockFile(dataDir)
+
+	file, err := takeInstallLock(path)
+	if err != nil {
+		return nil, err
+	}
+
+	return &InstallHold{file: file, path: path}, nil
+}
+
+// BeforeRemovingDataDir is called right before the uninstall removes the data
+// directory the lock is in: the uninstall on the Settings screen right before
+// it takes the service off the system, and -uninstall -purge right before the
+// purge. Where an
+// open lock keeps its file, which is Windows, the hold is let go of here, or
+// the data directory would be left to the next restart of the system for the
+// lock alone. Elsewhere the lock goes with the directory and is held on until
+// Release. On the Settings screen the steps left after it are taking the
+// registration out and removing the executable, a moment against the download
+// an install starts with; for -purge only the purge itself is left.
+func (h *InstallHold) BeforeRemovingDataDir() {
+	if openLockKeepsFile {
+		h.Release()
+	}
+}
+
+// Release lets go of the hold. It is called once the process that holds it
+// has stopped everything it was going to stop, and a second call does
+// nothing. The file is removed only where it is still the one held: a data
+// directory the uninstall removed takes the file with it, and one an install
+// has made since holds a lock of that install's.
+func (h *InstallHold) Release() {
+	h.once.Do(func() {
+		releaseInstallLock(h.file, h.path)
+	})
 }
 
 // installLockAttempts is how many times an install opens the lock again
@@ -246,12 +314,12 @@ func recordInstallLockHolder(file *os.File) error {
 func installLockRefusal(path string) error {
 	holder, _ := installLockHolder(path, time.Now())
 	if holder > 0 {
-		return fmt.Errorf("%w: process %d holds %s. If no install is running, remove that file",
-			ErrInstallRunning, holder, path)
+		return fmt.Errorf("%w: process %d holds %s. If no install or uninstall of this installation is "+
+			"running, remove that file", ErrInstallRunning, holder, path)
 	}
 
 	return fmt.Errorf("%w: %s names no process yet, or holds something other than a process id. "+
-		"If no install is running, look at what is in it and remove it", ErrInstallRunning, path)
+		"If no install or uninstall is running, look at what is in it and remove it", ErrInstallRunning, path)
 }
 
 // missingDirs is dir and each of its parents that is not there, the deepest

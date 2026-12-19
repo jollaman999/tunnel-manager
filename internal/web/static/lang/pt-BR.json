@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "um arquivo que o tunnel-manager guarda foi marcado para ser removido na próxima reinicialização do sistema, pois está em uso até lá",
   "log.uninstall.file_remove_failed.text": "falha ao remover um arquivo que o tunnel-manager guarda",
   "log.uninstall.file_removed.text": "removeu um arquivo que o tunnel-manager guardava",
+  "log.uninstall.install_lock_failed.text": "não foi possível obter a trava da instalação para a desinstalação. Uma instalação também não consegue obtê-la, então a desinstalação continua sem ela",
   "log.uninstall.log_directory_read_failed.text": "falha ao ler o diretório de log, então os logs rotacionados ficam para trás",
   "log.uninstall.log_file_close_failed.text": "falha ao fechar o arquivo de log, então removê-lo pode falhar",
   "log.uninstall.log_file_closing.text": "fechando o arquivo de log para que ele possa ser removido. O que for registrado daqui em diante só chega ao console",

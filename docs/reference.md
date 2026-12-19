@@ -935,7 +935,7 @@ in.
     tunnel-manager.db-wal      the write ahead log SQLite keeps beside it
     tunnel-manager.db-shm      the shared memory file SQLite keeps beside it
     initial-password           written on the first startup, deleted by the setup
-    install.lock               held by an -install while it runs, removed when it ends
+    install.lock               held by an -install or an uninstall while it runs, removed when it ends
     update-install.problem     why the last update the service started failed, removed when the next install starts
     update-check.last          when the last look for a newer release was made and what it found, written at every look
     keys/tunnel-manager.key    the key the SSH passwords are encrypted with
@@ -1302,8 +1302,11 @@ download until it ends. A second `-install` of the same installation, typed at a
 terminal or started from the Update screen, is refused while the first holds it
 and touches nothing. A lock whose process is no longer running, which is what an
 install that was killed or a machine that lost power during one leaves behind,
-is taken over. Where the refusal names a process that is not an install, remove
-the file it names.
+is taken over. An `-uninstall` holds the same lock while it runs, and so does the
+uninstall on the Settings screen, from the moment its password opens the account
+until its process ends, so a refusal may name the process of the service while it
+uninstalls. Where the refusal names a process that is neither an install nor an
+uninstall, remove the file it names.
 
 ### Removing the installation
 
@@ -1348,6 +1351,14 @@ sudo tunnel-manager -uninstall -bin /usr/local/bin/tunnel-manager \
 The two flags fill in what the registration does not name, and a registration
 that names a path wins over them. A removal that took the flags instead would
 remove a path nothing on the machine claims and leave the registered one behind.
+
+**No `-uninstall` runs beside an install.** Once it has been answered yes and
+before it stops anything, it takes `install.lock` in the data directory, the lock
+an install holds (see [Installing as a service](#installing-as-a-service)), and
+holds it until it ends. While an install of the same installation holds it, the
+uninstall is refused, names the process that holds it, and touches nothing. A
+lock it cannot take for another reason is said on the console and the uninstall
+goes on without it, since an install cannot take that lock either.
 
 `-purge` removes the data directory as well.
 
@@ -2644,6 +2655,17 @@ stops nothing. The install goes on in a process of its own whatever happens to
 this one, and what it does after the download is make the data directory again,
 register the service and start it. Once the install has ended, with the restart
 or without it, the uninstall goes through when it is asked again.
+
+**No install starts behind an uninstall either.** The uninstall takes the lock
+of the installation itself, in the same step it asks whether an install holds
+it, and holds it until its process ends, so an `-install` typed at a terminal
+while it runs is refused and touches nothing (see
+[Installing as a service](#installing-as-a-service)). On Windows it lets the
+lock go right before the service is taken off the system, since a file that is
+held open keeps the data directory there until the next restart of the system. A
+lock it cannot take for another reason than an install holding it is written to
+the log as `uninstall.install_lock_failed` and the uninstall goes on without it:
+an install cannot take that lock either.
 
 The order matters and is fixed: the reconcile loop is stopped first, because it
 is what starts tunnels again; then the tunnels come down, so no listener is left

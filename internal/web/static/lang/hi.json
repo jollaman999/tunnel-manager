@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "tunnel-manager जो फ़ाइलें रखता है उनमें से एक तब तक उपयोग में है, इसलिए उसे सिस्टम के अगले रीस्टार्ट पर हटाने के लिए तय किया",
   "log.uninstall.file_remove_failed.text": "tunnel-manager जो फ़ाइलें रखता है, उनमें से एक हटाई नहीं जा सकी",
   "log.uninstall.file_removed.text": "tunnel-manager जो फ़ाइलें रखता था, उनमें से एक हटा दी",
+  "log.uninstall.install_lock_failed.text": "अनइंस्टॉल के लिए इंस्टॉलेशन का लॉक नहीं लिया जा सका। इंस्टॉल भी इसे नहीं ले सकता, इसलिए अनइंस्टॉल इसके बिना जारी रहता है",
   "log.uninstall.log_directory_read_failed.text": "लॉग डायरेक्टरी पढ़ी नहीं जा सकी, इसलिए रोटेट की हुई लॉग फ़ाइलें पीछे छूट गईं",
   "log.uninstall.log_file_close_failed.text": "लॉग फ़ाइल बंद नहीं हो सकी, इसलिए उसे हटाना विफल हो सकता है",
   "log.uninstall.log_file_closing.text": "लॉग फ़ाइल बंद की जा रही है ताकि उसे हटाया जा सके। यहाँ से आगे जो लॉग होगा वह सिर्फ़ कंसोल तक पहुँचेगा",

@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "eine Datei, die tunnel-manager ablegt, zum Entfernen beim nächsten Neustart des Systems vorgemerkt, da sie bis dahin in Gebrauch ist",
   "log.uninstall.file_remove_failed.text": "eine Datei, die tunnel-manager ablegt, konnte nicht entfernt werden",
   "log.uninstall.file_removed.text": "eine Datei entfernt, die tunnel-manager ablegte",
+  "log.uninstall.install_lock_failed.text": "die Sperre der Installation konnte für die Deinstallation nicht genommen werden. Eine Installation kann sie ebenso wenig nehmen, daher läuft die Deinstallation ohne sie weiter",
   "log.uninstall.log_directory_read_failed.text": "das Logverzeichnis konnte nicht gelesen werden, daher bleiben die rotierten Logdateien erhalten",
   "log.uninstall.log_file_close_failed.text": "die Logdatei konnte nicht geschlossen werden, daher kann ihr Entfernen fehlschlagen",
   "log.uninstall.log_file_closing.text": "die Logdatei wird geschlossen, damit sie entfernt werden kann. Was ab hier protokolliert wird, erreicht nur die Konsole",

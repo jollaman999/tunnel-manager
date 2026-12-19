@@ -456,9 +456,9 @@ func (h *UpdateHandler) beginInstall() errorCode {
 
 // BeginUninstall says that an uninstall got past its password and is about to
 // stop and remove things, and answers whether it may: false where an install
-// this process started is out. main hands it to the uninstall
-// (UninstallHandler.WatchInstalls), which is refused on false and touches
-// nothing.
+// this process started is out, or where hold could not be taken. main hands it
+// to the uninstall (UninstallHandler.WatchInstalls), which is refused on false
+// and touches nothing.
 //
 // An install that is out is one this process handed to another process, and
 // that process goes on whatever happens here. It downloads and checks the
@@ -470,11 +470,29 @@ func (h *UpdateHandler) beginInstall() errorCode {
 //
 // Once it has answered true, every install is refused from then on: the press,
 // and the loop that installs on its own.
-func (h *UpdateHandler) BeginUninstall() bool {
+//
+// hold takes what refuses an install this process did not start, which is the
+// lock in the data directory an install typed at a terminal takes, and answers
+// false where it cannot. It is called under the lock installing is held under,
+// once no install of this process is found to be out, so that the lock is not
+// taken from an install this process has just handed to another process and
+// whose own take of it is still to come. It is called once: an uninstall that
+// took its place already holds it, and asking again would be refused by that
+// very hold. hold may be nil, where nothing but this process starts an
+// install.
+func (h *UpdateHandler) BeginUninstall(hold func() bool) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	if h.installing {
+		return false
+	}
+
+	if h.uninstalling {
+		return true
+	}
+
+	if hold != nil && !hold() {
 		return false
 	}
 

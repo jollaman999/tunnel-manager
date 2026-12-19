@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "một tệp mà tunnel-manager giữ vẫn đang được dùng, nên đã đặt để xóa ở lần khởi động lại tới của hệ thống",
   "log.uninstall.file_remove_failed.text": "không xóa được một tệp mà tunnel-manager giữ",
   "log.uninstall.file_removed.text": "đã xóa một tệp mà tunnel-manager giữ",
+  "log.uninstall.install_lock_failed.text": "không lấy được khóa của bản cài đặt cho việc gỡ cài đặt. Việc cài đặt cũng không lấy được khóa này, nên việc gỡ cài đặt tiếp tục mà không có nó",
   "log.uninstall.log_directory_read_failed.text": "không đọc được thư mục nhật ký, nên các tệp nhật ký đã xoay vòng bị bỏ lại",
   "log.uninstall.log_file_close_failed.text": "không đóng được tệp log, nên việc xóa nó có thể thất bại",
   "log.uninstall.log_file_closing.text": "đang đóng tệp log để có thể xóa nó. Những gì được ghi log từ đây chỉ tới bảng điều khiển",

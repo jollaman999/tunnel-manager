@@ -55,11 +55,23 @@ func unlockInstallFile(file *os.File) {
 	_ = file.Close()
 }
 
+// openLockKeepsFile says whether a lock that is held keeps its file from being
+// removed. Unix removes the name of a file that is open and leaves the file to
+// whoever has it open.
+const openLockKeepsFile = false
+
 // releaseInstallLock lets go of the lock an install held. The file is removed
 // while the flock is still held, so that an install that opened it meanwhile
 // and gets the flock after finds it is no longer at path and opens it again,
 // rather than holding a file that nobody else can find.
+//
+// It is removed only where it is still the file at path. The uninstall on the
+// Settings screen removes the data directory while it holds the lock, and a
+// file at path after that is one an install made since and holds.
 func releaseInstallLock(file *os.File, path string) {
-	_ = os.Remove(path)
+	if installLockStillAt(file, path) {
+		_ = os.Remove(path)
+	}
+
 	_ = file.Close()
 }

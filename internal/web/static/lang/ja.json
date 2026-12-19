@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "tunnel-manager が置いているファイルが使用中のため、システムの次回再起動時に削除されるようにしました",
   "log.uninstall.file_remove_failed.text": "tunnel-manager が置いているファイルを 1 つ削除できませんでした",
   "log.uninstall.file_removed.text": "tunnel-manager が置いていたファイルを 1 つ削除しました",
+  "log.uninstall.install_lock_failed.text": "アンインストールのためにインストールのロックを取れませんでした。インストールもこのロックを取れないので、ロックなしでアンインストールを続けます",
   "log.uninstall.log_directory_read_failed.text": "ログのディレクトリを読めなかったので、ローテート済みのログファイルは残しました",
   "log.uninstall.log_file_close_failed.text": "ログファイルを閉じられなかったので、ログファイルを削除できないかもしれません",
   "log.uninstall.log_file_closing.text": "ログファイルを削除できるように閉じます。ここから先のログはコンソールにだけ出ます",

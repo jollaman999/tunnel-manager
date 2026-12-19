@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "ไฟล์หนึ่งที่ tunnel-manager เก็บไว้ยังถูกใช้งาน จึงตั้งให้ลบเมื่อระบบรีสตาร์ตครั้งถัดไป",
   "log.uninstall.file_remove_failed.text": "ลบไฟล์หนึ่งที่ tunnel-manager เก็บไว้ไม่สำเร็จ",
   "log.uninstall.file_removed.text": "ลบไฟล์หนึ่งที่ tunnel-manager เก็บไว้แล้ว",
+  "log.uninstall.install_lock_failed.text": "ไม่สามารถถือล็อกของการติดตั้งสำหรับการถอนการติดตั้งได้ การติดตั้งก็ถือล็อกนี้ไม่ได้เช่นกัน การถอนการติดตั้งจึงดำเนินต่อโดยไม่มีล็อก",
   "log.uninstall.log_directory_read_failed.text": "อ่านไดเรกทอรีล็อกไม่สำเร็จ ไฟล์ล็อกเก่าที่หมุนไว้จึงถูกทิ้งไว้อย่างนั้น",
   "log.uninstall.log_file_close_failed.text": "ปิดไฟล์ล็อกไม่สำเร็จ การลบไฟล์นั้นจึงอาจล้มเหลว",
   "log.uninstall.log_file_closing.text": "กำลังปิดไฟล์ล็อกเพื่อให้ลบได้ ล็อกที่เขียนนับจากนี้จะไปถึงคอนโซลเท่านั้น",

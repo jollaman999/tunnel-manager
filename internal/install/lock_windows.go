@@ -39,6 +39,11 @@ func processRunning(pid int) bool {
 	return code == stillActive
 }
 
+// openLockKeepsFile says whether a lock that is held keeps its file from being
+// removed. Windows does not remove a file that is open, and os.OpenFile does
+// not open one that lets it.
+const openLockKeepsFile = true
+
 // installLockRegionHigh is the upper half of the offset of the byte LockFileEx
 // locks in the lock file. A locked range cannot be read by another process, so
 // it is put far past the process id the file carries, where Windows lets a

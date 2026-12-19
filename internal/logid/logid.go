@@ -461,6 +461,7 @@ const (
 	UninstallNoAccountOnContext        ID = "uninstall.no_account_on_context"
 	UninstallPasswordWrong             ID = "uninstall.password_wrong"
 	UninstallStarting                  ID = "uninstall.starting"
+	UninstallInstallLockFailed         ID = "uninstall.install_lock_failed"
 	UninstallReconcileLoopStopped      ID = "uninstall.reconcile_loop_stopped"
 	UninstallTunnelsStopped            ID = "uninstall.tunnels_stopped"
 	UninstallAnswerWriteFailed         ID = "uninstall.answer_write_failed"

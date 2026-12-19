@@ -175,8 +175,11 @@ func (h *UninstallHandler) UnderWay() bool {
 
 // WatchInstalls hands the uninstall what it asks, once its password opened the
 // account and before it touches anything, whether an install is running. It
-// is UpdateHandler.BeginUninstall together with the lock an install holds in
-// the data directory, and it answers false where one is running. It is meant
+// is UpdateHandler.BeginUninstall handed the taking of the lock an install
+// holds in the data directory (install.HoldInstalls), and it answers false
+// where one is running. Taking the lock rather than looking at it is what
+// keeps an install typed at a terminal from starting in the seconds the
+// uninstall runs for after the look. It is meant
 // to be called at the startup before anything is listening, the way
 // AuthHandler.WatchUninstall is.
 //

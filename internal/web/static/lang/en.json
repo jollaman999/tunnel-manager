@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "set a file tunnel-manager kept to be removed at the next restart of the system, since it is in use until then",
   "log.uninstall.file_remove_failed.text": "failed to remove a file tunnel-manager keeps",
   "log.uninstall.file_removed.text": "removed a file tunnel-manager kept",
+  "log.uninstall.install_lock_failed.text": "failed to take the lock of the installation for the uninstall. An install cannot take it either, so the uninstall goes on without it",
   "log.uninstall.log_directory_read_failed.text": "failed to read the log directory, so the rotated log files are left behind",
   "log.uninstall.log_file_close_failed.text": "failed to close the log file, so removing it may fail",
   "log.uninstall.log_file_closing.text": "closing the log file so that it can be removed. What is logged from here on reaches the console alone",

@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "tunnel-manager 가 쓰던 파일 하나가 아직 쓰이고 있어서, 시스템을 다음에 재시작할 때 지워지게 했습니다",
   "log.uninstall.file_remove_failed.text": "tunnel-manager 가 쓰는 파일 하나를 지우지 못했습니다",
   "log.uninstall.file_removed.text": "tunnel-manager 가 쓰던 파일 하나를 지웠습니다",
+  "log.uninstall.install_lock_failed.text": "제거를 위해 설치본의 잠금을 잡지 못했습니다. 설치도 이 잠금을 잡을 수 없으므로 잠금 없이 제거를 계속합니다",
   "log.uninstall.log_directory_read_failed.text": "로그 디렉터리를 읽지 못해서 지난 로그 파일은 그대로 남습니다",
   "log.uninstall.log_file_close_failed.text": "로그 파일을 닫지 못해서 로그 파일을 지우지 못할 수 있습니다",
   "log.uninstall.log_file_closing.text": "로그 파일을 지울 수 있도록 닫습니다. 이제부터 남기는 로그는 콘솔에만 나갑니다",

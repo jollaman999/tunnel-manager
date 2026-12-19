@@ -1256,6 +1256,22 @@ func uninstall(svc service, request Removal, in io.Reader, out io.Writer) (Remov
 		return removed, nil
 	}
 
+	// An install of this installation takes the lock in its data directory
+	// before anything else, and one let through beside this would put back the
+	// executable and the registration removed below, or make a data directory
+	// -purge has taken away and start a service on it. The lock is taken once
+	// the operator said yes, so that an uninstall waiting on the question holds
+	// no install back, and before anything is stopped, so that a refusal still
+	// touches nothing. It is held until this uninstall ends.
+	hold, err := holdForUninstall(removed.DataDir, out)
+	if err != nil {
+		return Removed{}, fmt.Errorf("nothing was stopped or removed: %w", err)
+	}
+
+	if hold != nil {
+		defer hold.Release()
+	}
+
 	if existing != nil {
 		// Stopped before the registration goes. The other way round leaves a
 		// running process with nothing registered naming it: the service
@@ -1280,6 +1296,10 @@ func uninstall(svc service, request Removal, in io.Reader, out io.Writer) (Remov
 	}
 
 	if request.Purge {
+		if hold != nil {
+			hold.BeforeRemovingDataDir()
+		}
+
 		err = purgeData(removed.DataDir, removed.DatabaseFile, files, out)
 		if err != nil {
 			// The report is written all the same. What the directory is was
@@ -1302,6 +1322,46 @@ func uninstall(svc service, request Removal, in io.Reader, out io.Writer) (Remov
 	}
 
 	return removed, nil
+}
+
+// holdForUninstall takes the lock of the installation whose data directory is
+// dataDir for an uninstall typed at a terminal (HoldInstalls), and fails with
+// ErrInstallRunning where an install holds it.
+//
+// No lock is taken where there is nothing to take it in. A data directory
+// nothing names is one no install of this installation is known to use, and
+// one that is not there holds no lock of an install; one that is made after
+// this looked is an install onto what this uninstall leaves.
+//
+// Any other failure to take it is said on the console and the uninstall goes
+// on without it, the way it went before there was a lock to take. Both this
+// and an install need root or an administrator and take the lock in the same
+// directory, so what keeps this from taking it keeps an install from taking it
+// as well, and that install is refused before it does anything.
+func holdForUninstall(dataDir string, out io.Writer) (*InstallHold, error) {
+	if dataDir == "" {
+		return nil, nil
+	}
+
+	hold, err := HoldInstalls(dataDir)
+
+	switch {
+	case err == nil:
+		return hold, nil
+	case errors.Is(err, ErrInstallRunning):
+		return nil, err
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	}
+
+	_, writeErr := fmt.Fprintf(out, "the lock of the installation could not be taken, so the uninstall goes on "+
+		"without it. An install cannot take it either: %v\n", err)
+	if writeErr != nil {
+		return nil, fmt.Errorf("failed to report that the lock of the installation could not be taken: %w",
+			writeErr)
+	}
+
+	return nil, nil
 }
 
 // askTheRunningService reads the files the service has open and works the

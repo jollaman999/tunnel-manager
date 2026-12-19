@@ -2557,6 +2557,12 @@ func serve() bool {
 		uninstallBegun.Store(true)
 	}
 
+	// uninstallHold is the lock of the installation the uninstall takes once
+	// its password opened the account, which refuses every install from then
+	// on. It is taken on the goroutine of the request and let go of here, at
+	// the end of the shutdown.
+	var uninstallHold atomic.Pointer[install.InstallHold]
+
 	// restarting is what the Settings screen asks for a restart through. It is
 	// the sibling of the channel above and is read by the same select, so a
 	// restart runs the very shutdown a signal runs: the API is drained, the
@@ -2710,7 +2716,14 @@ func serve() bool {
 			InstallProblemFile:  installProblemPath(updateDataDir),
 			UpdateCheckFile:     updateCheckPath(updateDataDir),
 			InstallReportFile:   installReportPath(databaseFile, false),
-		}, beginUninstall, install.RemoveThisService, closeLog, endAfterUninstall)
+		}, beginUninstall, func(databaseFile string) install.ServiceRemoval {
+			hold := uninstallHold.Load()
+			if hold != nil {
+				hold.BeforeRemovingDataDir()
+			}
+
+			return install.RemoveThisService(databaseFile)
+		}, closeLog, endAfterUninstall)
 	// The session middleware is told when that uninstall is under way, so that
 	// an uninstall sent behind it is answered with the conflict before the
 	// middleware reads the database it closes.
@@ -2749,13 +2762,41 @@ func serve() bool {
 	// The uninstall asks whether an install is running before it touches
 	// anything, and holds every install back once it goes on. The handler
 	// knows the installs this process started; the lock in the data directory
-	// is what an install typed at a terminal holds.
+	// is what an install typed at a terminal takes first, and the uninstall
+	// takes it in the same step it asks in, so that no install starts between
+	// the two. It is held until the process ends, or on Windows until the
+	// service is taken off the system (install.InstallHold).
+	//
+	// A lock that cannot be taken for any other reason than an install
+	// holding it lets the uninstall go on without it, the way it went before
+	// there was a lock to take, and the log says why. The service runs as root
+	// or as LocalSystem, and an install needs root or an administrator and
+	// takes the lock in the same directory first of all, so what keeps this
+	// from taking it keeps an install from taking it as well: that install is
+	// refused before it does anything, and cannot run beside the uninstall.
+	// Refusing the uninstall over it would tell the operator that an install
+	// is running when none is.
 	uninstallHandler.WatchInstalls(func() bool {
-		if install.InstallRunning(updateDataDir) {
-			return false
-		}
+		return updateHandler.BeginUninstall(func() bool {
+			hold, err := install.HoldInstalls(updateDataDir)
+			if errors.Is(err, install.ErrInstallRunning) {
+				return false
+			}
 
-		return updateHandler.BeginUninstall()
+			if err != nil {
+				logger.Warn("failed to take the lock of the installation for the uninstall. An install "+
+					"cannot take it either, so the uninstall goes on without it",
+					logid.UninstallInstallLockFailed.Field(),
+					zap.String("path", install.InstallLockFile(updateDataDir)),
+					zap.Error(err))
+
+				return true
+			}
+
+			uninstallHold.Store(hold)
+
+			return true
+		})
 	})
 	// An install that failed after it stopped this service started it again,
 	// and this process may be what it started. The reason it left is answered
@@ -3138,6 +3179,14 @@ func serve() bool {
 
 	if runAgain {
 		finishRestart(logger, apiPort)
+	}
+
+	// The lock would go with the process all the same. It is let go of here
+	// so that its file goes with it, which an uninstall of a process no
+	// service manager runs would otherwise leave in the data directory.
+	hold := uninstallHold.Load()
+	if hold != nil {
+		hold.Release()
 	}
 
 	logger.Info("Exiting tunnel-manager...", logid.ShutdownExiting.Field())

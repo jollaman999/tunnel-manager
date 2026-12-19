@@ -138,6 +138,9 @@ type fakeService struct {
 	// unregisterSelfErr is what taking the registration out from under the
 	// running service answers.
 	unregisterSelfErr error
+	// onStop is run when the service is stopped, which is the first thing an
+	// uninstall touches.
+	onStop func()
 
 	calls            []string
 	checkedPlan      Plan
@@ -199,6 +202,10 @@ func (f *fakeService) Start() error {
 
 func (f *fakeService) Stop() error {
 	f.calls = append(f.calls, "stop")
+
+	if f.onStop != nil {
+		f.onStop()
+	}
 
 	return nil
 }

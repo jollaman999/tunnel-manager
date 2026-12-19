@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "ملف من الملفات التي يحفظها tunnel-manager قيد الاستخدام، فعُيّن ليُزال عند إعادة تشغيل النظام التالية",
   "log.uninstall.file_remove_failed.text": "تعذّرت إزالة ملف من الملفات التي يحفظها tunnel-manager",
   "log.uninstall.file_removed.text": "أُزيل ملف من الملفات التي كان يحفظها tunnel-manager",
+  "log.uninstall.install_lock_failed.text": "تعذّر أخذ قفل التثبيت لإزالة التثبيت. لا يستطيع التثبيت أخذه أيضًا، فتستمر إزالة التثبيت من دونه",
   "log.uninstall.log_directory_read_failed.text": "تعذّرت قراءة دليل السجل، فتُركت ملفات السجل المدوَّرة",
   "log.uninstall.log_file_close_failed.text": "تعذّر إغلاق ملف السجل، فقد تفشل إزالته",
   "log.uninstall.log_file_closing.text": "يُغلق ملف السجل لتمكن إزالته. وما يُسجَّل من هنا فصاعدًا يصل إلى وحدة التحكم وحدها",

@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "tunnel-manager 保存的某个文件正在使用，已设为在系统下次重启时删除",
   "log.uninstall.file_remove_failed.text": "删除 tunnel-manager 保存的某个文件失败",
   "log.uninstall.file_removed.text": "已删除 tunnel-manager 保存的一个文件",
+  "log.uninstall.install_lock_failed.text": "未能为卸载拿到这套安装的锁。安装同样拿不到这把锁，所以卸载在没有锁的情况下继续",
   "log.uninstall.log_directory_read_failed.text": "读取日志目录失败，所以轮转后的日志文件都保留了下来",
   "log.uninstall.log_file_close_failed.text": "关闭日志文件失败，删除它可能也会失败",
   "log.uninstall.log_file_closing.text": "关闭日志文件以便删除它。从这里开始的日志只输出到控制台",

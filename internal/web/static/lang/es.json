@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "un archivo que guarda tunnel-manager se marcó para borrarse en el próximo reinicio del sistema, porque hasta entonces está en uso",
   "log.uninstall.file_remove_failed.text": "no se pudo borrar un archivo que guarda tunnel-manager",
   "log.uninstall.file_removed.text": "se borró un archivo que guardaba tunnel-manager",
+  "log.uninstall.install_lock_failed.text": "no se pudo tomar el bloqueo de la instalación para la desinstalación. Una instalación tampoco puede tomarlo, así que la desinstalación sigue sin él",
   "log.uninstall.log_directory_read_failed.text": "no se pudo leer el directorio del registro, así que los archivos de registro rotados se dejan donde están",
   "log.uninstall.log_file_close_failed.text": "no se pudo cerrar el archivo de log, así que puede fallar al borrarlo",
   "log.uninstall.log_file_closing.text": "se cierra el archivo de log para poder borrarlo. Lo que se registre desde aquí solo llega a la consola",

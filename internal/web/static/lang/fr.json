@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "un fichier que tunnel-manager garde est marqué pour être supprimé au prochain redémarrage du système, car il est utilisé jusque-là",
   "log.uninstall.file_remove_failed.text": "échec de la suppression d'un fichier que tunnel-manager garde",
   "log.uninstall.file_removed.text": "un fichier que tunnel-manager gardait a été supprimé",
+  "log.uninstall.install_lock_failed.text": "impossible de prendre le verrou de l'installation pour la désinstallation. Une installation ne peut pas le prendre non plus, la désinstallation continue donc sans lui",
   "log.uninstall.log_directory_read_failed.text": "échec de la lecture du répertoire des journaux, les journaux archivés ne sont donc pas supprimés",
   "log.uninstall.log_file_close_failed.text": "échec de la fermeture du fichier de log, sa suppression risque donc d'échouer",
   "log.uninstall.log_file_closing.text": "fermeture du fichier de log pour pouvoir le supprimer. Ce qui est journalisé à partir d'ici n'atteint que la console",

@@ -29,7 +29,9 @@ const installUninstallRounds = 20
 // watchInstalls hands the uninstall what main hands it, less the lock in the
 // data directory, which no install in these tests holds.
 func watchInstalls(u *UninstallHandler, up *UpdateHandler) {
-	u.WatchInstalls(up.BeginUninstall)
+	u.WatchInstalls(func() bool {
+		return up.BeginUninstall(nil)
+	})
 }
 
 // newInstallingHandler is an Update handler with a newer release found, whose
@@ -434,5 +436,73 @@ func TestAnInstallTheMiddlewareLetThroughBeforeTheCloseIsRefusedAsUnderWay(t *te
 
 	if got := started.Load(); got != 0 {
 		t.Errorf("an install was started %d times beside the uninstall, want none", got)
+	}
+}
+
+// TestTheUninstallTakesTheInstallLockOncePastTheInstallsOfThisProcess is what
+// BeginUninstall does with the lock in the data directory main hands it the
+// taking of. It is not taken while an install of this process is out, whose
+// own take of it is still to come; a refusal of it is an uninstall refused
+// that holds no install back; and an uninstall behind the one that took it is
+// not sent to take it again, which the hold of the first would refuse.
+func TestTheUninstallTakesTheInstallLockOncePastTheInstallsOfThisProcess(t *testing.T) {
+	up, _ := newInstallingHandler(t, updateAccountDB(t))
+
+	var taken atomic.Int32
+
+	var refused atomic.Bool
+
+	hold := func() bool {
+		taken.Add(1)
+
+		return !refused.Load()
+	}
+
+	if code := up.beginInstall(); code != "" {
+		t.Fatalf("the install was refused with %q before anything else ran", code)
+	}
+
+	if up.BeginUninstall(hold) {
+		t.Fatal("the uninstall went on beside an install of this process")
+	}
+
+	if got := taken.Load(); got != 0 {
+		t.Fatalf("the lock was taken %d times beside an install of this process, want none", got)
+	}
+
+	up.InstallEnded("")
+
+	refused.Store(true)
+
+	if up.BeginUninstall(hold) {
+		t.Fatal("the uninstall went on though the lock in the data directory could not be taken")
+	}
+
+	if up.uninstallUnderWay() {
+		t.Fatal("the uninstall refused by the lock reads as under way")
+	}
+
+	if code := up.beginInstall(); code != "" {
+		t.Fatalf("an install after the uninstall refused by the lock was refused with %q", code)
+	}
+
+	up.InstallEnded("")
+
+	refused.Store(false)
+
+	if !up.BeginUninstall(hold) {
+		t.Fatal("the uninstall was refused with no install running")
+	}
+
+	if !up.BeginUninstall(hold) {
+		t.Fatal("the uninstall behind the one under way was told an install is running")
+	}
+
+	if got := taken.Load(); got != 2 {
+		t.Fatalf("the lock was asked for %d times, want twice: once refused and once taken", got)
+	}
+
+	if code := up.beginInstall(); code != errUpdateUninstallRunning {
+		t.Fatalf("an install behind the uninstall was answered %q, want %q", code, errUpdateUninstallRunning)
 	}
 }

@@ -1009,6 +1009,7 @@
   "log.uninstall.file_at_reboot.text": "файл, который хранит tunnel-manager, помечен к удалению при следующей перезагрузке системы, так как до тех пор он используется",
   "log.uninstall.file_remove_failed.text": "не удалось удалить файл, который хранит tunnel-manager",
   "log.uninstall.file_removed.text": "удалён файл, который хранил tunnel-manager",
+  "log.uninstall.install_lock_failed.text": "не удалось взять блокировку установки для удаления. Установка тоже не может её взять, поэтому удаление продолжается без неё",
   "log.uninstall.log_directory_read_failed.text": "не удалось прочитать каталог журнала, поэтому ротированные файлы журнала остались на месте",
   "log.uninstall.log_file_close_failed.text": "не удалось закрыть файл лога, поэтому удалить его может не получиться",
   "log.uninstall.log_file_closing.text": "файл лога закрывается, чтобы его можно было удалить. Всё, что записывается в лог дальше, попадает только в консоль",
