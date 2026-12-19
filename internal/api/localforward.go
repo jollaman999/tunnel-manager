@@ -186,7 +186,7 @@ func localPortRefused(tx *gorm.DB, hostID uint, number uint, localPort int, apiP
 // and localForwardTargetWithheld is its English.
 const (
 	textLocalForwardTargetWithheld textCode = "local_forward.target_withheld"
-	localForwardTargetWithheld              = "a target not shown to a token made without the read scope"
+	localForwardTargetWithheld     string   = "a target not shown to a token made without the read scope"
 )
 
 // portHolderName is how a refusal over a port names the Host whose local

@@ -597,7 +597,7 @@ func hostKeyApprovalRefused(id uint, refused *refusal) hostKeyApprovalResult {
 // English.
 const (
 	textHostKeyFingerprintWithheld textCode = "host.host_key.fingerprint_withheld"
-	hostKeyFingerprintWithheld              = "not shown to a token made without the read scope"
+	hostKeyFingerprintWithheld     string   = "not shown to a token made without the read scope"
 )
 
 // fingerprintChangedRefusal is the refusal of an approval whose fingerprint is
