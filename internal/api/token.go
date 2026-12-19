@@ -120,7 +120,9 @@ const (
 //
 // A save or an import of the settings that sends the alerts somewhere they did
 // not go asks the token for read as well, which the handler decides because
-// the route alone does not say: alertTargetsRefused says why.
+// the route alone does not say: alertTargetsRefused says why. So does a test of
+// the alerts that goes somewhere the stored settings do not send them, for the
+// channel it tests: alertTestTargetRefused says why.
 //
 // A route that is in none of the three tables is refused to a token, so a
 // route added later is closed to tokens until it is written in here.

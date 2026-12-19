@@ -1696,8 +1696,11 @@ curl -s -b cookies.txt -X POST "$BASE/api/settings/alert/test-webhook" \
   -d '{"alert_webhook_url":"https://hooks.example.com/tunnel-manager"}'
 ```
 
-**`settings` 令牌只给你信任的自动化。** 测试从这台服务器直接连到请求体里的地址，并返回失败的原因，
-所以用这个令牌能探出这台服务器能到达的网络上哪些端口是开着的。
+**令牌测试新的地方还需要 `read`。** 测试从这台服务器直接连到请求体里的地址，并返回失败的原因，
+从这个原因能看出那个地址上有没有东西在监听、是否用 TLS 应答、返回什么状态码。所以没有 `read` 的令牌
+测试已保存的设置不发告警的地方时，会像保存时一样以 `403`（`auth.token.scope_missing`）被拒，
+见[使用 API 令牌](#使用-api-令牌)；测试已保存的 webhook 和邮件服务器照常可以。同时带 `settings` 和
+`read` 的令牌能探出这台服务器能到达的网络上哪些端口是开着的，这样的令牌只给你信任的自动化。
 
 设置导出会把告警设置，包括 webhook URL 和邮件密码，以明文放进加密的文件里，和放 Host 的密码一样。
 
@@ -2192,7 +2195,9 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 或往 `smtp_to` 里加地址，还需要 `read`。没有它时，在要求账号密码之前就以 `403`
 （`auth.token.scope_missing`，权限范围为 `read`）拒绝，请求体里的设置一个也不保存。删除 webhook、
 邮件服务器或收件地址，按已保存的值原样再发，以及其他设置，都不需要 `read`；会话不受这条规则限制。
-两个测试按钮不需要 `read` 也会发往请求体指定的地方：测试告警不含 Host 的信息。
+两个测试按钮在各自测试的那一侧也受这条规则限制：`test-webhook` 看 `alert_webhook_url`，`test-smtp` 看
+`smtp_host`、`smtp_port` 和 `smtp_to`。测试告警不含 Host 的信息，但失败的测试返回的原因能看出发往的地方
+有什么在监听；测试已保存的地方不需要 `read`。
 
 `GET` 和 `PUT /api/account`、`/api/token`、`POST /api/setup` 和 `POST /api/logout` 不对任何权限范围开放：
 令牌不能读取或修改账号信息，不能再创建令牌，也不能换成会话。像卸载这样需要再次输入账号密码的调用，

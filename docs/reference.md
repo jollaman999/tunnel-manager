@@ -2248,9 +2248,16 @@ curl -s -b cookies.txt -X POST "$BASE/api/settings/alert/test-webhook" \
   -d '{"alert_webhook_url":"https://hooks.example.com/tunnel-manager"}'
 ```
 
-**Give a `settings` token only to automation you trust.** A test connects from
-this server to the address in the body and answers with the reason it failed, so
-that token can tell which ports are open on the networks this server reaches.
+**A test somewhere new needs `read` from a token.** A test connects from this
+server to the address in the body and answers with the reason it failed, which
+says whether anything listens there, whether it speaks TLS and what status it
+answers with. So a token without `read` is answered `403` under
+`auth.token.scope_missing` for a test that goes where the stored settings do not
+send the alerts, the way a save is, see
+[With an API token](#with-an-api-token), and it can still test the stored
+webhook and mail server. A token with `settings` and `read` can tell which ports
+are open on the networks this server reaches: give it only to automation you
+trust.
 
 A settings export carries the alert settings, the webhook URL and the mail
 password among them, in the clear inside the encrypted file, the way it carries
@@ -2915,8 +2922,11 @@ it the change is answered `403` under `auth.token.scope_missing` with `read` as
 the scope, before the account password is asked for, and nothing in the body is
 stored. Removing a webhook, a mail server or a recipient, sending one again as
 it is stored, and every other setting need no `read`, and a session is not held
-to any of this. The two test buttons send to wherever their body names without
-`read`: a test alert names no Host.
+to any of this. The two test buttons are held to the same rule for what they
+test: `test-webhook` to `alert_webhook_url`, and `test-smtp` to `smtp_host`,
+`smtp_port` and `smtp_to`. A test alert names no Host, but the reason a failed
+test answers with says what listens where it went; a test of the stored places
+needs no `read`.
 
 No scope opens `GET` and `PUT /api/account`, `/api/token`, `POST /api/setup` or
 `POST /api/logout`: a token cannot read or change the credentials, make another

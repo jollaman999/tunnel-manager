@@ -1904,9 +1904,13 @@ curl -s -b cookies.txt -X POST "$BASE/api/settings/alert/test-webhook" \
   -d '{"alert_webhook_url":"https://hooks.example.com/tunnel-manager"}'
 ```
 
-**`settings` 토큰은 믿는 자동화에만 주십시오.** 시험은 Tunnel Manager 서버에서 본문의 주소로 직접
-연결하고 실패한 이유를 돌려주므로, 그 토큰으로 Tunnel Manager 서버가 닿는 네트워크에서 어느 포트가
-열려 있는지 알아낼 수 있습니다.
+**토큰으로 새 곳을 시험하려면 `read` 도 있어야 합니다.** 시험은 Tunnel Manager 서버에서 본문의
+주소로 직접 연결하고 실패한 이유를 돌려주는데, 그 이유로 그 주소에서 무언가 듣고 있는지, TLS 로
+답하는지, 어떤 상태 코드로 답하는지를 알 수 있습니다. 그래서 `read` 가 없는 토큰이 저장된 설정이
+알림을 보내지 않는 곳으로 시험하면 저장할 때처럼 `403` (`auth.token.scope_missing`) 으로
+거부합니다([API 토큰으로](#api-토큰으로) 참조). 저장된 webhook 과 메일 서버로의 시험은 그대로 됩니다.
+`settings` 와 `read` 를 함께 가진 토큰으로는 Tunnel Manager 서버가 닿는 네트워크에서 어느 포트가 열려
+있는지 알아낼 수 있으니, 그런 토큰은 믿는 자동화에만 주십시오.
 
 설정 내보내기는 알림 설정을, webhook URL 과 메일 비밀번호까지 포함해 암호화된 파일 안에 평문으로
 담습니다. Host 의 비밀번호를 담는 것과 같습니다.
@@ -2466,8 +2470,10 @@ id, 포워딩이 여는 포트, 마지막 오류가 담기고, 이것은 `read` 
 `read` 도 있어야 합니다. 없으면 계정 비밀번호를 묻기 전에 `403` (`auth.token.scope_missing`, 권한은
 `read`) 으로 거부하고 본문의 어떤 설정도 저장하지 않습니다. webhook, 메일 서버, 수신 주소를 지우는
 것, 저장된 값을 그대로 다시 보내는 것, 그 밖의 설정은 `read` 없이 됩니다. 세션에는 이 규칙이
-걸리지 않습니다. 두 시험 버튼은 `read` 없이도 본문이 지정한 곳으로 보냅니다. 시험 알림에는 Host
-정보가 담기지 않습니다.
+걸리지 않습니다. 두 시험 버튼도 시험하는 쪽에 같은 규칙이 걸립니다. `test-webhook` 은
+`alert_webhook_url`, `test-smtp` 는 `smtp_host`, `smtp_port`, `smtp_to` 입니다. 시험 알림에는 Host
+정보가 담기지 않지만, 실패한 시험이 돌려주는 이유로 보낸 곳에 무엇이 듣고 있는지 알 수 있기
+때문입니다. 저장된 곳으로의 시험에는 `read` 가 필요 없습니다.
 
 `GET` 과 `PUT /api/account`, `/api/token`, `POST /api/setup`, `POST /api/logout` 은 어떤 권한으로도
 열리지 않습니다. 토큰으로 계정 정보를 읽거나 바꾸거나, 토큰을 더 만들거나, 세션을 얻을 수 없습니다.

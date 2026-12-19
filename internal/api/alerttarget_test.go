@@ -467,10 +467,13 @@ func mustJSON(t *testing.T, value interface{}) []byte {
 }
 
 // TestATestAlertCarriesNothingOfAHost is why the two test presses are left to
-// a token that cannot read: they go wherever the body names, but what they
-// send names no Host, no port and no error, only the name of this system. If a
-// test ever carried what a down carries, the presses would need read as the
-// save does.
+// a token that cannot read where they go to the stored places: somebody who
+// could read put those there, and what a test sends names no Host, no port and
+// no error, only the name of this system. If a test ever carried what a down
+// carries, those presses would need read as well.
+//
+// TestATokenThatCannotReadDoesNotProbeWithAWebhookTest is the press that goes
+// somewhere new.
 func TestATestAlertCarriesNothingOfAHost(t *testing.T) {
 	s := newAlertTargetServer(t)
 	settingsOnly := s.token(t, TokenScopeSettings)
@@ -486,8 +489,20 @@ func TestATestAlertCarriesNothingOfAHost(t *testing.T) {
 	}))
 	defer server.Close()
 
+	mail := newCapturingMailServer(t)
+
+	s.store(t, func(st *settings.Settings) {
+		st.AlertWebhookURL = server.URL
+		st.SMTPHost = "127.0.0.1"
+		st.SMTPPort = mail.port
+		st.SMTPSecurity = settings.SMTPSecurityNone
+		st.SMTPAuth = settings.SMTPAuthNone
+		st.SMTPFrom = "tm@example.com"
+		st.SMTPTo = "me@example.com"
+	})
+
 	rec := s.send(http.MethodPost, "/api/settings/alert/test-webhook",
-		`{"alert_webhook_url":`+jsonString(t, server.URL)+`}`, settingsOnly)
+		`{"alert_after_sec":10,"alert_webhook_url":`+jsonString(t, server.URL)+`}`, settingsOnly)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the webhook test answered %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -499,11 +514,7 @@ func TestATestAlertCarriesNothingOfAHost(t *testing.T) {
 		t.Fatalf("the test webhook carried %v, want a test event that names nothing of a Host", body)
 	}
 
-	mail := newCapturingMailServer(t)
-
-	rec = s.send(http.MethodPost, "/api/settings/alert/test-smtp",
-		`{"smtp_host":"127.0.0.1","smtp_port":`+strconv.Itoa(mail.port)+`,"smtp_security":"none","smtp_auth":"none",`+
-			`"smtp_from":"tm@example.com","smtp_to":"me@example.com"}`, settingsOnly)
+	rec = s.send(http.MethodPost, "/api/settings/alert/test-smtp", `{"smtp_from":"other@example.com"}`, settingsOnly)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the mail test answered %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -522,7 +533,7 @@ func TestATestAlertCarriesNothingOfAHost(t *testing.T) {
 	}
 
 	// Nothing the presses were sent was stored.
-	if st := s.stored(t); st.AlertWebhookURL != "" || st.SMTPHost != "" {
-		t.Fatalf("a test stored the webhook %q or the server %q", st.AlertWebhookURL, st.SMTPHost)
+	if st := s.stored(t); st.AlertAfterSec == 10 || st.SMTPFrom != "tm@example.com" {
+		t.Fatalf("a test stored the delay %d or the sender %q", st.AlertAfterSec, st.SMTPFrom)
 	}
 }
