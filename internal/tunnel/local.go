@@ -16,6 +16,7 @@ import (
 	"github.com/jollaman999/tunnel-manager/internal/models"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/ssh"
+	"gorm.io/gorm"
 )
 
 // The statuses a local forward reports. The two host key refusals are the
@@ -1115,13 +1116,13 @@ type desiredLocalForward struct {
 	lf   *models.LocalForward
 }
 
-// desiredLocalForwardsOf reads the local forwards that should be running:
-// every row that is enabled and whose Host is there and enabled. A row naming a
-// Host that is not there is passed over for the reasons desiredTunnels passes
-// over an assignment.
-func (m *Manager) desiredLocalForwardsOf(hostByID map[uint]*models.Host) (map[LocalForwardKey]desiredLocalForward, error) {
+// desiredLocalForwardsOf reads the local forwards that should be running
+// through db: every row that is enabled and whose Host is there and enabled. A
+// row naming a Host that is not there is passed over for the reasons
+// desiredTunnels passes over an assignment.
+func desiredLocalForwardsOf(db *gorm.DB, hostByID map[uint]*models.Host) (map[LocalForwardKey]desiredLocalForward, error) {
 	var rows []models.LocalForward
-	err := m.db.Find(&rows).Error
+	err := db.Find(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch local forwards: %w", err)
 	}
@@ -1154,12 +1155,12 @@ func (m *Manager) DesiredLocalForwardCount() (int, error) {
 		return counts.localForwards, nil
 	}
 
-	hostByID, err := m.hostsByID()
+	hostByID, err := hostsByID(m.db)
 	if err != nil {
 		return 0, err
 	}
 
-	desired, err := m.desiredLocalForwardsOf(hostByID)
+	desired, err := desiredLocalForwardsOf(m.db, hostByID)
 	if err != nil {
 		return 0, err
 	}

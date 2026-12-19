@@ -67,6 +67,28 @@ func (failingConnPool) QueryRowContext(ctx context.Context, query string, args .
 	return sqliteVersionDB.QueryRowContext(ctx, query, args...)
 }
 
+// BeginTx starts a transaction whose statements fail the way the pool's do. A
+// pass reads the tables it is decided from in one transaction, and the stubs
+// built on this pool answer those reads from memory, so the transaction has to
+// start for the reads to reach them.
+func (failingConnPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+	return &failingTx{}, nil
+}
+
+// failingTx is a transaction of failingConnPool. Nothing it runs reaches a
+// database, so ending it has nothing to keep or undo.
+type failingTx struct {
+	failingConnPool
+}
+
+func (*failingTx) Commit() error {
+	return nil
+}
+
+func (*failingTx) Rollback() error {
+	return nil
+}
+
 func newFailingDB(t *testing.T) *gorm.DB {
 	t.Helper()
 

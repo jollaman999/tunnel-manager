@@ -12,6 +12,7 @@ import (
 	"github.com/jollaman999/tunnel-manager/internal/logid"
 	"github.com/jollaman999/tunnel-manager/internal/models"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // defaultReconcileIntervalSec is the period the loop falls back to when it is
@@ -149,19 +150,19 @@ func parseTunnelKey(key string) (uint, uint, bool) {
 // deleted either, because this is the read side of the loop and a delete here
 // would race the handler that is removing the rows.
 func (m *Manager) desiredTunnels() (map[string]desiredTunnel, error) {
-	hostByID, err := m.hostsByID()
+	hostByID, err := hostsByID(m.db)
 	if err != nil {
 		return nil, err
 	}
 
-	return m.desiredTunnelsOf(hostByID)
+	return desiredTunnelsOf(m.db, hostByID)
 }
 
-// hostsByID reads every Host, keyed by its ID. A pass reads it once and builds
-// both the tunnels and the local forwards that should run from it.
-func (m *Manager) hostsByID() (map[uint]*models.Host, error) {
+// hostsByID reads every Host through db, keyed by its ID. A pass reads it once
+// and builds both the tunnels and the local forwards that should run from it.
+func hostsByID(db *gorm.DB) (map[uint]*models.Host, error) {
 	var hosts []models.Host
-	err := m.db.Find(&hosts).Error
+	err := db.Find(&hosts).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch hosts: %w", err)
 	}
@@ -174,16 +175,17 @@ func (m *Manager) hostsByID() (map[uint]*models.Host, error) {
 	return hostByID, nil
 }
 
-// desiredTunnelsOf is desiredTunnels over Hosts that were read already.
-func (m *Manager) desiredTunnelsOf(hostByID map[uint]*models.Host) (map[string]desiredTunnel, error) {
+// desiredTunnelsOf is desiredTunnels over Hosts that were read already, with
+// the service ports and the assignments read through db.
+func desiredTunnelsOf(db *gorm.DB, hostByID map[uint]*models.Host) (map[string]desiredTunnel, error) {
 	var servicePorts []models.ServicePort
-	err := m.db.Find(&servicePorts).Error
+	err := db.Find(&servicePorts).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch service ports: %w", err)
 	}
 
 	var assignments []models.HostServicePort
-	err = m.db.Find(&assignments).Error
+	err = db.Find(&assignments).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch service port assignments: %w", err)
 	}
@@ -307,6 +309,64 @@ func (m *Manager) restartTunnels(ctx context.Context, restarts []tunnelRestart, 
 	}
 }
 
+// passRows is what a pass reads from the database: every Host keyed by its
+// ID, the tunnels and the local forwards that should be running, and the jump
+// routes as they are stored.
+type passRows struct {
+	hostByID     map[uint]*models.Host
+	desired      map[string]desiredTunnel
+	desiredLocal map[LocalForwardKey]desiredLocalForward
+	routes       map[uint][]uint
+}
+
+// readPassRows reads the five tables a pass is decided from in one
+// transaction, so that they are read as they stood at one moment. Read one
+// after another, a change another request commits between two of the reads
+// is seen in part: a Host stored and put on the jump route of another after
+// the Hosts were read leaves a route naming a Host the pass does not hold, and
+// what runs over that route is refused until the next pass.
+//
+// The transaction is let go before anything is opened, started, stopped or
+// written. The pool holds a single connection (internal/database,
+// SetMaxOpenConns(1)), so every request waits for as long as the transaction
+// is open, and opening credentials and dialling Hosts are the slow part of a
+// pass.
+func (m *Manager) readPassRows() (passRows, error) {
+	tx := m.db.Begin()
+	if tx.Error != nil {
+		return passRows{}, fmt.Errorf("failed to start the transaction of a pass: %w", tx.Error)
+	}
+	// Nothing is written in the transaction, so rolling it back is how it is
+	// ended, on every path, a panic in one of the reads included, which would
+	// otherwise leave it holding the one connection.
+	defer tx.Rollback()
+
+	var rows passRows
+	var err error
+
+	rows.hostByID, err = hostsByID(tx)
+	if err != nil {
+		return passRows{}, err
+	}
+
+	rows.desired, err = desiredTunnelsOf(tx, rows.hostByID)
+	if err != nil {
+		return passRows{}, err
+	}
+
+	rows.desiredLocal, err = desiredLocalForwardsOf(tx, rows.hostByID)
+	if err != nil {
+		return passRows{}, err
+	}
+
+	rows.routes, err = jumpRoutes(tx)
+	if err != nil {
+		return passRows{}, err
+	}
+
+	return rows, nil
+}
+
 // Reconcile brings the running tunnels in line with the ones that should be
 // running, once. What is missing is started and what is left over is stopped.
 // A combination that is on both sides is left alone as long as it is running on
@@ -353,10 +413,14 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 
 	m.deleteLeftTunnelRows(&result)
 
-	hostByID, err := m.hostsByID()
+	rows, err := m.readPassRows()
 	if err != nil {
 		return result, err
 	}
+
+	hostByID := rows.hostByID
+	desired := rows.desired
+	desiredLocal := rows.desiredLocal
 
 	// The keys of Hosts that have been removed are let go here, since nothing
 	// connects with them any more, and so is the record of a value that did
@@ -364,22 +428,7 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 	m.signers.retain(hostByID)
 	m.undecryptable.retain(hostByID)
 
-	desired, err := m.desiredTunnelsOf(hostByID)
-	if err != nil {
-		return result, err
-	}
-
-	desiredLocal, err := m.desiredLocalForwardsOf(hostByID)
-	if err != nil {
-		return result, err
-	}
-
-	stored, err := m.jumpRoutes()
-	if err != nil {
-		return result, err
-	}
-
-	routes := m.hostRoutesOf(hostByID, stored)
+	routes := m.hostRoutesOf(hostByID, rows.routes)
 
 	// The Hosts somebody asked to reconnect have what runs over them stopped
 	// before anything is compared, so that the loops below find it missing and

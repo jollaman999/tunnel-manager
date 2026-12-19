@@ -967,13 +967,14 @@ type jumpHop struct {
 	creds hostCreds
 }
 
-// jumpRoutes reads every jump route, keyed by the Host each is for, with the
-// Hosts of each in the order they are passed through. It is one statement for
-// the whole installation, for the reason desiredTunnels reads each table once.
-func (m *Manager) jumpRoutes() (map[uint][]uint, error) {
+// jumpRoutes reads every jump route through db, keyed by the Host each is for,
+// with the Hosts of each in the order they are passed through. It is one
+// statement for the whole installation, for the reason desiredTunnels reads
+// each table once.
+func jumpRoutes(db *gorm.DB) (map[uint][]uint, error) {
 	var rows []models.HostJump
 
-	err := m.db.Order("host_id, seq").Find(&rows).Error
+	err := db.Order("host_id, seq").Find(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch jump routes: %w", err)
 	}
