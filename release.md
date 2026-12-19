@@ -1,3 +1,23 @@
+# v5.3.5
+
+## Add/fix features:
+
+- **A token without the read scope is no longer answered with what it cannot read.** A change sent with such a token was answered with the whole row or the whole settings, so a token with the hosts scope alone could read every Host by sending an empty change to each id. Such a token is now answered with `id`, with `host_id` and `number` for a local forward, or with no data for the settings, a settings import, a service port assignment, a reconnect, an update check or install and a restart. A refusal over a port another Host holds, and a refusal to delete a Host other Hosts reach through, name those Hosts by id, and a wrong fingerprint for a waiting host key no longer tells it the fingerprint waiting.
+- **A token without the read scope cannot test the alerts against a new place.** The webhook and mail tests sent to an address or server named in the request and answered with the reason they failed, so a token with the settings scope alone could learn which ports answer behind the server. A test sent somewhere other than the stored webhook or mail server is now answered 403 `auth.token.scope_missing`; a test of the stored ones is answered as before.
+- **The key file can no longer be set where the log rotation or an update install removes it.** Set to the name of a rotated log beside the log file, the key was removed by the rotation and the start after it refused to run; set to `logs/update-install.log`, it was emptied by the next update install. Both are now refused with 400, by a save and by a settings import alike. An installation whose key is already there starts as before and is asked to move the key on its next save.
+- **A key file that could not be written is not left behind.** A first start that failed to write the key, for a full disk, left an empty key file that every later start refused. The file is now removed, and the key and its directory are flushed to disk before the key is used.
+- **A local forward and a SOCKS5 proxy open their port before they log in to the Host.** With the port held by another program, every try logged in to the Host and its jump Hosts and went away again, about once a minute for as long as the port stayed held. The port is now opened first, and a port that is held stops the try before the Host is reached. A client that connects while the Host is being reached waits and is carried once the connection stands.
+- **A tunnel whose row could not be deleted when it stopped no longer stays on the status as connected.** The next pass of the monitoring loop deletes it again.
+- **A pass of the monitoring loop reads the Hosts, the service ports, the local forwards and the jump routes at one moment.** A change committed between two of its reads, such as an import that adds a Host and routes another through it, could make the pass refuse a route and restart the Host's tunnels in error until the next pass.
+- **Every dependency is at its newest release**, x/crypto 0.62.0 among them.
+
+## Notes:
+
+- **A token without the read scope gets less in the answers to its changes and in some refusals.** A script that reads the row back from the answer of such a token needs the read scope and a GET.
+- **The alert tests of a token without the read scope work only against the stored webhook and mail server.**
+- **A key file on a rotated log name or on `logs/update-install.log` is refused.** An installation that has one there has every save refused until the key is moved.
+- **While a local forward or a SOCKS5 proxy reaches its Host, its port is open** and a client waits there; a client that connected is cut off if the Host cannot be reached.
+
 # v5.3.4
 
 ## Add/fix features:
