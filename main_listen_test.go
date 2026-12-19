@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -15,19 +16,91 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 )
 
+// handedOutPorts are the ports freeLoopbackPort has given to a test that has
+// not ended yet. The kernel knows nothing of them once the probing listener is
+// closed, so it may offer the same port again to the next call, and a test
+// that takes a stored and a previous port would then get the same one twice
+// and no longer tell which of them was opened.
+var handedOutPorts = struct {
+	sync.Mutex
+	ports map[int]bool
+}{ports: map[int]bool{}}
+
 // freeLoopbackPort returns a port nothing listens on at the moment it returns.
+// It is never a port it has given to a test still running, and it is held back
+// from the other calls until the test that took it ends.
 func freeLoopbackPort(t *testing.T) int {
 	t.Helper()
 
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("failed to find a free port: %v", err)
+	const attempts = 100
+	for range attempts {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("failed to find a free port: %v", err)
+		}
+
+		port := l.Addr().(*net.TCPAddr).Port
+		_ = l.Close()
+
+		handedOutPorts.Lock()
+		taken := handedOutPorts.ports[port]
+		if !taken {
+			handedOutPorts.ports[port] = true
+		}
+		handedOutPorts.Unlock()
+
+		if taken {
+			continue
+		}
+
+		t.Cleanup(func() {
+			handedOutPorts.Lock()
+			delete(handedOutPorts.ports, port)
+			handedOutPorts.Unlock()
+		})
+
+		return port
 	}
 
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
+	t.Fatalf("failed to find a free port in %d attempts that no running test was given", attempts)
+	return 0
+}
 
-	return port
+// TestFreeLoopbackPortGivesNoPortTwiceToRunningTests takes more ports in one
+// test than the kernel's range holds without repeating one by chance, and
+// every one of them has to differ. The ports of a test that has ended are
+// given back, so tests run over and over do not use the range up.
+func TestFreeLoopbackPortGivesNoPortTwiceToRunningTests(t *testing.T) {
+	const picks = 2000
+
+	handedOutPorts.Lock()
+	before := len(handedOutPorts.ports)
+	handedOutPorts.Unlock()
+
+	t.Run("picks", func(t *testing.T) {
+		seen := make(map[int]int, picks)
+		for i := range picks {
+			port := freeLoopbackPort(t)
+			if j, ok := seen[port]; ok {
+				t.Fatalf("pick %d returned port %d, already returned by pick %d of the same test", i, port, j)
+			}
+			seen[port] = i
+		}
+
+		handedOutPorts.Lock()
+		held := len(handedOutPorts.ports)
+		handedOutPorts.Unlock()
+		if held != before+picks {
+			t.Fatalf("%d ports are held back while the test runs, want %d", held, before+picks)
+		}
+	})
+
+	handedOutPorts.Lock()
+	after := len(handedOutPorts.ports)
+	handedOutPorts.Unlock()
+	if after != before {
+		t.Fatalf("%d ports are held back after the test that took them ended, want %d", after, before)
+	}
 }
 
 // holdLoopbackPort opens a port for the length of the test, the way another
