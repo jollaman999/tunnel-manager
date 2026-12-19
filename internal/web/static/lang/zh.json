@@ -59,6 +59,7 @@
   "alerts.webhook.label": "Webhook URL",
   "answer.certificate.not_valid_yet.text": "这张证书要到 {not_before} 才生效。在那之前连接的客户端会拒绝它。如果那个时间看起来不对，请检查 Tunnel Manager 服务器的时钟",
   "answer.certificate.replaced.text": "已建立的连接，包括当前这个页面的连接，都继续使用建立时的那张证书，所以当前页面收到的仍然是旧证书。从现在起新建的连接使用新证书。重新加载页面，或者重新打开它，就能看到新证书。手动信任了旧证书的客户端会再警告一次，直到新指纹也被信任。",
+  "answer.host.delete.addresses_withheld.text": "（地址不向没有 read 权限范围的令牌显示）",
   "answer.host.host_key.fingerprint_withheld.text": "不向没有 read 权限范围的令牌显示的值",
   "answer.import.kind.none.text": "不是这个版本能识别的任何一种",
   "answer.import.kind.settings.text": "管理器的设置",

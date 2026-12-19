@@ -894,7 +894,7 @@
                         }
                     },
                     "409": {
-                        "description": "The Host is on the jump route of other Hosts. A token made without the read scope is told those Hosts by their ids alone: error_args.hosts carries the ids, and address and port of data are empty",
+                        "description": "The Host is on the jump route of other Hosts. A token made without the read scope is told those Hosts by their ids alone: error_args.host_ids carries the ids, error_args.hosts a phrase in place of their addresses, named by error_args.hosts_code, and address and port of data are empty",
                         "schema": {
                             "allOf": [
                                 {

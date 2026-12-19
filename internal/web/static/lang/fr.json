@@ -59,6 +59,7 @@
   "alerts.webhook.label": "URL du webhook",
   "answer.certificate.not_valid_yet.text": "le certificat n'est pas valable avant {not_before}. Un client qui se connecte avant cette date le refuse. Vérifiez l'horloge du serveur Tunnel Manager si cette heure semble fausse",
   "answer.certificate.replaced.text": "Toutes les connexions déjà ouvertes gardent le certificat sous lequel elles ont été ouvertes, celle-ci comprise : la page devant vous est donc encore servie avec l'ancien certificat. Les connexions établies à partir de maintenant reçoivent le nouveau. Rechargez la page, ou rouvrez-la, pour le voir. Un client configuré à la main pour faire confiance à l'ancien certificat affiche de nouveau un avertissement, jusqu'à ce que la nouvelle empreinte soit approuvée elle aussi.",
+  "answer.host.delete.addresses_withheld.text": "dont les adresses ne sont pas montrées à un jeton créé sans la portée read",
   "answer.host.host_key.fingerprint_withheld.text": "une valeur qui n'est pas montrée à un jeton créé sans la portée read",
   "answer.import.kind.none.text": "rien que cette version connaisse",
   "answer.import.kind.settings.text": "les paramètres du gestionnaire",

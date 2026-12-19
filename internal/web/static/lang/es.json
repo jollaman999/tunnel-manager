@@ -59,6 +59,7 @@
   "alerts.webhook.label": "URL del webhook",
   "answer.certificate.not_valid_yet.text": "el certificado no es válido hasta {not_before}. Un cliente que se conecte antes lo rechaza. Compruebe el reloj del servidor de Tunnel Manager si esa hora parece incorrecta",
   "answer.certificate.replaced.text": "Todas las conexiones que ya están abiertas conservan el certificado con el que se abrieron, esta incluida, así que la página que está viendo todavía se sirve con el certificado antiguo. Las conexiones que se hagan a partir de ahora se sirven con el nuevo. Recargue la página, o ábrala de nuevo, para verlo. Un cliente en el que se confió a mano en el certificado antiguo vuelve a avisar hasta que se confíe también en la huella digital nueva.",
+  "answer.host.delete.addresses_withheld.text": "cuyas direcciones no se muestran a un token creado sin el ámbito read",
   "answer.host.host_key.fingerprint_withheld.text": "un valor que no se muestra a un token creado sin el ámbito read",
   "answer.import.kind.none.text": "nada que esta versión conozca",
   "answer.import.kind.settings.text": "los ajustes del gestor",

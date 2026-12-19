@@ -2504,7 +2504,8 @@ id, 포워딩이 여는 포트, 마지막 오류가 담기고, 이것은 `read` 
 포워딩이면 `error_args.target` 에 가는 곳 대신 `error_args.target_code` 가 가리키는 문구가 들어갑니다.
 `data` 의 `host_address`, `target_address`, `target_port` 는 비어 있고, 포워딩이나 프록시를 옮길 때 쓰는
 번호, Host id, 포트는 그대로 담깁니다. `host.delete.used_as_jump` 로 거부되는 `DELETE /api/host/:id` 는
-그 Host 를 거쳐 가는 Host 들을 `host_ids` 뿐 아니라 `error_args.hosts` 에서도 id 로 알려 주고, `data` 에는
+그 Host 를 거쳐 가는 Host 들을 `host_ids` 의 id 로만 알려 주고, `error_args.hosts` 에는 주소 대신
+`error_args.hosts_code` 가 가리키는 문구가 들어가며, `data` 에는
 각 Host 의 `id` 만 담기며 `address` 와 `port` 는 비어 있습니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
 있는 토큰은 행이나 설정 전체를 받습니다.
 

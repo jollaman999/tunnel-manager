@@ -324,11 +324,22 @@ func jumpUsedRefusal(t *testing.T, token string) (portTakenRefusal, []jumpUser, 
 	return refused, users, rec.Body.String()
 }
 
+// What a token that cannot read is told in place of the addresses of the
+// Hosts a delete is refused over, and the sentence it is told, written out as
+// strings for the reason withheldTargetText is.
+const (
+	withheldJumpUsersCode     = "host.delete.addresses_withheld"
+	withheldJumpUsersText     = "whose addresses are not shown to a token made without the read scope"
+	withheldJumpUsersSentence = "The Host was not deleted: the Hosts " + withheldJumpUsersText +
+		" (id 1) use it as a jump host. Take it off those routes first"
+)
+
 // TestADeleteRefusedOverAJumpRouteDoesNotTellATokenThatCannotReadWhoUsesIt is
 // the same way round GET /api/host as a port taken: a token made without read
 // asked to delete a Host and was told the address and the SSH port of every
 // Host whose route goes through it. It is told their ids, under the same code
-// and status.
+// and status, and the sentence names each id once, with a phrase where the
+// addresses would be.
 func TestADeleteRefusedOverAJumpRouteDoesNotTellATokenThatCannotReadWhoUsesIt(t *testing.T) {
 	refused, users, body := jumpUsedRefusal(t, TokenScopeHosts)
 
@@ -336,8 +347,15 @@ func TestADeleteRefusedOverAJumpRouteDoesNotTellATokenThatCannotReadWhoUsesIt(t 
 		t.Errorf("the refusal tells a token without read %q: %s", storedHostAddress, body)
 	}
 
-	if refused.Args["hosts"] != "1" || refused.Args["host_ids"] != "1" || strings.Contains(refused.Error, "{") {
-		t.Errorf("the refusal names the Hosts %v in %q, want the id 1", refused.Args, refused.Error)
+	if refused.Args["host_ids"] != "1" || refused.Args["hosts"] != withheldJumpUsersText ||
+		refused.Args["hosts_code"] != withheldJumpUsersCode {
+		t.Errorf("the refusal names the Hosts %v, want the id 1 and the phrase %q under %q",
+			refused.Args, withheldJumpUsersText, withheldJumpUsersCode)
+	}
+
+	if refused.Error != withheldJumpUsersSentence || strings.Count(refused.Error, "1") != 1 {
+		t.Errorf("the refusal reads %q, want %q, which names the id once", refused.Error,
+			withheldJumpUsersSentence)
 	}
 
 	want := []jumpUser{{ID: 1}}

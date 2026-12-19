@@ -59,6 +59,7 @@
   "alerts.webhook.label": "URL webhook",
   "answer.certificate.not_valid_yet.text": "chứng chỉ chưa có hiệu lực cho tới {not_before}. Máy khách kết nối trước lúc đó sẽ từ chối nó. Hãy kiểm tra đồng hồ của máy chủ Tunnel Manager nếu thời điểm đó trông sai",
   "answer.certificate.replaced.text": "Mọi kết nối đang mở, kể cả kết nối này, đều giữ nguyên chứng chỉ mà nó được mở bằng, nên trang trước mặt bạn vẫn đang được phục vụ bằng chứng chỉ cũ. Các kết nối mở từ giờ trở đi sẽ dùng chứng chỉ mới. Hãy tải lại trang, hoặc mở lại nó, để thấy. Máy khách từng được thiết lập bằng tay để tin chứng chỉ cũ sẽ cảnh báo thêm một lần nữa, cho tới khi dấu vân tay mới cũng được tin.",
+  "answer.host.delete.addresses_withheld.text": "có địa chỉ không hiển thị cho token được tạo không có phạm vi read",
   "answer.host.host_key.fingerprint_withheld.text": "giá trị không hiển thị cho token được tạo không có phạm vi read",
   "answer.import.kind.none.text": "không thứ gì mà bản này biết",
   "answer.import.kind.settings.text": "cài đặt của trình quản lý",

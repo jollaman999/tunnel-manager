@@ -1347,7 +1347,7 @@ func changeMovesHost(db *gorm.DB, host models.Host, req *models.UpdateHostReques
 // @Param   id  path  int  true  "The id of the Host"
 // @Success  200  {object}  models.Response{data=string}
 // @Failure  404  {object}  api.errorBody  "No such Host"
-// @Failure  409  {object}  api.errorBody{data=[]api.jumpUser}  "The Host is on the jump route of other Hosts. A token made without the read scope is told those Hosts by their ids alone: error_args.hosts carries the ids, and address and port of data are empty"
+// @Failure  409  {object}  api.errorBody{data=[]api.jumpUser}  "The Host is on the jump route of other Hosts. A token made without the read scope is told those Hosts by their ids alone: error_args.host_ids carries the ids, error_args.hosts a phrase in place of their addresses, named by error_args.hosts_code, and address and port of data are empty"
 // @Router       /host/{id} [delete]
 func (h *Handler) DeleteHost(c *echo.Context) error {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)

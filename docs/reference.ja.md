@@ -2597,8 +2597,8 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 ローカルフォワードなら `error_args.target` には転送先の代わりに `error_args.target_code` が指す語句が
 入ります。`data` の `host_address`、`target_address`、`target_port` は空になり、フォワードやプロキシを
 移すときに使う番号、Host の id、ポートはそのまま入ります。`host.delete.used_as_jump` で拒否される
-`DELETE /api/host/:id` は、その Host を経由する Host を `host_ids` だけでなく `error_args.hosts` でも
-id で示し、`data` には各 Host の `id` だけが入り、`address` と `port` は空になります。変更そのものは同じように行われ、
+`DELETE /api/host/:id` は、その Host を経由する Host を `host_ids` の id だけで示し、`error_args.hosts`
+にはアドレスの代わりに `error_args.hosts_code` が指す語句が入り、`data` には各 Host の `id` だけが入り、`address` と `port` は空になります。変更そのものは同じように行われ、
 セッションと `read` のあるトークンには行や設定の全体を返します。
 
 トークンの有効期間は 30、90、365 日または無期限で、既定は 90 日です。**アカウントのユーザー名

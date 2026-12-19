@@ -2971,8 +2971,9 @@ place of where it reaches. In `data`, `host_address`, `target_address` and
 `target_port` are left empty, and the number, the Host id and the ports, which the
 forward or the proxy is moved with, stay. A `DELETE /api/host/:id` refused under
 `host.delete.used_as_jump` names the Hosts that go through it by their ids in
-`error_args.hosts` as well as in `host_ids`, and `data` carries each with its `id`
-alone, `address` and `port` left empty. The change is made the same way either
+`host_ids` alone: `error_args.hosts` carries a phrase named by
+`error_args.hosts_code` in place of their addresses, and `data` carries each with
+its `id` alone, `address` and `port` left empty. The change is made the same way either
 way, and a session and a token with `read` are answered with the whole of it.
 
 A token lives 30, 90 or 365 days, or never runs out; 90 is the default. **Changing

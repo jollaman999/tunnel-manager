@@ -2225,7 +2225,8 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 用 id 而不是地址指出那台 Host；若是本地转发，`error_args.target` 里放的不是转发目标，而是
 `error_args.target_code` 所指的短语。`data` 里的 `host_address`、`target_address` 和 `target_port`
 为空，移动转发或代理时要用的编号、Host id 和端口照常保留。以 `host.delete.used_as_jump` 拒绝的
-`DELETE /api/host/:id` 不只在 `host_ids`，在 `error_args.hosts` 里也用 id 指出经过它的那些 Host，
+`DELETE /api/host/:id` 只在 `host_ids` 里用 id 指出经过它的那些 Host，`error_args.hosts` 里放的不是地址，
+而是 `error_args.hosts_code` 所指的短语，
 `data` 里每台 Host 只有 `id`，`address` 和 `port` 为空。
 修改本身照常进行，会话和带 `read` 的令牌收到的仍是整行或全部设置。
 

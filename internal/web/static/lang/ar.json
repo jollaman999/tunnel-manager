@@ -59,6 +59,7 @@
   "alerts.webhook.label": "عنوان URL للـ webhook",
   "answer.certificate.not_valid_yet.text": "الشهادة غير صالحة حتى {not_before}. والعميل الذي يتصل قبل ذلك يرفضها. تحقق من ساعة خادم Tunnel Manager إن بدا ذلك الوقت خاطئًا",
   "answer.certificate.replaced.text": "كل اتصال مفتوح بالفعل يحتفظ بالشهادة التي فُتح بها، وهذا الاتصال منها، فالصفحة التي أمامك ما زالت تُقدَّم بالشهادة القديمة. أما الاتصالات التي تُفتح من الآن فتُقدَّم بالجديدة. أعد تحميل الصفحة، أو افتحها من جديد، لتراها. والعميل الذي ضُبط يدويًا ليثق بالشهادة القديمة يحذّر مرة أخرى حتى تُوثَّق البصمة الجديدة أيضًا.",
+  "answer.host.delete.addresses_withheld.text": "التي لا تُعرض عناوينها لرمز أُنشئ دون صلاحية read",
   "answer.host.host_key.fingerprint_withheld.text": "قيمة لا تُعرض لرمز أُنشئ دون صلاحية read",
   "answer.import.kind.none.text": "لا شيء يعرفه هذا الإصدار",
   "answer.import.kind.settings.text": "إعدادات المدير",

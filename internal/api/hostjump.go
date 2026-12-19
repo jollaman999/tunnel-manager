@@ -149,31 +149,47 @@ func jumpUsersOf(tx *gorm.DB, hostID uint) ([]jumpUser, error) {
 	return users, nil
 }
 
+// textHostDeleteAddressesWithheld names what a token made without read is told
+// in place of the addresses of the Hosts a delete is refused over, and
+// hostDeleteAddressesWithheld is its English. The sentence names those Hosts by
+// their ids already, so the phrase stands where the addresses would be rather
+// than the ids a second time.
+const (
+	textHostDeleteAddressesWithheld textCode = "host.delete.addresses_withheld"
+	hostDeleteAddressesWithheld     string   = "whose addresses are not shown to a token made without the read scope"
+)
+
 // jumpUsersRefusal is the refusal of deleting a Host that users go through.
 // The Hosts are named in the sentence by address and handed over whole beside
 // it, so that a screen can point at the rows.
 //
 // lacksRead is whether the request came with a token made without read. That
 // token is refused under the same code and status, with the Hosts named by
-// their ids and handed over with the id alone, for the reason portHolderName
-// gives: the address and the SSH port of a Host are a read, and the id is
-// what the route of the Host is changed with.
+// their ids and the phrase above where their addresses would be, and handed
+// over with the id alone, for the reason portHolderName gives: the address and
+// the SSH port of a Host are a read, and the id is what the route of the Host
+// is changed with.
 func jumpUsersRefusal(users []jumpUser, lacksRead bool) *refusal {
 	ids := make([]string, 0, len(users))
 	addresses := make([]string, 0, len(users))
 
 	for i, user := range users {
-		id := strconv.FormatUint(uint64(user.ID), 10)
-		ids = append(ids, id)
+		ids = append(ids, strconv.FormatUint(uint64(user.ID), 10))
 
 		if lacksRead {
-			addresses = append(addresses, id)
 			users[i] = jumpUser{ID: user.ID}
 
 			continue
 		}
 
 		addresses = append(addresses, net.JoinHostPort(user.Address, strconv.Itoa(user.Port)))
+	}
+
+	if lacksRead {
+		return refuse(http.StatusConflict, errHostDeleteUsedAsJump,
+			errorArgs{"host_ids": strings.Join(ids, ","), "hosts": hostDeleteAddressesWithheld}).
+			named(map[string]textCode{"hosts": textHostDeleteAddressesWithheld}, nil).
+			carrying(users)
 	}
 
 	return refuse(http.StatusConflict, errHostDeleteUsedAsJump,
