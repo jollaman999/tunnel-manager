@@ -329,10 +329,11 @@ type hostKeyApproval struct {
 // @Security  CSRFToken
 // @Param   id    path  int  true  "The id of the Host"
 // @Param   body  body  api.hostKeyApproval  true  "The fingerprint being approved, and the account password when a trusted key is being replaced"
-// @Success  200  {object}  models.Response{data=api.hostView}
-// @Failure  400  {object}  api.errorBody  "The fingerprint does not match the one waiting"
+// @Success  200  {object}  models.Response{data=api.hostView}  "The Host as the approval left it. A token made without the read scope is answered with data holding the id alone"
+// @Failure  400  {object}  api.errorBody  "The id is not a number, or the body cannot be read"
 // @Failure  401  {object}  api.errorBody  "The password does not open this account"
-// @Failure  404  {object}  api.errorBody  "No such Host, or no key is waiting on it"
+// @Failure  404  {object}  api.errorBody  "No such Host"
+// @Failure  409  {object}  api.errorBody  "No key is waiting on the Host, or the fingerprint does not match the one waiting, which error_args.waiting names. A token made without the read scope is told the code and not the fingerprint: error_args.waiting carries a phrase in its place, named by error_args.waiting_code"
 // @Router       /host/{id}/host-key [post]
 func (h *Handler) ApproveHostKey(c *echo.Context) error {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
@@ -426,7 +427,7 @@ func (h *Handler) ApproveHostKey(c *echo.Context) error {
 	if strings.TrimSpace(req.Fingerprint) != waiting {
 		tx.Rollback()
 
-		return failure(c, http.StatusConflict, errHostKeyFingerprintChanged, errorArgs{"waiting": waiting})
+		return fingerprintChangedRefusal(c, waiting).answer(c)
 	}
 
 	if host.HostKey != "" {
@@ -515,10 +516,8 @@ func (h *Handler) ApproveHostKey(c *echo.Context) error {
 	// next pass of the loop rather than now.
 	h.manager.WakeReconcile()
 
-	return c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data:    hostViewOf(host, route, h.manager.SocksStatuses()),
-	})
+	return answerChange(c, http.StatusOK, hostViewOf(host, route, h.manager.SocksStatuses()),
+		changedRow{ID: host.ID})
 }
 
 // hostKeyApprovals is what a bulk approval is asked with: the Hosts it is about
@@ -591,6 +590,32 @@ func hostKeyApprovalRefused(id uint, refused *refusal) hostKeyApprovalResult {
 		Code:   refused.code,
 		Args:   refused.args,
 	}
+}
+
+// textHostKeyFingerprintWithheld names what a token made without read is told
+// in place of the fingerprint waiting, and hostKeyFingerprintWithheld is its
+// English.
+const (
+	textHostKeyFingerprintWithheld textCode = "host.host_key.fingerprint_withheld"
+	hostKeyFingerprintWithheld              = "not shown to a token made without the read scope"
+)
+
+// fingerprintChangedRefusal is the refusal of an approval whose fingerprint is
+// not the one waiting on the Host. It names the one waiting, which is what the
+// operator compares against the server, except to a token made without read:
+// the list of the keys waiting is a read, and a token refused it that was told
+// the key in the refusal could approve whatever an SSH server presented
+// without ever having seen it. That token is told the code and the status all
+// the same, with the phrase above where the fingerprint would be, so that the
+// sentence still reads.
+func fingerprintChangedRefusal(c *echo.Context, waiting string) *refusal {
+	if !tokenLacksScope(c, TokenScopeRead) {
+		return refuse(http.StatusConflict, errHostKeyFingerprintChanged, errorArgs{"waiting": waiting})
+	}
+
+	return refuse(http.StatusConflict, errHostKeyFingerprintChanged,
+		errorArgs{"waiting": hostKeyFingerprintWithheld}).
+		named(map[string]textCode{"waiting": textHostKeyFingerprintWithheld}, nil)
 }
 
 // hostKeyApprovalsMax is how many Hosts one bulk approval may name.
@@ -697,8 +722,8 @@ func hostKeysChangedAmong(db *gorm.DB, ids []uint) ([]uint, error) {
 // @Produce  json
 // @Security  CSRFToken
 // @Param   body  body  api.hostKeyApprovals  true  "The Hosts and fingerprints being approved, and the account password"
-// @Success  200  {object}  models.Response{data=api.hostKeyApprovalsDone}
-// @Failure  400  {object}  api.errorBody  "A fingerprint does not match the one waiting"
+// @Success  200  {object}  models.Response{data=api.hostKeyApprovalsDone}  "What became of each Host. A fingerprint that does not match the one waiting is that Host's refusal, under the code and with the args the single approval answers 409 with, so a token made without the read scope is not told the fingerprint there either"
+// @Failure  400  {object}  api.errorBody  "The body cannot be read, or names more Hosts than one approval may"
 // @Failure  401  {object}  api.errorBody  "The password does not open this account"
 // @Router       /host-key [post]
 func (h *Handler) ApproveHostKeys(c *echo.Context) error {
@@ -839,8 +864,7 @@ func (h *Handler) ApproveHostKeys(c *echo.Context) error {
 		// Byte for byte and not case insensitive, for the reason
 		// ApproveHostKey gives.
 		if strings.TrimSpace(asked.Fingerprint) != waiting {
-			results = append(results, hostKeyApprovalRefused(host.ID,
-				refuse(http.StatusConflict, errHostKeyFingerprintChanged, errorArgs{"waiting": waiting})))
+			results = append(results, hostKeyApprovalRefused(host.ID, fingerprintChangedRefusal(c, waiting)))
 
 			continue
 		}

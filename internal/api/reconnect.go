@@ -38,7 +38,7 @@ import (
 // @Produce  json
 // @Security  CSRFToken
 // @Param   id  path  int  true  "The id of the Host"
-// @Success  200  {object}  models.Response{data=tunnel.ReconnectCounts}
+// @Success  200  {object}  models.Response{data=tunnel.ReconnectCounts}  "What was running over the Host. A token made without the read scope is answered with no data"
 // @Failure  400  {object}  api.errorBody  "The id is not a number"
 // @Failure  404  {object}  api.errorBody  "No such Host"
 // @Router       /host/{id}/reconnect [post]
@@ -58,8 +58,7 @@ func (h *Handler) ReconnectHost(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errHostFetchFailed)
 	}
 
-	return c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data:    h.manager.RequestReconnect(host.ID),
-	})
+	// The counts are what was running over the Host, which is the status a
+	// token that cannot read is refused, so it is answered without them.
+	return answerChange(c, http.StatusOK, h.manager.RequestReconnect(host.ID), nil)
 }

@@ -2523,7 +2523,7 @@ func (h *TransferHandler) ExportSettings(c *echo.Context) error {
 // @Produce  json
 // @Security  CSRFToken
 // @Param   body  body  api.importSettingsRequest  true  "The password and the file, and the password of the account"
-// @Success  200  {object}  models.Response{data=api.importedSettings}
+// @Success  200  {object}  models.Response{data=api.importedSettings}  "The settings as stored and what changed. A token made without the read scope is answered with no data"
 // @Failure  400  {object}  api.errorBody  "The file does not open, its settings do not pass the rules of the Settings screen, its security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  403  {object}  api.errorBody  "The file sends the alerts somewhere they did not go and the token does not carry the read scope. Nothing was stored"
@@ -2753,15 +2753,14 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 	items := append(droppedPathItems(dropped), loweredIntervalItems(lowered)...)
 	items = append(items, loweredLogLimitItems(loweredLogLimits)...)
 
-	return c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data: importedSettings{
-			Settings:        &updated,
-			Changes:         changes,
-			Items:           items,
-			RestartRequired: restart,
-		},
-	})
+	// A token that cannot read is answered with no data, for the reason a
+	// save of the settings answers it so.
+	return answerChange(c, http.StatusOK, importedSettings{
+		Settings:        &updated,
+		Changes:         changes,
+		Items:           items,
+		RestartRequired: restart,
+	}, nil)
 }
 
 // commitAndApplySettings commits an import of the settings and hands what it

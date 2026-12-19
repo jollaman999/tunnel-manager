@@ -2484,6 +2484,21 @@ id, 포워딩이 여는 포트, 마지막 오류가 담기고, 이것은 `read` 
 열리지 않습니다. 토큰으로 계정 정보를 읽거나 바꾸거나, 토큰을 더 만들거나, 세션을 얻을 수 없습니다.
 제거처럼 계정 비밀번호를 다시 묻는 호출은 토큰으로 불러도 비밀번호를 묻습니다.
 
+**`read` 가 없는 토큰에는 변경의 응답으로 읽기 정보를 돌려주지 않습니다.** 변경의 응답은 원래
+변경 뒤의 행이나 설정 전체라서 요청이 보내지 않은 값까지 담깁니다. 그대로라면 `GET /api/host/:id` 를
+거부당하는 토큰도 빈 본문의 `PUT /api/host/:id` 로 모든 Host 를 읽을 수 있습니다. 그래서 `read` 없이
+만든 토큰에는 `POST /api/host`, `PUT /api/host/:id`, `POST /api/host/:id/host-key`,
+`POST /api/service-port`, `PUT /api/service-port/:id` 가 `data` 에 `id` 만,
+`POST /api/host/:id/local-forward` 와 `PUT /api/host/:id/local-forward/:number` 가 `host_id` 와
+`number` 만 담아 응답하고, `PUT /api/settings`, `POST /api/import/settings`,
+`PUT /api/host/:id/service-port`, `POST /api/host/:id/reconnect`, `POST /api/update/check`,
+`POST /api/update/install`, `POST /api/restart` 는 `data` 없이 응답합니다.
+`POST /api/host/:id/host-key` 나 `POST /api/host-key` 에 기다리는 것과 다른 지문을 보내면 같은
+`host.host_key.fingerprint_changed` 와 같은 상태 코드로 거부하지만, `error_args.waiting` 에는 지문
+대신 `error_args.waiting_code` 가 가리키는 문구가 들어갑니다. 기다리는 키 목록은 읽기 정보이고, 지문을
+비교하는 것은 키를 본 사람만 승인하게 하려는 것입니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
+있는 토큰은 행이나 설정 전체를 받습니다.
+
 토큰의 유효기간은 30, 90, 365일 또는 무기한이고 기본은 90일입니다. **계정의 사용자명이나
 비밀번호를 바꾸면 토큰이 전부 폐기되므로**([사용자명과 비밀번호 바꾸기](#사용자명과-비밀번호-바꾸기)
 참조), 둘 중 무엇을 바꾸든 스크립트에는 새 토큰이 필요합니다. 토큰으로 바꾼 것은 토큰 이름으로
@@ -3107,7 +3122,7 @@ Host 는 **1000개**까지입니다. 요청의 모든 Host 를 트랜잭션 하�
 
 | 보낸 것 | 어떻게 되나 |
 |---------|-------------|
-| 기다리는 것과 다른 지문 | `409`, 기다리는 지문이 무엇인지 알려줍니다. 아무것도 쓰지 않고, 일괄 승인에서는 그 Host 만의 거부입니다 |
+| 기다리는 것과 다른 지문 | `409`, 기다리는 지문이 무엇인지 알려줍니다. `read` 없이 만든 토큰에는 알려 주지 않습니다([API 토큰으로](#api-토큰으로) 참조). 아무것도 쓰지 않고, 일괄 승인에서는 그 Host 만의 거부입니다 |
 | 신뢰하는 키를 갈아 끼우는데 비밀번호가 없거나 틀림 | `401`. 요청의 어느 Host 에도 아무것도 쓰지 않습니다 |
 | 기다리는 키가 없는 Host | `409`. 이미 승인됐거나, 마지막 승인 이후로 그 Host 에 아무것도 연결하지 않은 것입니다 |
 | 저장돼 있지 않은 Host id | 단건 승인은 `404`, 일괄 승인은 그 Host 만의 거부 |

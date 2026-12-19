@@ -485,7 +485,7 @@ func (h *Handler) ListHostLocalForwards(c *echo.Context) error {
 // @Security  CSRFToken
 // @Param   id    path  int  true  "The id of the Host"
 // @Param   body  body  models.LocalForwardRequest  true  "The local forward to add"
-// @Success  201  {object}  models.Response{data=api.localForwardView}
+// @Success  201  {object}  models.Response{data=api.localForwardView}  "The forward as added. A token made without the read scope is answered with data holding host_id and number alone"
 // @Failure  400  {object}  api.errorBody  "The body is refused, carries the old name target_ip in place of target_address, or allowed_sources is not a list of addresses and CIDR blocks"
 // @Failure  404  {object}  api.errorBody  "No such Host"
 // @Failure  409  {object}  api.errorBody  "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server"
@@ -606,10 +606,8 @@ func (h *Handler) CreateHostLocalForward(c *echo.Context) error {
 
 	h.manager.WakeReconcile()
 
-	return c.JSON(http.StatusCreated, models.Response{
-		Success: true,
-		Data:    localForwardViewOf(lf, host.Enabled, h.manager.LocalForwardStatuses()),
-	})
+	return answerChange(c, http.StatusCreated, localForwardViewOf(lf, host.Enabled, h.manager.LocalForwardStatuses()),
+		changedLocalForward{HostID: lf.HostID, Number: lf.Number})
 }
 
 // @Summary      Read one local forward of a Host
@@ -665,7 +663,7 @@ func (h *Handler) GetLocalForward(c *echo.Context) error {
 // @Param   id      path  int  true  "The id of the Host"
 // @Param   number  path  int  true  "The number of the local forward on that Host"
 // @Param   body  body  models.LocalForwardRequest  true  "The local forward as it should stand"
-// @Success  200  {object}  models.Response{data=api.localForwardView}
+// @Success  200  {object}  models.Response{data=api.localForwardView}  "The forward as the change left it. A token made without the read scope is answered with data holding host_id and number alone"
 // @Failure  400  {object}  api.errorBody  "The body is refused, carries the old name target_ip in place of target_address, or allowed_sources is not a list of addresses and CIDR blocks"
 // @Failure  404  {object}  api.errorBody  "The Host carries no forward with that number"
 // @Failure  409  {object}  api.errorBody  "local_port is taken by another local forward or a SOCKS5 proxy, or is the port of this server"
@@ -777,10 +775,8 @@ func (h *Handler) UpdateLocalForward(c *echo.Context) error {
 
 	h.manager.WakeReconcile()
 
-	return c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data:    localForwardViewOf(lf, host.Enabled, h.manager.LocalForwardStatuses()),
-	})
+	return answerChange(c, http.StatusOK, localForwardViewOf(lf, host.Enabled, h.manager.LocalForwardStatuses()),
+		changedLocalForward{HostID: lf.HostID, Number: lf.Number})
 }
 
 // @Summary      Delete a local forward of a Host

@@ -59,6 +59,7 @@
   "alerts.webhook.label": "Webhook URL",
   "answer.certificate.not_valid_yet.text": "the certificate is not valid until {not_before}. A client that connects before then refuses it. Check the clock of the Tunnel Manager server if that time looks wrong",
   "answer.certificate.replaced.text": "Every connection that is already open keeps the certificate it was opened under, this one included, so the page in front of you is still being served the old certificate. Connections made from here on are served the new one. Reload the page, or open it again, to see it. A client that was told to trust the old certificate by hand warns once more until the new fingerprint is trusted as well.",
+  "answer.host.host_key.fingerprint_withheld.text": "not shown to a token made without the read scope",
   "answer.import.kind.none.text": "nothing this version knows",
   "answer.import.kind.settings.text": "the settings of the manager",
   "answer.import.kind.tunnels.text": "the tunnel configuration",

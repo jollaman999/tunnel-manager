@@ -2577,6 +2577,21 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 こともできません。アンインストールのようにアカウントのパスワードをもう一度求める呼び出しは、
 トークンで呼んでもパスワードを求めます。
 
+**`read` のないトークンには、変更の応答で読み取りの情報を返しません。** 変更の応答はもともと
+変更後の行や設定の全体で、要求が送っていない値まで入ります。そのままでは `GET /api/host/:id` を
+拒否されるトークンでも、空の本文の `PUT /api/host/:id` ですべての Host を読めてしまいます。そのため
+`read` なしで作ったトークンには、`POST /api/host`、`PUT /api/host/:id`、
+`POST /api/host/:id/host-key`、`POST /api/service-port`、`PUT /api/service-port/:id` は `data` に
+`id` だけを、`POST /api/host/:id/local-forward` と `PUT /api/host/:id/local-forward/:number` は
+`host_id` と `number` だけを入れて応答し、`PUT /api/settings`、`POST /api/import/settings`、
+`PUT /api/host/:id/service-port`、`POST /api/host/:id/reconnect`、`POST /api/update/check`、
+`POST /api/update/install`、`POST /api/restart` は `data` なしで応答します。
+`POST /api/host/:id/host-key` や `POST /api/host-key` に待っているものと違う指紋を送ると、同じ
+`host.host_key.fingerprint_changed` と同じステータスで拒否しますが、`error_args.waiting` には指紋の
+代わりに `error_args.waiting_code` が指す語句が入ります。待っている鍵の一覧は読み取りの情報で、指紋を
+照らし合わせるのは鍵を見た人だけが承認できるようにするためです。変更そのものは同じように行われ、
+セッションと `read` のあるトークンには行や設定の全体を返します。
+
 トークンの有効期間は 30、90、365 日または無期限で、既定は 90 日です。**アカウントのユーザー名
 かパスワードを変えるとトークンはすべて失効する**ので
 ([ユーザー名とパスワードを変更する](#ユーザー名とパスワードを変更する)を参照)、どちらを変えた
@@ -3213,7 +3228,7 @@ Host は **1000 台** までです。要求のすべての Host を 1 つのト�
 
 | 送ったもの | どうなるか |
 |------------|------------|
-| 待っているものと違う指紋 | `409`。待っている指紋が何かを伝えます。何も書かず、一括承認ではその Host だけの拒否になります |
+| 待っているものと違う指紋 | `409`。待っている指紋が何かを伝えます。`read` なしで作ったトークンには伝えません([API トークンで](#api-トークンで)を参照)。何も書かず、一括承認ではその Host だけの拒否になります |
 | 信頼する鍵を入れ替えるのにパスワードがない、または間違っている | `401`。要求のどの Host にも何も書きません |
 | 待っている鍵のない Host | `409`。すでに承認されたか、前回の承認以降その Host に何も接続していないかです |
 | 保存されていない Host の id | 単体の承認は `404`、一括承認ではその Host だけの拒否になります |

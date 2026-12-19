@@ -2207,6 +2207,19 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 令牌不能读取或修改账号信息，不能再创建令牌，也不能换成会话。像卸载这样需要再次输入账号密码的调用，
 用令牌调用时仍然要输入密码。
 
+**对没有 `read` 的令牌，修改的响应不返回要靠读取才能得到的信息。** 修改的响应本来是修改后的整行或全部设置，
+里面有请求没有发送的值。照此下去，被 `GET /api/host/:id` 拒绝的令牌也能用请求体为空的
+`PUT /api/host/:id` 读出所有 Host。所以对不带 `read` 创建的令牌，`POST /api/host`、
+`PUT /api/host/:id`、`POST /api/host/:id/host-key`、`POST /api/service-port` 和
+`PUT /api/service-port/:id` 的 `data` 里只有 `id`，`POST /api/host/:id/local-forward` 和
+`PUT /api/host/:id/local-forward/:number` 只有 `host_id` 和 `number`，`PUT /api/settings`、
+`POST /api/import/settings`、`PUT /api/host/:id/service-port`、`POST /api/host/:id/reconnect`、
+`POST /api/update/check`、`POST /api/update/install` 和 `POST /api/restart` 的响应不带 `data`。
+向 `POST /api/host/:id/host-key` 或 `POST /api/host-key` 发送和在等的那个不一样的指纹时，仍以同样的
+`host.host_key.fingerprint_changed` 和状态码拒绝，但 `error_args.waiting` 里放的不是指纹，而是
+`error_args.waiting_code` 所指的短语：在等的密钥列表属于读取的信息，核对指纹是为了只让看过密钥的人批准。
+修改本身照常进行，会话和带 `read` 的令牌收到的仍是整行或全部设置。
+
 令牌的有效期是 30、90、365 天或永不过期，默认 90 天。**修改账号的用户名或密码会吊销每个令牌**，
 见[修改用户名和密码](#修改用户名和密码)，所以改了其中任何一个之后，脚本都需要一个新令牌。用令牌
 做的修改会以令牌名称记入日志。
@@ -2785,7 +2798,7 @@ false，并带上这次拒绝：`error`、`error_code`，句子里有值的还�
 
 | 发了什么 | 会怎么样 |
 |----------|----------|
-| 和在等的那个不一样的指纹 | `409`，并说明在等的是哪一个。什么都不写；在批量批准里，这只是那一台 Host 的拒绝 |
+| 和在等的那个不一样的指纹 | `409`，并说明在等的是哪一个；对不带 `read` 创建的令牌不说明（见[使用 API 令牌](#使用-api-令牌)）。什么都不写；在批量批准里，这只是那一台 Host 的拒绝 |
 | 换受信任的密钥时没给密码，或者密码不对 | `401`。请求里的任何一台 Host 都不写 |
 | 没有密钥在等的 Host | `409`。要么已经批准过了，要么自上次批准以来没有任何东西连过这台 Host |
 | 没有保存过的 Host id | 单台批准是 `404`；批量批准里只是那一台 Host 的拒绝 |

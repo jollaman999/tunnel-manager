@@ -547,7 +547,7 @@
                 ],
                 "responses": {
                     "201": {
-                        "description": "Created",
+                        "description": "The Host as registered. A token made without the read scope is answered with data holding the id alone",
                         "schema": {
                             "allOf": [
                                 {
@@ -682,7 +682,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "What became of each Host. A fingerprint that does not match the one waiting is that Host's refusal, under the code and with the args the single approval answers 409 with, so a token made without the read scope is not told the fingerprint there either",
                         "schema": {
                             "allOf": [
                                 {
@@ -700,7 +700,7 @@
                         }
                     },
                     "400": {
-                        "description": "A fingerprint does not match the one waiting",
+                        "description": "The body cannot be read, or names more Hosts than one approval may",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -796,7 +796,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "The Host as the change left it. A token made without the read scope is answered with data holding the id alone",
                         "schema": {
                             "allOf": [
                                 {
@@ -955,7 +955,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "The Host as the approval left it. A token made without the read scope is answered with data holding the id alone",
                         "schema": {
                             "allOf": [
                                 {
@@ -973,7 +973,7 @@
                         }
                     },
                     "400": {
-                        "description": "The fingerprint does not match the one waiting",
+                        "description": "The id is not a number, or the body cannot be read",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -985,7 +985,13 @@
                         }
                     },
                     "404": {
-                        "description": "No such Host, or no key is waiting on it",
+                        "description": "No such Host",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "No key is waiting on the Host, or the fingerprint does not match the one waiting, which error_args.waiting names. A token made without the read scope is told the code and not the fingerprint: error_args.waiting carries a phrase in its place, named by error_args.waiting_code",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -1116,7 +1122,7 @@
                 ],
                 "responses": {
                     "201": {
-                        "description": "Created",
+                        "description": "The forward as added. A token made without the read scope is answered with data holding host_id and number alone",
                         "schema": {
                             "allOf": [
                                 {
@@ -1251,7 +1257,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "The forward as the change left it. A token made without the read scope is answered with data holding host_id and number alone",
                         "schema": {
                             "allOf": [
                                 {
@@ -1372,7 +1378,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "What was running over the Host. A token made without the read scope is answered with no data",
                         "schema": {
                             "allOf": [
                                 {
@@ -1527,7 +1533,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "The counts of what the change did. A token made without the read scope is answered with no data",
                         "schema": {
                             "allOf": [
                                 {
@@ -1590,7 +1596,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "The settings as stored and what changed. A token made without the read scope is answered with no data",
                         "schema": {
                             "allOf": [
                                 {
@@ -1993,7 +1999,7 @@
                 "summary": "Take the service down in order and run the program again",
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "What GET /api/restart answers. A token made without the read scope is answered with no data",
                         "schema": {
                             "allOf": [
                                 {
@@ -2127,7 +2133,7 @@
                 ],
                 "responses": {
                     "201": {
-                        "description": "Created",
+                        "description": "The service port as registered. A token made without the read scope is answered with data holding the id alone",
                         "schema": {
                             "allOf": [
                                 {
@@ -2241,7 +2247,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "The service port as the change left it. A token made without the read scope is answered with data holding the id alone",
                         "schema": {
                             "allOf": [
                                 {
@@ -2475,7 +2481,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "The settings as stored and what changed. A token made without the read scope is answered with no data",
                         "schema": {
                             "allOf": [
                                 {
@@ -3138,7 +3144,7 @@
                 "summary": "Read the newest release now",
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "What GET /api/update then answers. A token made without the read scope is answered with no data",
                         "schema": {
                             "allOf": [
                                 {
@@ -3189,7 +3195,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "What GET /api/update answers as the install is handed over. A token made without the read scope is answered with no data",
                         "schema": {
                             "allOf": [
                                 {

@@ -115,7 +115,7 @@ func (h *RestartHandler) GetRestart(c *echo.Context) error {
 // @Tags         restart
 // @Produce  json
 // @Security  CSRFToken
-// @Success  200  {object}  models.Response{data=api.restartView}
+// @Success  200  {object}  models.Response{data=api.restartView}  "What GET /api/restart answers. A token made without the read scope is answered with no data"
 // @Failure  409  {object}  api.errorBody  "This build cannot restart itself"
 // @Router       /restart [post]
 func (h *RestartHandler) Restart(c *echo.Context) error {
@@ -127,10 +127,9 @@ func (h *RestartHandler) Restart(c *echo.Context) error {
 
 	// The answer is written before the timer starts, so the wait is the time
 	// the browser has to receive it in rather than time the writing ate into.
-	err := c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data:    h.view(),
-	})
+	// A token that cannot read is answered with no data: what the restart will
+	// do is what GET /restart answers under read.
+	err := answerChange(c, http.StatusOK, h.view(), nil)
 	if err != nil {
 		// The restart still happens. It was asked for by a session that is
 		// allowed to ask, and nothing about this failure says the service

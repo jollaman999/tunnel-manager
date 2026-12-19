@@ -508,7 +508,7 @@ func hostWriteRefused(tx *gorm.DB, writeErr error, self uint, address string, po
 // @Produce  json
 // @Security  CSRFToken
 // @Param   body  body  models.CreateHostRequest  true  "The Host to register"
-// @Success  201  {object}  models.Response{data=api.hostView}
+// @Success  201  {object}  models.Response{data=api.hostView}  "The Host as registered. A token made without the read scope is answered with data holding the id alone"
 // @Failure  400  {object}  api.errorBody  "The body is refused, carries the old name ip in place of address, the private key cannot be read, the SOCKS5 proxy is switched on without a port or with allowed sources that do not read, or the jump route names a Host that is not registered, names one twice or is longer than 8"
 // @Failure  409  {object}  api.errorBody  "Another Host is registered on the address and SSH port, the addresses compared without regard to case or to how an IP address is written, or socks_port is the port of this server, of the SOCKS5 proxy of another Host or of a local forward"
 // @Router       /host [post]
@@ -727,10 +727,8 @@ func (h *Handler) CreateHost(c *echo.Context) error {
 
 	h.manager.WakeReconcile()
 
-	return c.JSON(http.StatusCreated, models.Response{
-		Success: true,
-		Data:    hostViewOf(*host, req.JumpHostIDs, h.manager.SocksStatuses()),
-	})
+	return answerChange(c, http.StatusCreated, hostViewOf(*host, req.JumpHostIDs, h.manager.SocksStatuses()),
+		changedRow{ID: host.ID})
 }
 
 // ListHosts answers one page of the Hosts, in the order they were registered
@@ -940,7 +938,7 @@ func (h *Handler) GetHost(c *echo.Context) error {
 // @Security  CSRFToken
 // @Param   id    path  int  true  "The id of the Host"
 // @Param   body  body  models.UpdateHostRequest  true  "The fields to change"
-// @Success  200  {object}  models.Response{data=api.hostView}
+// @Success  200  {object}  models.Response{data=api.hostView}  "The Host as the change left it. A token made without the read scope is answered with data holding the id alone"
 // @Failure  400  {object}  api.errorBody  "The body is refused, carries the old name ip in place of address, the jump route names a Host that is not registered, the Host itself, one Host twice or is longer than 8, or account_password is empty where it is asked for"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  404  {object}  api.errorBody  "No such Host"
@@ -1224,10 +1222,8 @@ func (h *Handler) UpdateHost(c *echo.Context) error {
 
 	h.manager.WakeReconcile()
 
-	return c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data:    hostViewOf(host, route, h.manager.SocksStatuses()),
-	})
+	return answerChange(c, http.StatusOK, hostViewOf(host, route, h.manager.SocksStatuses()),
+		changedRow{ID: host.ID})
 }
 
 // hostMovePasswordRefused reads the Host a change is about and, where the
@@ -1520,7 +1516,7 @@ func servicePortWriteRefused(tx *gorm.DB, writeErr error, sp *models.ServicePort
 // @Produce  json
 // @Security  CSRFToken
 // @Param   body  body  models.CreateServicePortRequest  true  "The service port to register"
-// @Success  201  {object}  models.Response{data=models.ServicePort}
+// @Success  201  {object}  models.Response{data=models.ServicePort}  "The service port as registered. A token made without the read scope is answered with data holding the id alone"
 // @Failure  400  {object}  api.errorBody  "The body is refused, or carries the old name service_ip in place of service_address"
 // @Failure  409  {object}  api.errorBody  "Another service port is registered on the service address and service port, the addresses compared without regard to case or to how an IP address is written, or on the local port"
 // @Router       /service-port [post]
@@ -1624,10 +1620,7 @@ func (h *Handler) CreateServicePort(c *echo.Context) error {
 	// be built for it is answered by the status of the tunnels, not here.
 	h.manager.WakeReconcile()
 
-	return c.JSON(http.StatusCreated, models.Response{
-		Success: true,
-		Data:    sp,
-	})
+	return answerChange(c, http.StatusCreated, sp, changedRow{ID: sp.ID})
 }
 
 // ListServicePorts answers one page of the service ports, ordered by id for the
@@ -1718,7 +1711,7 @@ func (h *Handler) GetServicePort(c *echo.Context) error {
 // @Security  CSRFToken
 // @Param   id    path  int  true  "The id of the service port"
 // @Param   body  body  models.CreateServicePortRequest  true  "The service port as it should stand"
-// @Success  200  {object}  models.Response{data=models.ServicePort}
+// @Success  200  {object}  models.Response{data=models.ServicePort}  "The service port as the change left it. A token made without the read scope is answered with data holding the id alone"
 // @Failure  400  {object}  api.errorBody  "The body is refused, or carries the old name service_ip in place of service_address"
 // @Failure  404  {object}  api.errorBody  "No such service port"
 // @Failure  409  {object}  api.errorBody  "Another service port is registered on the service address and service port, the addresses compared without regard to case or to how an IP address is written, or on the local port"
@@ -1803,10 +1796,7 @@ func (h *Handler) UpdateServicePort(c *echo.Context) error {
 
 	h.manager.WakeReconcile()
 
-	return c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data:    sp,
-	})
+	return answerChange(c, http.StatusOK, sp, changedRow{ID: sp.ID})
 }
 
 // @Summary      Delete a service port, and the assignments naming it
@@ -2242,7 +2232,7 @@ type hostServicePortChanged struct {
 // @Security  CSRFToken
 // @Param   id    path  int  true  "The id of the Host"
 // @Param   body  body  api.hostServicePortChange  true  "The service port ids to add, to remove, to move to bind_scope and to switch to enabled"
-// @Success  200  {object}  models.Response{data=api.hostServicePortChanged}
+// @Success  200  {object}  models.Response{data=api.hostServicePortChanged}  "The counts of what the change did. A token made without the read scope is answered with no data"
 // @Failure  400  {object}  api.errorBody  "The same service port is in both lists, an id is not stored, or bind_scope is neither loopback nor wildcard"
 // @Failure  404  {object}  api.errorBody  "No such Host"
 // @Router       /host/{id}/service-port [put]
@@ -2439,11 +2429,12 @@ func (h *Handler) UpdateHostServicePorts(c *echo.Context) error {
 		h.manager.WakeReconcile()
 	}
 
-	return c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data: hostServicePortChanged{Added: added, Removed: removed, Rescoped: rescoped,
-			Switched: switchedRows},
-	})
+	// The counts are left out of the answer to a token that cannot read. They
+	// are counted over the rows, so they say which of the service ports the
+	// change named the Host carried before it, which is what the list under
+	// read is for.
+	return answerChange(c, http.StatusOK, hostServicePortChanged{Added: added, Removed: removed,
+		Rescoped: rescoped, Switched: switchedRows}, nil)
 }
 
 // sortedIDs is the identifiers of a list, each of them once and in order, so

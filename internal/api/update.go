@@ -549,7 +549,7 @@ func (h *UpdateHandler) GetUpdate(c *echo.Context) error {
 // @Tags         update
 // @Produce  json
 // @Security  CSRFToken
-// @Success  200  {object}  models.Response{data=api.updateView}
+// @Success  200  {object}  models.Response{data=api.updateView}  "What GET /api/update then answers. A token made without the read scope is answered with no data"
 // @Router       /update/check [post]
 func (h *UpdateHandler) CheckUpdate(c *echo.Context) error {
 	result := h.Look(c.Request().Context())
@@ -559,7 +559,10 @@ func (h *UpdateHandler) CheckUpdate(c *echo.Context) error {
 			errorArgs{"reason": result.Problem})
 	}
 
-	return c.JSON(http.StatusOK, models.Response{Success: true, Data: h.view()})
+	// What the look found is what GET /update answers under read, the version
+	// running and why the last install did not go through among it, so a token
+	// that cannot read is answered with no data.
+	return answerChange(c, http.StatusOK, h.view(), nil)
 }
 
 // updateInstallRequest is what the press sends. The password is the password of
@@ -585,7 +588,7 @@ type updateInstallRequest struct {
 // @Produce  json
 // @Security  CSRFToken
 // @Param   body  body  api.updateInstallRequest  true  "The account password"
-// @Success  200  {object}  models.Response{data=api.updateView}
+// @Success  200  {object}  models.Response{data=api.updateView}  "What GET /api/update answers as the install is handed over. A token made without the read scope is answered with no data"
 // @Failure  401  {object}  api.errorBody  "The password does not open this account"
 // @Failure  409  {object}  api.errorBody  "There is nothing newer, this build cannot install one, an install is already running, or an uninstall is under way"
 // @Router       /update/install [post]
@@ -669,5 +672,7 @@ func (h *UpdateHandler) InstallUpdate(c *echo.Context) error {
 			errorArgs{"reason": err.Error()})
 	}
 
-	return c.JSON(http.StatusOK, models.Response{Success: true, Data: h.view()})
+	// With no data to a token that cannot read, for the reason CheckUpdate
+	// gives.
+	return answerChange(c, http.StatusOK, h.view(), nil)
 }

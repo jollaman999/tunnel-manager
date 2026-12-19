@@ -299,6 +299,45 @@ func tokenScopeRefusal(c *echo.Context, scope string) *refusal {
 		errorArgs{"scope": scope, "method": c.Request().Method, "path": c.Path()})
 }
 
+// answerChange writes the answer of a change that went through. full is what a
+// session and a token made with read are answered with, and bare is what a
+// token made without read is answered with, nil for an answer with no data.
+//
+// The answer of most changes is the row or the settings as the change left
+// them, and most of what that carries the request did not send: in full, a PUT
+// of one Host with an empty body hands back the address, the user, the jump
+// route and the SOCKS5 proxy of the Host, and a save of one setting every
+// setting and what each was before. A token that calls a change on one id after
+// another would read every Host that way while the GET of the same Host refuses
+// it. So bare holds what the request already knows or needs to name the row
+// next, and nothing the token would have had to read.
+//
+// It is decided here and not by a middleware that rewrites the body, because
+// what a change has to hand back without read depends on the change: an id for
+// a Host, the Host and the number for a local forward, nothing for the
+// settings, while a refusal and the file an export makes go out as they are.
+func answerChange(c *echo.Context, status int, full interface{}, bare interface{}) error {
+	data := full
+	if tokenLacksScope(c, TokenScopeRead) {
+		data = bare
+	}
+
+	return c.JSON(status, models.Response{Success: true, Data: data})
+}
+
+// changedRow is what a change of a Host or a service port answers a token made
+// without read with.
+type changedRow struct {
+	ID uint `json:"id"`
+}
+
+// changedLocalForward is what a change of a local forward answers a token made
+// without read with: the two values its path is made of.
+type changedLocalForward struct {
+	HostID uint `json:"host_id"`
+	Number uint `json:"number"`
+}
+
 // hashAPIToken is what a token is stored and looked up as. SHA-256 and not
 // bcrypt, because the token is 32 random bytes: models.APIToken says why a slow
 // hash buys nothing for it.

@@ -2942,6 +2942,26 @@ No scope opens `GET` and `PUT /api/account`, `/api/token`, `POST /api/setup` or
 token or turn itself into a session. The calls that ask for the account password again,
 the uninstall among them, still ask for it with a token.
 
+**A token without `read` is not handed by a change what it would have to read.** The
+answer to a change is otherwise the row or the settings as the change left them,
+which carry what the request did not send, so a token could read every Host with
+`PUT /api/host/:id` and an empty body while `GET /api/host/:id` refuses it. To a
+token made without `read`, `POST /api/host`, `PUT /api/host/:id`,
+`POST /api/host/:id/host-key`, `POST /api/service-port` and
+`PUT /api/service-port/:id` answer `data` with the `id` alone,
+`POST /api/host/:id/local-forward` and `PUT /api/host/:id/local-forward/:number`
+with `host_id` and `number` alone, and `PUT /api/settings`,
+`POST /api/import/settings`, `PUT /api/host/:id/service-port`,
+`POST /api/host/:id/reconnect`, `POST /api/update/check`, `POST /api/update/install`
+and `POST /api/restart` with no `data`. A fingerprint sent to
+`POST /api/host/:id/host-key` or `POST /api/host-key` that is not the one waiting
+is refused under the same `host.host_key.fingerprint_changed` and status, but
+`error_args.waiting` carries a phrase named by `error_args.waiting_code` in place
+of the fingerprint: the keys waiting are a read, and the comparison is there so
+that a key is approved only by someone who has seen it. The change is made the
+same way either way, and a session and a token with `read` are answered with the
+whole of it.
+
 A token lives 30, 90 or 365 days, or never runs out; 90 is the default. **Changing
 the username or the password of the account revokes every token**, see
 [Changing the username and the password](#changing-the-username-and-the-password),
@@ -3637,7 +3657,7 @@ time nothing else is served.
 
 | What was sent | What happens |
 |---------------|--------------|
-| A fingerprint that is not the one waiting | `409`, naming the one that is waiting. Nothing is written, and on the bulk approval it is that Host's refusal alone |
+| A fingerprint that is not the one waiting | `409`, naming the one that is waiting, except to a token made without `read`, see [With an API token](#with-an-api-token). Nothing is written, and on the bulk approval it is that Host's refusal alone |
 | No password, or a wrong one, where a trusted key is being replaced | `401`. Nothing is written, on any Host of the request |
 | A Host that has no key waiting | `409`. Either it has been approved already, or nothing has connected to it since the last one was |
 | A Host id that is not stored | `404` on the single approval, and that Host's refusal alone on the bulk one |

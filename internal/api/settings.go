@@ -982,7 +982,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Produce  json
 // @Security  CSRFToken
 // @Param   body  body  api.updateSettingsRequest  true  "The settings as they should stand"
-// @Success  200  {object}  models.Response{data=api.settingsSaved}
+// @Success  200  {object}  models.Response{data=api.settingsSaved}  "The settings as stored and what changed. A token made without the read scope is answered with no data"
 // @Failure  400  {object}  api.errorBody  "A setting broke one of the rules, security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for. Nothing was stored"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
 // @Failure  403  {object}  api.errorBody  "The save sends the alerts somewhere they did not go and the token does not carry the read scope. Nothing was stored"
@@ -1155,14 +1155,15 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 		}
 	}
 
-	return c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data: settingsSaved{
-			Settings:        &updated,
-			Changes:         changes,
-			RestartRequired: restart,
-		},
-	})
+	// A token that cannot read is answered with no data. The settings are
+	// what GET /settings answers under read, each change carries what the
+	// setting was before, and even the names of the changes say which of the
+	// values sent were already stored.
+	return answerChange(c, http.StatusOK, settingsSaved{
+		Settings:        &updated,
+		Changes:         changes,
+		RestartRequired: restart,
+	}, nil)
 }
 
 // commitAndApply commits the save and puts what it stored onto the running

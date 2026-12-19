@@ -59,6 +59,7 @@
   "alerts.webhook.label": "Webhook-URL",
   "answer.certificate.not_valid_yet.text": "das Zertifikat ist erst ab {not_before} gültig. Ein Client, der vorher verbindet, lehnt es ab. Prüfen Sie die Uhr des Tunnel-Manager-Servers, falls diese Zeit falsch aussieht",
   "answer.certificate.replaced.text": "Jede Verbindung, die schon offen ist, behält das Zertifikat, unter dem sie geöffnet wurde, diese hier eingeschlossen. Die Seite vor Ihnen wird also noch mit dem alten Zertifikat ausgeliefert. Verbindungen von jetzt an bekommen das neue. Laden Sie die Seite neu, oder öffnen Sie sie erneut, um es zu sehen. Ein Client, bei dem das alte Zertifikat von Hand als vertrauenswürdig eingetragen wurde, warnt noch einmal, bis auch der neue Fingerabdruck als vertrauenswürdig gilt.",
+  "answer.host.host_key.fingerprint_withheld.text": "ein Wert, der einem ohne den Bereich read erstellten Token nicht angezeigt wird",
   "answer.import.kind.none.text": "nichts, was diese Version kennt",
   "answer.import.kind.settings.text": "die Einstellungen des Managers",
   "answer.import.kind.tunnels.text": "die Tunnel-Konfiguration",
