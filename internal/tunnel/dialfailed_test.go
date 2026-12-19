@@ -1,8 +1,12 @@
 package tunnel
 
 import (
+	"errors"
 	"io"
 	"net"
+	"runtime"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -237,6 +241,152 @@ func TestDialFailuresWaitForTheDialsUnderWayAtTheEnd(t *testing.T) {
 		d.end()
 		if len(writes) != 2 || writes[1] != 2 || !stopped(&d) {
 			t.Fatalf("writes = %v, stopped %v, want [1 2] and stopped", writes, stopped(&d))
+		}
+	})
+}
+
+// queuedListener hands out the connections it was given without ever waiting,
+// and then ends with net.ErrClosed, so that the accept loop over it returns as
+// soon as it has started a goroutine for each of them.
+type queuedListener struct {
+	mu    sync.Mutex
+	conns []net.Conn
+}
+
+func (l *queuedListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if len(l.conns) == 0 {
+		return nil, net.ErrClosed
+	}
+	conn := l.conns[0]
+	l.conns = l.conns[1:]
+
+	return conn, nil
+}
+
+func (l *queuedListener) Close() error { return nil }
+
+func (l *queuedListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1080}
+}
+
+// queuePipes returns a queuedListener of n pipe ends and the other ends, which
+// a test reads from to see each connection closed.
+func queuePipes(t *testing.T, n int) (*queuedListener, []net.Conn) {
+	t.Helper()
+
+	listener := &queuedListener{}
+	peers := make([]net.Conn, 0, n)
+	for range n {
+		server, peer := net.Pipe()
+		t.Cleanup(func() {
+			_ = peer.Close()
+			_ = server.Close()
+		})
+		listener.conns = append(listener.conns, server)
+		peers = append(peers, peer)
+	}
+
+	return listener, peers
+}
+
+// closedByForward waits for each peer to be closed from the other end.
+func closedByForward(t *testing.T, peers []net.Conn) {
+	t.Helper()
+
+	for _, peer := range peers {
+		_ = peer.SetReadDeadline(time.Now().Add(acceptTestTimeout))
+		if _, err := peer.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+			t.Fatalf("read from a forwarded connection = %v, want it closed by forward", err)
+		}
+	}
+}
+
+// dialFailedLate is how many connections a test has the accept loop start
+// goroutines for just before the forward ends.
+const dialFailedLate = 5
+
+// TestDialFailuresCountTheConnectionsAcceptedJustBeforeTheEnd has the accept
+// loop start the goroutines of dialFailedLate connections and return, and ends
+// the forward before any of those goroutines has run, the order establish and
+// Stop (or acceptForwards and Start) reach when the listeners close right after
+// a burst of clients. The dials of those connections fail after the end, and
+// what they write is one line for them all, not a line each: the first failure
+// before them was written at once, so they are held back with the rest.
+//
+// The local forward holds them in pool.open, which runs before the dial. The
+// service port has nothing it waits on before the dial, so it is held by a
+// single P: neither the accept loop nor the end gives up the P on the way, and
+// the goroutines run only once the test waits on them.
+func TestDialFailuresCountTheConnectionsAcceptedJustBeforeTheEnd(t *testing.T) {
+	t.Run("local forward", func(t *testing.T) {
+		client, cleanup := newLoopbackSSHClient(t)
+		defer cleanup()
+
+		core, logs := observer.New(zapcore.InfoLevel)
+		f := &localTunnel{logger: zap.New(core), target: "127.0.0.1:9", done: make(chan struct{}),
+			conns: newConnLimit(100)}
+		pool := newSSHPool(client, sshPoolConfig{})
+		t.Cleanup(pool.close)
+
+		first, peers := queuePipes(t, 1)
+		if err := f.accept(first, pool, make(chan struct{})); err != nil {
+			t.Fatalf("the accept loop ended on %v", err)
+		}
+		closedByForward(t, peers)
+
+		late, peers := queuePipes(t, dialFailedLate)
+		pool.mu.Lock()
+		err := f.accept(late, pool, make(chan struct{}))
+		f.dialFailed.end()
+		pool.mu.Unlock()
+		if err != nil {
+			t.Fatalf("the accept loop ended on %v", err)
+		}
+		closedByForward(t, peers)
+
+		waitFor(t, acceptTestTimeout, "what was counted to be written", func() bool {
+			_, sum := dialFailedLines(t, logs, logid.TunnelLocalForwardTargetDialFailed)
+			return sum >= 1+dialFailedLate
+		})
+		lines, sum := dialFailedLines(t, logs, logid.TunnelLocalForwardTargetDialFailed)
+		if lines != 2 || sum != 1+dialFailedLate {
+			t.Fatalf("%d lines add up to %d, want 2 adding up to %d", lines, sum, 1+dialFailedLate)
+		}
+	})
+
+	t.Run("service port", func(t *testing.T) {
+		ip, port := deadTarget(t)
+
+		core, logs := observer.New(zapcore.InfoLevel)
+		tun := &SSHTunnel{logger: zap.New(core), Remote: net.JoinHostPort(ip, strconv.Itoa(port)),
+			conns: newConnLimit(100)}
+
+		first, peers := queuePipes(t, 1)
+		if err := tun.acceptForward(first, nil); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("the accept loop ended on %v, want net.ErrClosed", err)
+		}
+		closedByForward(t, peers)
+
+		late, peers := queuePipes(t, dialFailedLate)
+		procs := runtime.GOMAXPROCS(1)
+		err := tun.acceptForward(late, nil)
+		tun.dialFailed.end()
+		runtime.GOMAXPROCS(procs)
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("the accept loop ended on %v, want net.ErrClosed", err)
+		}
+		closedByForward(t, peers)
+
+		waitFor(t, acceptTestTimeout, "what was counted to be written", func() bool {
+			_, sum := dialFailedLines(t, logs, logid.TunnelRemoteDialFailed)
+			return sum >= 1+dialFailedLate
+		})
+		lines, sum := dialFailedLines(t, logs, logid.TunnelRemoteDialFailed)
+		if lines != 2 || sum != 1+dialFailedLate {
+			t.Fatalf("%d lines add up to %d, want 2 adding up to %d", lines, sum, 1+dialFailedLate)
 		}
 	})
 }

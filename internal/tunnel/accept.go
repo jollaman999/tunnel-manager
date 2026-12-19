@@ -208,6 +208,11 @@ type acceptLoop struct {
 	limit *connLimit
 	// over is told about a connection closed because limit had no place left.
 	over func(net.Addr)
+	// begin is called for a connection that took a place, on the loop and
+	// before the goroutine that serves it starts. What it counts is therefore
+	// counted by the time run returns, however late that goroutine runs. Nil
+	// calls nothing.
+	begin func()
 	// serve carries one connection and closes it.
 	serve func(net.Conn)
 }
@@ -246,6 +251,10 @@ func (a acceptLoop) run(listener net.Listener) error {
 			_ = conn.Close()
 			a.over(conn.RemoteAddr())
 			continue
+		}
+
+		if a.begin != nil {
+			a.begin()
 		}
 
 		go func() {

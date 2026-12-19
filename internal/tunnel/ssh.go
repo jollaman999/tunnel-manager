@@ -638,13 +638,13 @@ func isSelfClosed(err error) bool {
 // closed only its writing side is still waiting to receive, and returning on
 // the first of the two copies would close the connection under that answer.
 // idleTimeout bounds a connection on which nothing moves at all, see
-// forwardIdleTimeout. client is the SSH connection localConn came over.
+// forwardIdleTimeout. client is the SSH connection localConn came over. The
+// dial it makes was counted with dialFailed.begin before it was called.
 func (t *SSHTunnel) forward(localConn net.Conn, client *ssh.Client, idleTimeout time.Duration) {
 	defer func() {
 		_ = localConn.Close()
 	}()
 
-	t.dialFailed.begin()
 	remoteConn, err := net.DialTimeout("tcp", t.Remote, forwardDialTimeout)
 	if err != nil {
 		t.dialFailed.failed(localConn.RemoteAddr(), func(source net.Addr, count int) {
@@ -677,7 +677,10 @@ type dialFailures struct {
 	ended   bool
 }
 
-// begin counts a dial under way. failed or succeeded ends it.
+// begin counts a dial under way. failed or succeeded ends it. The accept loop
+// calls it before it starts the goroutine that dials, and not that goroutine:
+// one that runs only after end would count its dial on a log already stopped,
+// and its failure would be a line of its own.
 func (d *dialFailures) begin() {
 	d.mu.Lock()
 	d.dialing++
@@ -1812,6 +1815,7 @@ func (t *SSHTunnel) acceptForward(listener net.Listener, client *ssh.Client) err
 	return acceptLoop{
 		limit: t.conns.orShared(),
 		over:  t.closedOverLimit,
+		begin: t.dialFailed.begin,
 		serve: func(conn net.Conn) {
 			t.forward(conn, client, forwardIdleTimeout)
 		},

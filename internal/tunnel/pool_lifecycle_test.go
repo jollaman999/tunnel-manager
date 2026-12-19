@@ -537,6 +537,7 @@ func TestADialThatFailsOnAnExtraConnectionLeavesTheReadingAlone(t *testing.T) {
 		local, peer := net.Pipe()
 		defer func() { _ = peer.Close() }()
 
+		f.dialFailed.begin()
 		f.forward(local, p, time.Second)
 	}
 

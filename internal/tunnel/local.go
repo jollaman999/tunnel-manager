@@ -554,6 +554,7 @@ func (f *localTunnel) accept(listener net.Listener, pool *sshPool, closing <-cha
 		},
 		limit: f.conns.orShared(),
 		over:  f.closedOverLimit,
+		begin: f.dialFailed.begin,
 		serve: func(conn net.Conn) {
 			f.forward(conn, pool, forwardIdleTimeout)
 		},
@@ -601,6 +602,8 @@ func (f *localTunnel) logRefused(source net.Addr, count int) {
 // the forward are kept for. A dial over an extra connection can fail for that
 // connection alone, as one that is going away, and the reading would then say
 // the target is gone while the main connection reaches it.
+//
+// The dial was counted with dialFailed.begin before forward was called.
 func (f *localTunnel) forward(localConn net.Conn, pool *sshPool, idleTimeout time.Duration) {
 	defer func() {
 		_ = localConn.Close()
@@ -612,7 +615,6 @@ func (f *localTunnel) forward(localConn net.Conn, pool *sshPool, idleTimeout tim
 	client := stream.client()
 	onMain := client == pool.main
 
-	f.dialFailed.begin()
 	ctx, cancel := context.WithTimeout(context.Background(), forwardDialTimeout)
 	remoteConn, err := client.DialContext(ctx, "tcp", f.target)
 	cancel()
