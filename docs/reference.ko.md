@@ -1914,7 +1914,8 @@ curl -s -b cookies.txt -X POST "$BASE/api/settings/alert/test-webhook" \
 주소로 직접 연결하고 실패한 이유를 돌려주는데, 그 이유로 그 주소에서 무언가 듣고 있는지, TLS 로
 답하는지, 어떤 상태 코드로 답하는지를 알 수 있습니다. 그래서 `read` 가 없는 토큰이 저장된 설정이
 알림을 보내지 않는 곳으로 시험하면 저장할 때처럼 `403` (`auth.token.scope_missing`) 으로
-거부합니다([API 토큰으로](#api-토큰으로) 참조). 저장된 webhook 과 메일 서버로의 시험은 그대로 됩니다.
+거부합니다([API 토큰으로](#api-토큰으로) 참조). 저장된 webhook 과 메일 서버로의 시험은 그대로 되고,
+실패하면 어떤 종류의 실패인지만 알려 줍니다.
 `settings` 와 `read` 를 함께 가진 토큰으로는 Tunnel Manager 서버가 닿는 네트워크에서 어느 포트가 열려
 있는지 알아낼 수 있으니, 그런 토큰은 믿는 자동화에만 주십시오.
 
@@ -2506,7 +2507,14 @@ id, 포워딩이 여는 포트, 마지막 오류가 담기고, 이것은 `read` 
 번호, Host id, 포트는 그대로 담깁니다. `host.delete.used_as_jump` 로 거부되는 `DELETE /api/host/:id` 는
 그 Host 를 거쳐 가는 Host 들을 `host_ids` 의 id 로만 알려 주고, `error_args.hosts` 에는 주소 대신
 `error_args.hosts_code` 가 가리키는 문구가 들어가며, `data` 에는
-각 Host 의 `id` 만 담기며 `address` 와 `port` 는 비어 있습니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
+각 Host 의 `id` 만 담기며 `address` 와 `port` 는 비어 있습니다. 저장된 webhook 이나 메일 서버로
+`POST /api/settings/alert/test-webhook` 이나 `POST /api/settings/alert/test-smtp` 를 보내 실패하면 같은
+`settings.alert_test.failed` 와 `502` 로 답하지만, `error_args.reason` 에는 어떤 종류의 실패인지만 담기고
+그 종류는 `error_args.reason_code` 가 가리킵니다. `settings.alert_test.reason.` 뒤에 `refused`, `timed_out`,
+`no_route`, `name_not_resolved`, `tls`, `status`, `reply`, `withheld` 중 하나가 붙고, webhook 이 답한 상태
+코드나 메일 서버가 답한 응답 코드는 `error_args.status` 에 담깁니다. 연결에 실패한 주소와 포트(webhook 이
+리다이렉트한 곳도 포함), 수신 주소, 인증서나 서버가 한 말은 알림이 가는 곳을 드러내고, 이것은
+`GET /api/settings` 가 그 토큰에 감추는 정보입니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
 있는 토큰은 행이나 설정 전체를 받습니다.
 
 토큰의 유효기간은 30, 90, 365일 또는 무기한이고 기본은 90일입니다. **계정의 사용자명이나

@@ -1981,7 +1981,7 @@ curl -s -b cookies.txt -X POST "$BASE/api/settings/alert/test-webhook" \
 応答するか、どのステータスコードを返すかがわかります。そのため `read` のないトークンが、保存されている
 設定が通知を送っていない先をテストすると、保存と同じように `403` (`auth.token.scope_missing`) で
 拒否します ([API トークンで](#api-トークンで)を参照)。保存されている webhook とメールサーバーへの
-テストはこれまでどおりできます。`settings` と `read` を両方持つトークンではTunnel Manager サーバーが
+テストはこれまでどおりでき、失敗したときはどの種類の失敗かだけを返します。`settings` と `read` を両方持つトークンではTunnel Manager サーバーが
 届くネットワークのどのポートが開いているかを知ることができるので、そうしたトークンは信頼できる自動化に
 だけ渡してください。
 
@@ -2598,8 +2598,15 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 入ります。`data` の `host_address`、`target_address`、`target_port` は空になり、フォワードやプロキシを
 移すときに使う番号、Host の id、ポートはそのまま入ります。`host.delete.used_as_jump` で拒否される
 `DELETE /api/host/:id` は、その Host を経由する Host を `host_ids` の id だけで示し、`error_args.hosts`
-にはアドレスの代わりに `error_args.hosts_code` が指す語句が入り、`data` には各 Host の `id` だけが入り、`address` と `port` は空になります。変更そのものは同じように行われ、
-セッションと `read` のあるトークンには行や設定の全体を返します。
+にはアドレスの代わりに `error_args.hosts_code` が指す語句が入り、`data` には各 Host の `id` だけが入り、`address` と `port` は空になります。保存されている
+webhook やメールサーバーへの `POST /api/settings/alert/test-webhook` や `POST /api/settings/alert/test-smtp`
+が失敗すると、同じ `settings.alert_test.failed` と `502` で応答しますが、`error_args.reason` にはどの種類の
+失敗かだけが入り、その種類は `error_args.reason_code` が指します。`settings.alert_test.reason.` の後に
+`refused`、`timed_out`、`no_route`、`name_not_resolved`、`tls`、`status`、`reply`、`withheld` のどれかが
+続き、webhook が返したステータスやメールサーバーが返した応答コードは `error_args.status` に入ります。
+接続に失敗したアドレスとポート (webhook がリダイレクトした先も含む)、宛先アドレス、証明書やサーバーが
+返した文言は通知の送り先を明かし、これは `GET /api/settings` がそのトークンに隠している情報です。
+変更そのものは同じように行われ、セッションと `read` のあるトークンには行や設定の全体を返します。
 
 トークンの有効期間は 30、90、365 日または無期限で、既定は 90 日です。**アカウントのユーザー名
 かパスワードを変えるとトークンはすべて失効する**ので

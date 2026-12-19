@@ -1704,7 +1704,7 @@ curl -s -b cookies.txt -X POST "$BASE/api/settings/alert/test-webhook" \
 **令牌测试新的地方还需要 `read`。** 测试从这台服务器直接连到请求体里的地址，并返回失败的原因，
 从这个原因能看出那个地址上有没有东西在监听、是否用 TLS 应答、返回什么状态码。所以没有 `read` 的令牌
 测试已保存的设置不发告警的地方时，会像保存时一样以 `403`（`auth.token.scope_missing`）被拒，
-见[使用 API 令牌](#使用-api-令牌)；测试已保存的 webhook 和邮件服务器照常可以。同时带 `settings` 和
+见[使用 API 令牌](#使用-api-令牌)；测试已保存的 webhook 和邮件服务器照常可以，失败时只告诉它是哪一类失败。同时带 `settings` 和
 `read` 的令牌能探出这台服务器能到达的网络上哪些端口是开着的，这样的令牌只给你信任的自动化。
 
 设置导出会把告警设置，包括 webhook URL 和邮件密码，以明文放进加密的文件里，和放 Host 的密码一样。
@@ -2228,6 +2228,13 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 `DELETE /api/host/:id` 只在 `host_ids` 里用 id 指出经过它的那些 Host，`error_args.hosts` 里放的不是地址，
 而是 `error_args.hosts_code` 所指的短语，
 `data` 里每台 Host 只有 `id`，`address` 和 `port` 为空。
+对已保存的 webhook 或邮件服务器的 `POST /api/settings/alert/test-webhook` 或
+`POST /api/settings/alert/test-smtp` 失败时，照样以 `settings.alert_test.failed` 和 `502` 应答，但
+`error_args.reason` 里只说是哪一类失败，这一类由 `error_args.reason_code` 指出：`settings.alert_test.reason.`
+后面接 `refused`、`timed_out`、`no_route`、`name_not_resolved`、`tls`、`status`、`reply` 或 `withheld`，
+webhook 返回的状态码或邮件服务器返回的应答码放在 `error_args.status` 里。连接失败的地址和端口（包括
+webhook 重定向去的地方）、收件地址，以及证书或服务器说的话都会透露告警发往哪里，而这正是
+`GET /api/settings` 对这个令牌隐藏的内容。
 修改本身照常进行，会话和带 `read` 的令牌收到的仍是整行或全部设置。
 
 令牌的有效期是 30、90、365 天或永不过期，默认 90 天。**修改账号的用户名或密码会吊销每个令牌**，

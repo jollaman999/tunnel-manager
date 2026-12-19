@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
@@ -69,7 +70,7 @@ func (a *loginAuth) Next(fromServer []byte, more bool) ([]byte, error) {
 }
 
 // Mail sends one alert as a plain text message.
-func (s *Sender) Mail(ctx context.Context, config SMTPConfig, event Event) error {
+func (s *Sender) Mail(ctx context.Context, config SMTPConfig, event Event) (err error) {
 	from, err := mail.ParseAddress(config.From)
 	if err != nil {
 		return fmt.Errorf("the sender address cannot be read: %w", err)
@@ -114,6 +115,16 @@ func (s *Sender) Mail(ctx context.Context, config SMTPConfig, event Event) error
 	ctx, cancel := context.WithTimeout(ctx, s.mailTimeout)
 	defer cancel()
 
+	// The time is held to by closing the connection as well as by its
+	// deadline, and whichever fires first is what the step it was on fails
+	// with: a read past the deadline, or a read on a connection that is
+	// closed. Either is the time running out, and is said to be.
+	defer func() {
+		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = &timedOutError{err: err}
+		}
+	}()
+
 	address := net.JoinHostPort(config.Host, strconv.Itoa(config.Port))
 
 	conn, err := s.dial(ctx, "tcp", address)
@@ -147,7 +158,7 @@ func (s *Sender) Mail(ctx context.Context, config SMTPConfig, event Event) error
 		err = tlsConn.HandshakeContext(ctx)
 		if err != nil {
 			_ = conn.Close()
-			return fmt.Errorf("the TLS handshake with the mail server failed: %w", err)
+			return fmt.Errorf("the TLS handshake with the mail server failed: %w", &handshakeError{err: err})
 		}
 
 		conn = tlsConn
@@ -177,6 +188,14 @@ func (s *Sender) Mail(ctx context.Context, config SMTPConfig, event Event) error
 
 		err = client.StartTLS(tlsConfig)
 		if err != nil {
+			// The server either answered the command with a refusal, which is
+			// a reply like any other, or took it and then the handshake that
+			// follows failed.
+			var reply *textproto.Error
+			if !errors.As(err, &reply) {
+				err = &handshakeError{err: err}
+			}
+
 			return fmt.Errorf("STARTTLS with the mail server failed: %w", err)
 		}
 	}

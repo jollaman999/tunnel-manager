@@ -2550,7 +2550,7 @@
                         "CSRFToken": []
                     }
                 ],
-                "description": "The stored settings are used, with any alert setting the body names put over them, smtp_password among them; nothing is stored. The body is the one PUT /settings takes and may be left out. A body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password while a password is stored, or it is refused with 400 under settings.smtp_password.required. A message the mail server did not take is answered with 502 and what went wrong in error_args.reason.\nA token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the body names an smtp_host other than the stored one, changes smtp_port while smtp_host stays, or adds an address to smtp_to, since what went wrong says what listens at the address and which recipients the server knows. The stored mail server is tested without read, and a session is not held to this.",
+                "description": "The stored settings are used, with any alert setting the body names put over them, smtp_password among them; nothing is stored. The body is the one PUT /settings takes and may be left out. A body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password while a password is stored, or it is refused with 400 under settings.smtp_password.required. A message the mail server did not take is answered with 502 and what went wrong in error_args.reason.\nA token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the body names an smtp_host other than the stored one, changes smtp_port while smtp_host stays, or adds an address to smtp_to, since what went wrong says what listens at the address and which recipients the server knows. The stored mail server is tested without read, and a session is not held to this. That token is told in error_args.reason only what sort of failure it was, named by error_args.reason_code (settings.alert_test.reason.refused, timed_out, no_route, name_not_resolved, tls, reply or withheld), with the code the mail server replied with in error_args.status, and not the address and the port a dial failed on, the recipients nor what a certificate or the server said, since those name what GET /settings keeps from it. A session and a token with read are told the reason whole.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2603,7 +2603,7 @@
                         }
                     },
                     "502": {
-                        "description": "The mail server was not reached or did not take the message",
+                        "description": "The mail server was not reached or did not take the message. A token made without the read scope is told only what sort of failure it was, in error_args.reason and error_args.reason_code",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }
@@ -2618,7 +2618,7 @@
                         "CSRFToken": []
                     }
                 ],
-                "description": "The stored settings are used, with any alert setting the body names put over them; nothing is stored. The body is the one PUT /settings takes and may be left out. A body with no alert_webhook_url, or an empty one, posts to the stored address, which the answer does not name; one the body names is posted to instead. A webhook that is not reached, or answers outside 2xx, is answered with 502 and what went wrong in error_args.reason.\nA token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the body names an alert_webhook_url other than the stored one, since what went wrong says what listens at the address. The stored address is tested without read, and a session is not held to this.",
+                "description": "The stored settings are used, with any alert setting the body names put over them; nothing is stored. The body is the one PUT /settings takes and may be left out. A body with no alert_webhook_url, or an empty one, posts to the stored address, which the answer does not name; one the body names is posted to instead. A webhook that is not reached, or answers outside 2xx, is answered with 502 and what went wrong in error_args.reason.\nA token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the body names an alert_webhook_url other than the stored one, since what went wrong says what listens at the address. The stored address is tested without read, and a session is not held to this. That token is told in error_args.reason only what sort of failure it was, named by error_args.reason_code (settings.alert_test.reason.refused, timed_out, no_route, name_not_resolved, tls, status or withheld), with the status the webhook answered in error_args.status, and not the address and the port a dial failed on, the one a redirect led to among them, nor what a certificate or the server said, since those name what GET /settings keeps from it. A session and a token with read are told the reason whole.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2671,7 +2671,7 @@
                         }
                     },
                     "502": {
-                        "description": "The webhook was not reached or did not take the alert",
+                        "description": "The webhook was not reached or did not take the alert. A token made without the read scope is told only what sort of failure it was, in error_args.reason and error_args.reason_code",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }

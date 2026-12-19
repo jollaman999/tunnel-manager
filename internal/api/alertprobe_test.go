@@ -50,9 +50,9 @@ func requireFailureReason(t *testing.T, what string, rec *httptest.ResponseRecor
 // made with settings and not read named an address in the body of the webhook
 // test and was answered whether it was refused, spoke TLS with a certificate
 // nobody signed, or answered with a status, for any address this installation
-// reaches. A session and a token that reads are still told why, and so is a
-// token that cannot read when the test goes to the stored webhook, which it
-// did not pick.
+// reaches. A session and a token that reads are still told why, and a token
+// that cannot read is told what sort of thing went wrong when the test goes to
+// the stored webhook, which it did not pick.
 func TestATokenThatCannotReadDoesNotProbeWithAWebhookTest(t *testing.T) {
 	const path = "/api/settings/alert/test-webhook"
 
@@ -100,7 +100,7 @@ func TestATokenThatCannotReadDoesNotProbeWithAWebhookTest(t *testing.T) {
 
 	for _, stored := range []string{`{}`, body, `{"alert_webhook_url":""}`, `{"alert_webhook_url":` + jsonString(t, " "+closed+" ") + `}`} {
 		rec = s.send(http.MethodPost, path, stored, settingsOnly)
-		requireFailureReason(t, "a test of the stored webhook with "+stored, rec, "connection refused")
+		requireKindOnlyReason(t, "a test of the stored webhook with "+stored, rec, alertReasonRefused)
 	}
 
 	// The stored webhook written another way is taken as somewhere new, the
@@ -169,7 +169,7 @@ func TestATokenThatCannotReadDoesNotProbeWithAMailTest(t *testing.T) {
 		`{"smtp_from":"other@example.com"}`,
 	} {
 		rec = s.send(http.MethodPost, path, kept, settingsOnly)
-		requireFailureReason(t, "a test of the stored mail server with "+kept, rec, "connection refused")
+		requireKindOnlyReason(t, "a test of the stored mail server with "+kept, rec, alertReasonRefused)
 	}
 
 	// The webhook test does not look at the mail settings in its body, and
@@ -179,8 +179,8 @@ func TestATokenThatCannotReadDoesNotProbeWithAMailTest(t *testing.T) {
 	})
 
 	rec = s.send(http.MethodPost, "/api/settings/alert/test-webhook", `{"smtp_host":"mail.attacker.example"}`, settingsOnly)
-	requireFailureReason(t, "a webhook test beside another mail server", rec, "connection refused")
+	requireKindOnlyReason(t, "a webhook test beside another mail server", rec, alertReasonRefused)
 
 	rec = s.send(http.MethodPost, path, `{"alert_webhook_url":"http://attacker.example/x"}`, settingsOnly)
-	requireFailureReason(t, "a mail test beside another webhook", rec, "connection refused")
+	requireKindOnlyReason(t, "a mail test beside another webhook", rec, alertReasonRefused)
 }
