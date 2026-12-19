@@ -2154,8 +2154,8 @@ the save is refused with `400` under `settings.account_password.required`, with
 the settings it is about in `error_args.settings`; with one that does not open
 the account with `401` under `settings.account_password.wrong`; and after too
 many of those with `429`, on the counters the login uses. A token sends it too;
-one made without `read` is refused a new webhook, mail server or recipient
-before it is asked, see [With an API token](#with-an-api-token).
+one made without `read` is refused a new webhook, mail server, recipient or
+sender before it is asked, see [With an API token](#with-an-api-token).
 Nothing of a refused body is stored, the other settings in it included. A value
 that breaks one of the rules above is refused under its own code first. A save
 that goes through is written to the log under `settings.protection_lowered`,
@@ -2949,16 +2949,21 @@ carries the address, the SSH port and the id of a Host, the port the forward
 opens and the last error it failed with, which is what `read` guards. So a
 `PUT /api/settings` or `POST /api/import/settings` that sets `alert_webhook_url`
 or `smtp_host` where none was or replaces it, changes `smtp_port` while
-`smtp_host` stays, or adds an address to `smtp_to` needs `read` as well. Without
-it the change is answered `403` under `auth.token.scope_missing` with `read` as
-the scope, before the account password is asked for, and nothing in the body is
-stored. Removing a webhook, a mail server or a recipient, sending one again as
-it is stored, and every other setting need no `read`, and a session is not held
-to any of this. The two test buttons are held to the same rule for what they
-test: `test-webhook` to `alert_webhook_url`, and `test-smtp` to `smtp_host`,
-`smtp_port` and `smtp_to`. A test alert names no Host, but the reason a failed
-test answers with says what listens where it went; a test of the stored places
-needs no `read`.
+`smtp_host` stays, adds an address to `smtp_to`, or sets `smtp_from` where none
+was or replaces it needs `read` as well. `smtp_from` counts because a mail
+server that cannot deliver an alert may send a report back to the sender with
+the alert in it. An address that differs only in upper and lower case is
+another address, and spaces round it are not a change. Without `read` the
+change is answered `403` under
+`auth.token.scope_missing` with `read` as the scope, before the account password
+is asked for, and nothing in the body is stored. Removing a webhook, a mail
+server, a recipient or the sender, sending one again as it is stored, and every
+other setting need no `read`, and a session is not held to any of this. The two
+test buttons are held to the same rule for what they test: `test-webhook` to
+`alert_webhook_url`, and `test-smtp` to `smtp_host`, `smtp_port`, `smtp_to` and
+`smtp_from`. A test alert names no Host, but the reason a failed test answers
+with says what listens where it went, and the sender is where the mail server
+sends what it could not deliver; a test of the stored places needs no `read`.
 
 No scope opens `GET` and `PUT /api/account`, `/api/token`, `POST /api/setup` or
 `POST /api/logout`: a token cannot read or change the credentials, make another

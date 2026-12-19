@@ -1454,7 +1454,7 @@
   "tokens.scope-hosts.label": "Cambiar los Hosts",
   "tokens.scope-operations.label": "Reiniciar, actualizar, desinstalar y vaciar el registro",
   "tokens.scope-read.label": "Leer el estado y todas las listas",
-  "tokens.scope-settings.label": "Cambiar los ajustes y el certificado (enviar las alertas a un destino nuevo también necesita el ámbito de lectura)",
+  "tokens.scope-settings.label": "Cambiar los ajustes y el certificado (enviar las alertas a un destino nuevo o cambiar la dirección de remitente también necesita el ámbito de lectura)",
   "tokens.scope-transfer.label": "Exportar e importar (importar los ajustes también necesita el ámbito de ajustes)",
   "tokens.scope-tunnels.label": "Cambiar puertos de servicio, asignaciones y reenvíos locales",
   "tokens.scopes.error": "Marque al menos un ámbito.",

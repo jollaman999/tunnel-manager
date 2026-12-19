@@ -314,8 +314,9 @@ func TestATokenThatCannotReadDoesNotSetMail(t *testing.T) {
 }
 
 // TestATokenThatCannotReadDoesNotMoveTheMail is a mail server an operator set:
-// another server, the same one spelled another way, another port and one more
-// recipient are refused, and what is kept or removed is not.
+// another server, the same one spelled another way, another port, one more
+// recipient and another sender are refused, and what is kept or removed is
+// not.
 func TestATokenThatCannotReadDoesNotMoveTheMail(t *testing.T) {
 	s := newAlertTargetServer(t)
 	s.store(t, operatorMail)
@@ -330,19 +331,22 @@ func TestATokenThatCannotReadDoesNotMoveTheMail(t *testing.T) {
 		`{"smtp_to":"ops@example.com, me@attacker.example"}`,
 		carryingAccountPassword(t, `{"smtp_to":"me@attacker.example"}`, testPassword),
 		`{"alert_after_sec":10,"smtp_from":"other@example.com","smtp_to":"OPS@example.com, oncall@example.com"}`,
+		`{"smtp_from":"other@example.com","smtp_to":"oncall@example.com,ops@example.com"}`,
 	} {
 		rec := s.send(http.MethodPut, "/api/settings", body, settingsOnly)
 		requireReadRefusal(t, body, rec, http.MethodPut, "/api/settings")
 	}
 
 	if st := s.stored(t); st.SMTPHost != "mail.example.com" || st.SMTPPort != 587 ||
-		st.SMTPTo != "ops@example.com, oncall@example.com" || st.AlertAfterSec == 10 {
-		t.Fatalf("a refused save stored %q:%d to %q with the delay %d", st.SMTPHost, st.SMTPPort, st.SMTPTo, st.AlertAfterSec)
+		st.SMTPTo != "ops@example.com, oncall@example.com" || st.SMTPFrom != "tunnel-manager@example.com" ||
+		st.AlertAfterSec == 10 {
+		t.Fatalf("a refused save stored %q:%d from %q to %q with the delay %d",
+			st.SMTPHost, st.SMTPPort, st.SMTPFrom, st.SMTPTo, st.AlertAfterSec)
 	}
 
 	for _, body := range []string{
 		`{"alert_after_sec":10,"smtp_host":"mail.example.com","smtp_port":587}`,
-		`{"smtp_from":"other@example.com","smtp_to":"oncall@example.com,ops@example.com"}`,
+		`{"smtp_from":"tunnel-manager@example.com","smtp_to":"oncall@example.com,ops@example.com"}`,
 		carryingAccountPassword(t, `{"smtp_to":"ops@example.com"}`, testPassword),
 		carryingAccountPassword(t, `{"smtp_host":""}`, testPassword),
 	} {
@@ -514,7 +518,7 @@ func TestATestAlertCarriesNothingOfAHost(t *testing.T) {
 		t.Fatalf("the test webhook carried %v, want a test event that names nothing of a Host", body)
 	}
 
-	rec = s.send(http.MethodPost, "/api/settings/alert/test-smtp", `{"smtp_from":"other@example.com"}`, settingsOnly)
+	rec = s.send(http.MethodPost, "/api/settings/alert/test-smtp", `{"alert_after_sec":20,"smtp_from":"tm@example.com"}`, settingsOnly)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the mail test answered %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -533,7 +537,169 @@ func TestATestAlertCarriesNothingOfAHost(t *testing.T) {
 	}
 
 	// Nothing the presses were sent was stored.
-	if st := s.stored(t); st.AlertAfterSec == 10 || st.SMTPFrom != "tm@example.com" {
-		t.Fatalf("a test stored the delay %d or the sender %q", st.AlertAfterSec, st.SMTPFrom)
+	if st := s.stored(t); st.AlertAfterSec == 10 || st.AlertAfterSec == 20 {
+		t.Fatalf("a test stored the delay %d", st.AlertAfterSec)
+	}
+}
+
+// attackerSender is a sender a token that cannot read would put on the
+// alerts, so that a message the mail server cannot deliver is sent back to it
+// with the alert it carried.
+const attackerSender = "bounce@attacker.example"
+
+// TestATokenThatCannotReadDoesNotMoveTheSender is the sender of the mail: a
+// token made with settings and not read put its own address there, and a
+// mail server that sends an undelivered message back to the sender with the
+// message in it would have handed it what a down carries. The stored sender
+// sent again as it is stored, with spaces round it, is kept, and written in
+// other letters is taken as another, the way a recipient is.
+func TestATokenThatCannotReadDoesNotMoveTheSender(t *testing.T) {
+	s := newAlertTargetServer(t)
+	s.store(t, operatorMail)
+
+	settingsOnly := s.token(t, TokenScopeSettings)
+
+	for _, body := range []string{
+		`{"smtp_from":` + jsonString(t, attackerSender) + `}`,
+		`{"smtp_from":"Tunnel-Manager@example.com"}`,
+		`{"smtp_from":"Tunnel Manager <bounce@attacker.example>"}`,
+		carryingAccountPassword(t, `{"smtp_from":`+jsonString(t, attackerSender)+`}`, testPassword),
+		`{"alert_after_sec":15,"smtp_host":"mail.example.com","smtp_from":` + jsonString(t, attackerSender) + `}`,
+	} {
+		rec := s.send(http.MethodPut, "/api/settings", body, settingsOnly)
+		requireReadRefusal(t, body, rec, http.MethodPut, "/api/settings")
+	}
+
+	if st := s.stored(t); st.SMTPFrom != "tunnel-manager@example.com" || st.AlertAfterSec == 15 {
+		t.Fatalf("a refused save stored the sender %q and the delay %d", st.SMTPFrom, st.AlertAfterSec)
+	}
+
+	for _, body := range []string{
+		`{"alert_after_sec":20,"smtp_from":"tunnel-manager@example.com"}`,
+		`{"alert_after_sec":10,"smtp_from":" tunnel-manager@example.com "}`,
+	} {
+		rec := s.send(http.MethodPut, "/api/settings", body, settingsOnly)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s answered %d, want 200: %s", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	if st := s.stored(t); st.SMTPFrom != "tunnel-manager@example.com" || st.AlertAfterSec != 10 {
+		t.Fatalf("after the saves the sender is %q and the delay %d", st.SMTPFrom, st.AlertAfterSec)
+	}
+
+	// A sender put where no mail server is set is used from the moment one
+	// is, as a recipient is.
+	fresh := newAlertTargetServer(t)
+
+	rec := fresh.send(http.MethodPut, "/api/settings", `{"smtp_from":`+jsonString(t, attackerSender)+`}`,
+		fresh.token(t, TokenScopeSettings))
+	requireReadRefusal(t, "a sender with no mail server", rec, http.MethodPut, "/api/settings")
+
+	if st := fresh.stored(t); st.SMTPFrom != "" {
+		t.Fatalf("the refused save stored the sender %q", st.SMTPFrom)
+	}
+
+	rec = s.send(http.MethodPut, "/api/settings", `{"smtp_from":`+jsonString(t, attackerSender)+`}`,
+		s.token(t, TokenScopeSettings, TokenScopeRead))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a token that reads answered %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	if st := s.stored(t); st.SMTPFrom != attackerSender {
+		t.Fatalf("the save of a token that reads stored the sender %q", st.SMTPFrom)
+	}
+
+	rec = s.send(http.MethodPut, "/api/settings", `{"smtp_from":"alerts@example.com"}`, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the session answered %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	if st := s.stored(t); st.SMTPFrom != "alerts@example.com" {
+		t.Fatalf("the save of the session stored the sender %q", st.SMTPFrom)
+	}
+
+	// Taking the sender away where no mail server is set sends nothing to
+	// anybody.
+	cleared := newAlertTargetServer(t)
+	cleared.store(t, func(st *settings.Settings) { st.SMTPFrom = "tunnel-manager@example.com" })
+
+	rec = cleared.send(http.MethodPut, "/api/settings", `{"smtp_from":""}`, cleared.token(t, TokenScopeSettings))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the removal answered %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	if st := cleared.stored(t); st.SMTPFrom != "" {
+		t.Fatalf("the removal left the sender %q", st.SMTPFrom)
+	}
+}
+
+// TestATokenThatCannotReadDoesNotImportASender is the sender in a file of the
+// settings, held to what the save holds it to.
+func TestATokenThatCannotReadDoesNotImportASender(t *testing.T) {
+	importBody := func(content map[string]interface{}) string {
+		return importSettingsBody(t, sealedSettingsFile(t, content, testExportPassword))
+	}
+
+	for _, content := range []map[string]interface{}{
+		{"smtp_from": attackerSender},
+		{"smtp_from": "Tunnel-Manager@example.com"},
+		{"alert_after_sec": 10, "smtp_from": attackerSender},
+	} {
+		s := newAlertTargetServer(t)
+		s.store(t, operatorMail)
+
+		noRead := s.token(t, TokenScopeTransfer, TokenScopeSettings)
+		body := importBody(content)
+
+		rec := s.send(http.MethodPost, "/api/import/settings", body, noRead)
+		requireReadRefusal(t, "an import of "+strconv.Quote(string(mustJSON(t, content))), rec,
+			http.MethodPost, "/api/import/settings")
+
+		rec = s.send(http.MethodPost, "/api/import/settings", carryingAccountPassword(t, body, testPassword), noRead)
+		requireReadRefusal(t, "an import with the account password of "+strconv.Quote(string(mustJSON(t, content))),
+			rec, http.MethodPost, "/api/import/settings")
+
+		if st := s.stored(t); st.SMTPFrom != "tunnel-manager@example.com" || st.AlertAfterSec == 10 {
+			t.Fatalf("a refused import stored the sender %q and the delay %d", st.SMTPFrom, st.AlertAfterSec)
+		}
+
+		rec = s.send(http.MethodPost, "/api/import/settings", body,
+			s.token(t, TokenScopeTransfer, TokenScopeSettings, TokenScopeRead))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("a token that reads answered %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+
+		if st := s.stored(t); st.SMTPFrom != content["smtp_from"] {
+			t.Fatalf("the import of a token that reads stored the sender %q", st.SMTPFrom)
+		}
+
+		session := newAlertTargetServer(t)
+		session.store(t, operatorMail)
+
+		rec = session.send(http.MethodPost, "/api/import/settings", body, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("the session answered %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	// The stored sender, as it is stored or with spaces round it.
+	s := newAlertTargetServer(t)
+	s.store(t, operatorMail)
+
+	noRead := s.token(t, TokenScopeTransfer, TokenScopeSettings)
+
+	for _, content := range []map[string]interface{}{
+		{"alert_after_sec": 20, "smtp_from": "tunnel-manager@example.com"},
+		{"alert_after_sec": 10, "smtp_from": " tunnel-manager@example.com "},
+	} {
+		rec := s.send(http.MethodPost, "/api/import/settings", importBody(content), noRead)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("an import of %s answered %d, want 200: %s", mustJSON(t, content), rec.Code, rec.Body.String())
+		}
+	}
+
+	if st := s.stored(t); st.AlertAfterSec != 10 {
+		t.Fatalf("after the imports the delay is %d", st.AlertAfterSec)
 	}
 }

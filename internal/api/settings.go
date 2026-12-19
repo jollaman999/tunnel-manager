@@ -559,13 +559,17 @@ func recipientDropped(before string, after string) bool {
 // reported by, or nothing when every place after sends an alert to is a place
 // before sent it to.
 //
-// The places are the webhook address, the mail server and its port, and the
-// recipients. A webhook or a mail server set where none was, or replaced, is
-// named, and so is the port of a mail server that stays. A recipient is named
-// when after sends to an address before did not, which is recipientDropped
-// read the other way, whether or not a mail server is set: a recipient added
-// now is sent to from the moment one is. Removing one of them, and sending one
-// again as it is stored, names nothing.
+// The places are the webhook address, the mail server and its port, the
+// recipients, and the sender. A webhook or a mail server set where none was,
+// or replaced, is named, and so is the port of a mail server that stays. A
+// recipient is named when after sends to an address before did not, which is
+// recipientDropped read the other way, whether or not a mail server is set: a
+// recipient added now is sent to from the moment one is. The sender is a place
+// as well, since a mail server that cannot deliver a message sends it back to
+// the sender, often with the alert in it, and it is named the way a recipient
+// is: set where none was or replaced, spaces round it aside, whether or not a
+// mail server is set. Removing one of them, and sending one again as it is
+// stored, names nothing.
 func alertTargetsAdded(before *settings.Settings, after *settings.Settings) []string {
 	var added []string
 
@@ -581,6 +585,11 @@ func alertTargetsAdded(before *settings.Settings, after *settings.Settings) []st
 
 	if recipientDropped(after.SMTPTo, before.SMTPTo) {
 		added = append(added, "alert.smtp.to")
+	}
+
+	from := strings.TrimSpace(after.SMTPFrom)
+	if from != "" && from != strings.TrimSpace(before.SMTPFrom) {
+		added = append(added, "alert.smtp.from")
 	}
 
 	return added
@@ -978,7 +987,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Description  A security_key_file that changes has the encryption key in use written to that file before anything is stored, with permission 0600 and the directories above it, so that the next start reads the key the stored passwords open with. A file already there is taken when it holds that key, and is otherwise left as it is and refused with 400 under settings.security_key_file.another_key; a key that cannot be written is answered with 500 under settings.security_key_file.write_failed. Either way nothing was stored.
 // @Description  A security_key_file is refused with 400 under settings.refused before anything is written when it names logs/update-install.log, which an update install empties, or a name the rotation of logging_file_path takes for a file it rotated: the log file name without its extension, a dash, a time such as 2026-12-19T01-02-03.000 and the extension, with .gz or without, in the directory of the log file. The case is ignored, a directory linked onto the one the log file is in counts as that directory, and either path changing onto the other is refused. error_args.reason_code is settings.reason.key_file_rotated_log for the rotation, and error_args.log the log file.
 // @Description  A security_key_file that a symbolic link on the way leads out of the directory the database file is in is refused with 400 under settings.refused before anything is written, error_args.reason_code settings.reason.path_links_out. Every link is followed to where it ends, the last name included, and so is that directory, so a data directory that is itself a link keeps its key file. A key file stored that way is left as it is at the start, and every save is refused until it is moved inside. logging_file_path is not held to this.
-// @Description  A token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the save sends the alerts somewhere they did not go: an alert_webhook_url set where none was or replaced, an smtp_host set where none was or replaced, smtp_port changed while smtp_host stays, or an address added to smtp_to. An alert carries the address, the SSH port and the id of a Host, the local port and the last error, which read is the scope for. Removing a webhook, a mail server or a recipient, and sending one again as it is stored, does not need read, and neither does a session. This is decided before account_password is.
+// @Description  A token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the save sends the alerts somewhere they did not go: an alert_webhook_url set where none was or replaced, an smtp_host set where none was or replaced, smtp_port changed while smtp_host stays, an address added to smtp_to, or an smtp_from set where none was or replaced, since a mail server sends what it could not deliver back to the sender. An alert carries the address, the SSH port and the id of a Host, the local port and the last error, which read is the scope for. An address that differs only in case is another address, and spaces round one are no change. Removing a webhook, a mail server, a recipient or the sender, and sending one again as it is stored, does not need read, and neither does a session. This is decided before account_password is.
 // @Description  account_password is the password of the account. It is asked for when the save leaves this installation less protected: api_https_enabled from true to false, a logging_level that writes fewer lines (debug, info, warn, error, dpanic, panic, fatal in that order), logging_file_max_backups or logging_file_max_age from 0 to a number or to a smaller number, logging_file_max_size to a smaller size while logging_file_max_backups is not 0 (0 is read as 100), logging_file_path to any other path, update_auto_install from false to true, alert_after_sec to a longer delay while a webhook or a mail server is set, a stored alert_webhook_url removed or replaced, a stored smtp_host removed or replaced, smtp_port changed while smtp_host stays, or an address of smtp_to left out while smtp_host stays. A 0 count or age deletes nothing, so a change to 0 is not asked, and neither is a webhook or a mail server set where none was, an address added to smtp_to, or a value sent again as it is stored. Without it that save is refused with 400 under settings.account_password.required, error_args.settings naming the settings, with one that does not open the account with 401 under settings.account_password.wrong, and after too many of those with 429, on the counters the login uses.
 // @Tags         settings
 // @Accept   json
@@ -988,7 +997,7 @@ var settingsWordTexts = map[string]map[string]textCode{
 // @Success  200  {object}  models.Response{data=api.settingsSaved}  "The settings as stored and what changed. A token made without the read scope is answered with no data"
 // @Failure  400  {object}  api.errorBody  "A setting broke one of the rules, security_key_file names a file that does not hold the encryption key in use, or account_password is empty where it is asked for. Nothing was stored"
 // @Failure  401  {object}  api.errorBody  "account_password does not open this account"
-// @Failure  403  {object}  api.errorBody  "The save sends the alerts somewhere they did not go and the token does not carry the read scope. Nothing was stored"
+// @Failure  403  {object}  api.errorBody  "The save sends the alerts somewhere they did not go or from another sender and the token does not carry the read scope. Nothing was stored"
 // @Failure  409  {object}  api.errorBody{data=api.apiPortTaken}  "api_port is the local port of a local forward or the port of a SOCKS5 proxy. Nothing was stored. A token made without the read scope is told the Host in the way by its id alone, in error_args.host and in data, and of a local forward not where it reaches: error_args.target carries a phrase in its place, named by error_args.target_code, and host_address, target_address and target_port of data are empty"
 // @Failure  429  {object}  api.errorBody  "Too many passwords that do not open this account were tried. Retry-After says when to try again"
 // @Router       /settings [put]

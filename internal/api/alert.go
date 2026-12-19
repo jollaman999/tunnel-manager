@@ -79,7 +79,7 @@ func (h *SettingsHandler) alertTestSettings(c *echo.Context, mail bool) (*settin
 // settings do not send the alerts, when the request came with a token that was
 // not made with the read scope, and answers nil otherwise. Only the places of
 // the channel tested count: the webhook address for the webhook test, and the
-// mail server, its port and the recipients for the mail test.
+// mail server, its port, the recipients and the sender for the mail test.
 //
 // What a test sends names nothing of a Host, but what it answers names what
 // went wrong on the way, and a test goes to any address this installation
@@ -227,7 +227,7 @@ func (h *SettingsHandler) TestAlertWebhook(c *echo.Context) error {
 //
 // @Summary      Send a test alert by mail
 // @Description  The stored settings are used, with any alert setting the body names put over them, smtp_password among them; nothing is stored. The body is the one PUT /settings takes and may be left out. A body that changes smtp_host, smtp_port, smtp_username or smtp_security, or turns smtp_skip_verify on, has to carry smtp_password while a password is stored, or it is refused with 400 under settings.smtp_password.required. A message the mail server did not take is answered with 502 and what went wrong in error_args.reason.
-// @Description  A token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the body names an smtp_host other than the stored one, changes smtp_port while smtp_host stays, or adds an address to smtp_to, since what went wrong says what listens at the address and which recipients the server knows. The stored mail server is tested without read, and a session is not held to this. That token is told in error_args.reason only what sort of failure it was, named by error_args.reason_code (settings.alert_test.reason.refused, timed_out, no_route, name_not_resolved, tls, reply or withheld), with the code the mail server replied with in error_args.status, and not the address and the port a dial failed on, the recipients nor what a certificate or the server said, since those name what GET /settings keeps from it. A session and a token with read are told the reason whole.
+// @Description  A token that was not made with the read scope is refused with 403 under auth.token.scope_missing, scope read, when the body names an smtp_host other than the stored one, changes smtp_port while smtp_host stays, adds an address to smtp_to, or names an smtp_from other than the stored one, since what went wrong says what listens at the address and which recipients the server knows, and what the server could not deliver goes back to the sender. The stored mail server is tested without read, and a session is not held to this. That token is told in error_args.reason only what sort of failure it was, named by error_args.reason_code (settings.alert_test.reason.refused, timed_out, no_route, name_not_resolved, tls, reply or withheld), with the code the mail server replied with in error_args.status, and not the address and the port a dial failed on, the recipients nor what a certificate or the server said, since those name what GET /settings keeps from it. A session and a token with read are told the reason whole.
 // @Tags         settings
 // @Accept   json
 // @Produce  json
@@ -235,7 +235,7 @@ func (h *SettingsHandler) TestAlertWebhook(c *echo.Context) error {
 // @Param   body  body  api.updateSettingsRequest  false  "Settings to test with instead of the stored ones"
 // @Success  200  {object}  models.Response{data=api.alertTestSent}
 // @Failure  400  {object}  api.errorBody  "A setting broke one of the rules, no mail server is set, or the body moves the mail target without a new password"
-// @Failure  403  {object}  api.errorBody  "The body sends the test somewhere the stored settings do not send the alerts and the token does not carry the read scope"
+// @Failure  403  {object}  api.errorBody  "The body sends the test somewhere the stored settings do not send the alerts, or from another sender, and the token does not carry the read scope"
 // @Failure  502  {object}  api.errorBody  "The mail server was not reached or did not take the message. A token made without the read scope is told only what sort of failure it was, in error_args.reason and error_args.reason_code"
 // @Router       /settings/alert/test-smtp [post]
 func (h *SettingsHandler) TestAlertSMTP(c *echo.Context) error {

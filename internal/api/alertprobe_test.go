@@ -157,6 +157,7 @@ func TestATokenThatCannotReadDoesNotProbeWithAMailTest(t *testing.T) {
 		`{"smtp_port":` + strconv.Itoa(closedPort(t)) + `}`,
 		`{"smtp_host":"localhost"}`,
 		`{"smtp_to":"ops@example.com, me@example.com"}`,
+		`{"smtp_from":"other@example.com"}`,
 	} {
 		rec = s.send(http.MethodPost, path, moved, settingsOnly)
 		requireReadRefusal(t, "a mail test of "+moved, rec, http.MethodPost, path)
@@ -166,7 +167,7 @@ func TestATokenThatCannotReadDoesNotProbeWithAMailTest(t *testing.T) {
 		`{}`,
 		`{"smtp_host":"127.0.0.1","smtp_port":` + strconv.Itoa(port) + `}`,
 		`{"smtp_to":"oncall@example.com"}`,
-		`{"smtp_from":"other@example.com"}`,
+		`{"smtp_from":"tm@example.com"}`,
 	} {
 		rec = s.send(http.MethodPost, path, kept, settingsOnly)
 		requireKindOnlyReason(t, "a test of the stored mail server with "+kept, rec, alertReasonRefused)
@@ -183,4 +184,74 @@ func TestATokenThatCannotReadDoesNotProbeWithAMailTest(t *testing.T) {
 
 	rec = s.send(http.MethodPost, path, `{"alert_webhook_url":"http://attacker.example/x"}`, settingsOnly)
 	requireKindOnlyReason(t, "a mail test beside another webhook", rec, alertReasonRefused)
+}
+
+// TestATokenThatCannotReadDoesNotSendAMailTestFromAnotherSender is the
+// sender of the mail test: a token made with settings and not read named its
+// own address as the sender and had the stored mail server take the test
+// from it, so that whatever that server sends back about the message goes
+// there. A sender sent again as it is stored is the stored mail test, and the
+// webhook test does not look at the sender.
+func TestATokenThatCannotReadDoesNotSendAMailTestFromAnotherSender(t *testing.T) {
+	const path = "/api/settings/alert/test-smtp"
+
+	mail := newCapturingMailServer(t)
+
+	s := newAlertTargetServer(t)
+	s.store(t, func(st *settings.Settings) {
+		st.SMTPHost = "127.0.0.1"
+		st.SMTPPort = mail.port
+		st.SMTPSecurity = settings.SMTPSecurityNone
+		st.SMTPAuth = settings.SMTPAuthNone
+		st.SMTPFrom = "tm@example.com"
+		st.SMTPTo = "ops@example.com"
+		st.AlertWebhookURL = "http://127.0.0.1:" + strconv.Itoa(closedPort(t)) + "/"
+	})
+
+	settingsOnly := s.token(t, TokenScopeSettings)
+
+	for _, moved := range []string{
+		`{"smtp_from":"bounce@attacker.example"}`,
+		`{"smtp_from":"TM@example.com"}`,
+		`{"smtp_host":"127.0.0.1","smtp_from":"Tunnel Manager <bounce@attacker.example>"}`,
+	} {
+		rec := s.send(http.MethodPost, path, moved, settingsOnly)
+		requireReadRefusal(t, "a mail test of "+moved, rec, http.MethodPost, path)
+	}
+
+	if _, lines := mail.seen(); strings.Contains(lines, "attacker") || strings.Contains(lines, "TM@") {
+		t.Fatalf("a refused test reached the mail server:\n%s", lines)
+	}
+
+	for _, kept := range []string{
+		`{"smtp_from":"tm@example.com"}`,
+		`{"smtp_from":" tm@example.com "}`,
+	} {
+		rec := s.send(http.MethodPost, path, kept, settingsOnly)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("a test of the stored mail server with %s answered %d, want 200: %s", kept, rec.Code, rec.Body.String())
+		}
+	}
+
+	body := `{"smtp_from":"bounce@attacker.example"}`
+
+	for _, who := range []struct {
+		name  string
+		token string
+	}{
+		{"a token that reads", s.token(t, TokenScopeSettings, TokenScopeRead)},
+		{"the session", ""},
+	} {
+		rec := s.send(http.MethodPost, path, body, who.token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("a mail test of %s from another sender answered %d, want 200: %s", who.name, rec.Code, rec.Body.String())
+		}
+	}
+
+	if _, lines := mail.seen(); strings.Count(lines, "MAIL FROM:<bounce@attacker.example>") != 2 {
+		t.Fatalf("the tests of a token that reads and of the session were not sent from the sender they named:\n%s", lines)
+	}
+
+	rec := s.send(http.MethodPost, "/api/settings/alert/test-webhook", body, settingsOnly)
+	requireKindOnlyReason(t, "a webhook test beside another sender", rec, alertReasonRefused)
 }

@@ -1454,7 +1454,7 @@
   "tokens.scope-hosts.label": "Change Hosts",
   "tokens.scope-operations.label": "Restart, update, uninstall and empty the log",
   "tokens.scope-read.label": "Read the status and every list",
-  "tokens.scope-settings.label": "Change the settings and the certificate (sending the alerts somewhere new also needs the read scope)",
+  "tokens.scope-settings.label": "Change the settings and the certificate (sending the alerts somewhere new or changing the sender address also needs the read scope)",
   "tokens.scope-transfer.label": "Export and import (importing the settings also needs the settings scope)",
   "tokens.scope-tunnels.label": "Change service ports, assignments and local forwards",
   "tokens.scopes.error": "Tick at least one scope.",

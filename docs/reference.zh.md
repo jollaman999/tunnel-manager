@@ -1617,7 +1617,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" "$BASE/api/settings"
 服务器回答需要密码时，页面会弹出输入框。脚本在同一个请求体里用 `account_password` 发送。不带它时
 以 `400`（`settings.account_password.required`）拒绝，并在 `error_args.settings` 里列出相关设置；
 打不开账号时以 `401`（`settings.account_password.wrong`）拒绝；这种情况太多则以 `429` 拒绝，用的是
-和登录相同的计数器。用令牌的请求也要发它；没有 `read` 的令牌指定新的 webhook、邮件服务器或收件地址时，
+和登录相同的计数器。用令牌的请求也要发它；没有 `read` 的令牌指定新的 webhook、邮件服务器、收件地址或发件地址时，
 在要求它之前就被拒绝，见[使用 API 令牌](#使用-api-令牌)。被拒的请求体什么都不保存，一起发来的其他设置也不保存。
 违反上面规则的值会先以那条规则的代码被拒。通过的保存会以 `settings.protection_lowered` 写进日志，
 而且写在它调高的级别生效之前。
@@ -2209,12 +2209,14 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 **没有 `read` 的令牌不能让告警发往新的地方。** 告警里有 Host 的地址、SSH 端口和 id、转发打开的端口
 以及最后一次错误，这些正是 `read` 所保护的。所以 `PUT /api/settings` 或 `POST /api/import/settings`
 若在原本为空时设置或替换 `alert_webhook_url` 或 `smtp_host`，在 `smtp_host` 不变时修改 `smtp_port`，
-或往 `smtp_to` 里加地址，还需要 `read`。没有它时，在要求账号密码之前就以 `403`
+往 `smtp_to` 里加地址，或在原本为空时设置或替换 `smtp_from`，还需要 `read`。邮件服务器可能把投递
+不了的告警连同告警内容退回给发件地址，所以 `smtp_from` 也算在内。只有大小写不同的地址算作另一个地址，
+只差前后空格的不算修改。没有它时，在要求账号密码之前就以 `403`
 （`auth.token.scope_missing`，权限范围为 `read`）拒绝，请求体里的设置一个也不保存。删除 webhook、
-邮件服务器或收件地址，按已保存的值原样再发，以及其他设置，都不需要 `read`；会话不受这条规则限制。
+邮件服务器、收件地址或发件地址，按已保存的值原样再发，以及其他设置，都不需要 `read`；会话不受这条规则限制。
 两个测试按钮在各自测试的那一侧也受这条规则限制：`test-webhook` 看 `alert_webhook_url`，`test-smtp` 看
-`smtp_host`、`smtp_port` 和 `smtp_to`。测试告警不含 Host 的信息，但失败的测试返回的原因能看出发往的地方
-有什么在监听；测试已保存的地方不需要 `read`。
+`smtp_host`、`smtp_port`、`smtp_to` 和 `smtp_from`。测试告警不含 Host 的信息，但失败的测试返回的原因能看出发往的地方
+有什么在监听，而邮件服务器投递不了的邮件会退回发件地址；测试已保存的地方不需要 `read`。
 
 `GET` 和 `PUT /api/account`、`/api/token`、`POST /api/setup` 和 `POST /api/logout` 不对任何权限范围开放：
 令牌不能读取或修改账号信息，不能再创建令牌，也不能换成会话。像卸载这样需要再次输入账号密码的调用，

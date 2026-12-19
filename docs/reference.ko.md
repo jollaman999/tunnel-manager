@@ -1823,7 +1823,7 @@ curl -s -b cookies.txt -H "X-CSRF-Token: $CSRF" "$BASE/api/settings"
 해당 설정을 `error_args.settings` 에 담으며, 계정이 열리지 않으면 `401`
 (`settings.account_password.wrong`), 그런 시도가 너무 많으면 `429` 로 거부합니다. 로그인과 같은
 카운터를 씁니다. 토큰으로 보내는 요청도 이것을 보냅니다. `read` 없이 만든 토큰은 새 webhook, 메일
-서버, 수신 주소를 지정하면 이것을 묻기 전에 거부됩니다([API 토큰으로](#api-토큰으로) 참조). 거부된 본문은 같이 보낸 다른 설정까지
+서버, 수신 주소, 보내는 주소를 지정하면 이것을 묻기 전에 거부됩니다([API 토큰으로](#api-토큰으로) 참조). 거부된 본문은 같이 보낸 다른 설정까지
 아무것도 저장되지 않습니다. 위 규칙을 어긴 값은 그 규칙의 코드로 먼저 거부됩니다. 통과한 저장은
 `settings.protection_lowered` 로 로그에 남고, 그 저장이 올린 레벨이 적용되기 전에 남습니다.
 
@@ -2488,14 +2488,17 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 **`read` 가 없는 토큰은 알림을 새 곳으로 보내게 할 수 없습니다.** 알림에는 Host 의 주소, SSH 포트,
 id, 포워딩이 여는 포트, 마지막 오류가 담기고, 이것은 `read` 가 지키는 정보입니다. 그래서
 `PUT /api/settings` 나 `POST /api/import/settings` 가 비어 있던 `alert_webhook_url` 이나 `smtp_host` 를
-채우거나 바꾸거나, `smtp_host` 는 그대로 두고 `smtp_port` 를 바꾸거나, `smtp_to` 에 주소를 더하면
-`read` 도 있어야 합니다. 없으면 계정 비밀번호를 묻기 전에 `403` (`auth.token.scope_missing`, 권한은
-`read`) 으로 거부하고 본문의 어떤 설정도 저장하지 않습니다. webhook, 메일 서버, 수신 주소를 지우는
-것, 저장된 값을 그대로 다시 보내는 것, 그 밖의 설정은 `read` 없이 됩니다. 세션에는 이 규칙이
-걸리지 않습니다. 두 시험 버튼도 시험하는 쪽에 같은 규칙이 걸립니다. `test-webhook` 은
-`alert_webhook_url`, `test-smtp` 는 `smtp_host`, `smtp_port`, `smtp_to` 입니다. 시험 알림에는 Host
-정보가 담기지 않지만, 실패한 시험이 돌려주는 이유로 보낸 곳에 무엇이 듣고 있는지 알 수 있기
-때문입니다. 저장된 곳으로의 시험에는 `read` 가 필요 없습니다.
+채우거나 바꾸거나, `smtp_host` 는 그대로 두고 `smtp_port` 를 바꾸거나, `smtp_to` 에 주소를 더하거나,
+비어 있던 `smtp_from` 을 채우거나 바꾸면 `read` 도 있어야 합니다. 메일 서버가 전하지 못한 알림을
+알림 내용을 담아 보내는 주소로 돌려보낼 수 있어서 `smtp_from` 도 여기에 듭니다. 대소문자만 다른
+주소는 다른 주소로 보고, 앞뒤 공백만 다른 것은 바꾼 것으로 보지 않습니다. 없으면 계정 비밀번호를
+묻기 전에 `403` (`auth.token.scope_missing`, 권한은 `read`) 으로 거부하고 본문의 어떤 설정도 저장하지
+않습니다. webhook, 메일 서버, 수신 주소, 보내는 주소를 지우는 것, 저장된 값을 그대로 다시 보내는
+것, 그 밖의 설정은 `read` 없이 됩니다. 세션에는 이 규칙이 걸리지 않습니다. 두 시험 버튼도
+시험하는 쪽에 같은 규칙이 걸립니다. `test-webhook` 은 `alert_webhook_url`, `test-smtp` 는
+`smtp_host`, `smtp_port`, `smtp_to`, `smtp_from` 입니다. 시험 알림에는 Host 정보가 담기지 않지만,
+실패한 시험이 돌려주는 이유로 보낸 곳에 무엇이 듣고 있는지 알 수 있고, 메일 서버가 전하지 못한
+메일은 보내는 주소로 가기 때문입니다. 저장된 곳으로의 시험에는 `read` 가 필요 없습니다.
 
 `GET` 과 `PUT /api/account`, `/api/token`, `POST /api/setup`, `POST /api/logout` 은 어떤 권한으로도
 열리지 않습니다. 토큰으로 계정 정보를 읽거나 바꾸거나, 토큰을 더 만들거나, 세션을 얻을 수 없습니다.
