@@ -359,7 +359,7 @@ func installReportPath(databaseFile string, apart bool) string {
 // sits in the data directory beside the lock, which the install and the service
 // both work out from the same -db.
 func installProblemPath(dataDir string) string {
-	return filepath.Join(dataDir, "update-install.problem")
+	return filepath.Join(dataDir, settings.InstallProblemFile)
 }
 
 // installProblemLeft says whether an install has left a reason.

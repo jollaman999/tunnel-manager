@@ -569,12 +569,13 @@ const initialPasswordFileName = "initial-password"
 // that read it while it was still empty would remove it.
 const installLockFileName = "install.lock"
 
-// installProblemFileName is the name an install started by the Update screen or
+// InstallProblemFile is the name an install started by the Update screen or
 // the update loop leaves its reason under when it fails, beside the database
-// file, spelled again here for the same reason as installLockFileName. The
-// service removes the file before every such install, so a key or a log kept
-// there would be gone after the next one.
-const installProblemFileName = "update-install.problem"
+// file. The service removes the file before every such install, so a key or a
+// log kept there would be gone after the next one. The service and the install
+// both name the file by this name, so the name a setting is refused for is the
+// file that is removed.
+const InstallProblemFile = "update-install.problem"
 
 // updateCheckFileName is the name the time of the last look for a newer
 // release is kept under, beside the database file, spelled again here for the
@@ -619,7 +620,7 @@ func installFiles(databaseFile string) []installFile {
 		{name: base + "-journal", what: "the rollback journal of the database file", id: "database_journal"},
 		{name: initialPasswordFileName, what: "the initial password file", id: "initial_password"},
 		{name: installLockFileName, what: "the lock an install holds while it runs", id: "install_lock"},
-		{name: installProblemFileName, what: "the reason a failed update leaves for the Update screen",
+		{name: InstallProblemFile, what: "the reason a failed update leaves for the Update screen",
 			id: "install_problem"},
 		{name: updateCheckFileName, what: "the time of the last look for a newer release", id: "update_check"},
 		{name: InstallReportFile, what: "the report of an update install", id: "install_report", keyKept: true},
