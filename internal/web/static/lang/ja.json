@@ -1088,7 +1088,7 @@
   "manual.forward-status-error.text": "エラー: 最後の試行が失敗し、理由が行の下に表示されます。ログインやホストキーが拒否された場合は Host を変更するかキーを承認するまで待ちます。それ以外は監視の間隔のあとにもう一度試し、続けて失敗するたびに待ち時間が倍になります。ただし設定画面の再接続までの最長の待ち時間を超えることはありません。",
   "manual.forward-status-reconnecting.text": "再接続中: 接続が切れたか試行が失敗したので、つなぎ直しています。",
   "manual.forward-status.text": "一覧の状態列が、ローカルフォワードそれぞれの状態を示します。状態画面はローカルフォワードをトンネルと同じ表に並べ、数も一緒に数えます。その画面のポート到達の列は、Host から掛けた接続にターゲットが応答したかどうかを示します。",
-  "manual.forward-step-1.text": "tunnel-manager が {host} へ SSH 接続を開き、接続できたら Tunnel Manager サーバーで {port} 番ポートを開きます。このポートが開いているのは、その SSH 接続が続いている間だけです。",
+  "manual.forward-step-1.text": "tunnel-manager は Tunnel Manager サーバーで {port} 番ポートを先に開き、そのあと {host} へ SSH 接続を開きます。ほかのプログラムがこのポートを持っていれば、その試行は {host} にログインせずにそこで終わり、次の試行でまたポートを開きます。SSH 接続を張っている間に来たクライアントは待たされ、接続ができれば運ばれ、失敗すれば切られます。試行の合間はポートを閉じています。",
   "manual.forward-step-2.text": "Tunnel Manager サーバーに届くクライアントが、そのサーバーの {port} 番ポートに接続します。",
   "manual.forward-step-3.text": "その接続は同じ SSH 接続を通って Host へ運ばれます。",
   "manual.forward-step-4.text": "Host の SSH サーバーが {target} に接続して通信を中継します。転送先から見ると、接続は Host から来たものです。",

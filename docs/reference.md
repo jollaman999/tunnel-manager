@@ -381,7 +381,7 @@ flowchart LR
     end
     target[("target_address:target_port<br/>any address the Host can reach")]
 
-    tm ==>|"1. connects over SSH, then opens local_port"| sshd
+    tm ==>|"1. opens local_port, then connects over SSH"| sshd
     client -->|"2. connects to local_port"| port
     port -->|"3. through the SSH connection"| sshd
     sshd -->|"4. connects to the target"| target
@@ -489,9 +489,15 @@ a forward whose Host, credentials,
 trusted host key, port, scope, target or allowed sources changed is stopped and
 started again. A change to the description alone rebuilds nothing.
 
-**`local_port` is open only while the SSH connection stands.** It is opened after
-the connection is made and closed whenever the connection drops, so a client
-that connects while there is no Host to carry it is refused outright rather than
+**`local_port` is opened before the Host is dialled, and is closed between
+attempts.** Each attempt opens the port first and makes the SSH connection after
+it, so a port that another program holds fails the attempt on the Tunnel
+Manager server, and neither the Host nor any Host of its jump route is logged
+in to. A client that
+connects while the SSH connection is being made waits, and is carried once the
+connection stands or cut off when the attempt fails. The port is closed whenever
+an attempt fails or the connection drops, so a client that connects between
+attempts, while there is no Host to carry it, is refused outright rather than
 accepted and dropped. The connection is checked every monitoring interval, the
 way a tunnel is, and a forward whose connection dropped is connected again after
 that same interval, or after a longer wait when the attempts keep failing, see
@@ -599,7 +605,7 @@ flowchart LR
     end
     target[("The site the browser asked for<br/>a name is resolved by the Host")]
 
-    tm ==>|"1. connects over SSH, then opens socks_port"| sshd
+    tm ==>|"1. opens socks_port, then connects over SSH"| sshd
     browser -->|"2. SOCKS5 CONNECT to a name or an address"| port
     port -->|"3. through the SSH connection"| sshd
     sshd -->|"4. resolves the name and connects"| target
@@ -697,8 +703,11 @@ addresses of the proxy, or to the address, the credentials or the trusted host
 key of the Host, stops it and starts it again, and the connections through it
 end with it.
 
-**`socks_port` is open only while the SSH connection stands**, as `local_port`
-is: it is opened once the connection is made and closed when it drops, and the
+**`socks_port` is opened before the Host is dialled, and is closed between
+attempts**, as `local_port` is: a port that is held fails the attempt without
+logging in to the Host, a client that connects while the connection is being
+made waits for it and is cut off if the attempt fails, the port is closed when
+an attempt fails or the connection drops, and the
 connection is made again after the monitoring interval, waiting longer after
 each failure in a row as a local forward does. A refused login and a
 refused host key stop it until something it is built from changes, see

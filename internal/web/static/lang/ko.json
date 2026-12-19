@@ -1088,7 +1088,7 @@
   "manual.forward-status-error.text": "오류: 마지막 시도가 실패했고, 이유가 행 아래에 나옵니다. 로그인이나 호스트 키가 거부된 경우에는 Host 를 고치거나 키를 승인할 때까지 기다립니다. 그 밖의 경우에는 모니터링 주기가 지나면 다시 시도하고, 연달아 실패할 때마다 기다리는 시간이 두 배가 되며 설정 화면의 재연결 최대 대기를 넘지 않습니다.",
   "manual.forward-status-reconnecting.text": "재연결 중: 연결이 끊겼거나 시도가 실패해서 다시 연결하는 중입니다.",
   "manual.forward-status.text": "목록의 상태 열이 로컬 포워딩 하나하나가 어떤 상태인지를 보여 줍니다. 상태 화면은 로컬 포워딩을 터널과 같은 표에 담고 개수도 같이 세며, 그 화면의 포트 도달 열이 Host 에서 건 연결에 대상이 응답했는지를 알려 줍니다.",
-  "manual.forward-step-1.text": "tunnel-manager 가 {host} 로 SSH 연결을 열고, 연결되면 Tunnel Manager 서버에 {port} 번 포트를 엽니다. 이 포트는 그 SSH 연결이 유지되는 동안에만 열려 있습니다.",
+  "manual.forward-step-1.text": "tunnel-manager 가 Tunnel Manager 서버에 {port} 번 포트를 먼저 열고, 그 뒤에 {host} 로 SSH 연결을 엽니다. 다른 프로그램이 이 포트를 쥐고 있으면 그 시도는 {host} 에 로그인하지 않고 거기서 끝나고, 다음 시도에서 포트를 다시 엽니다. SSH 로 접속하는 동안 들어온 클라이언트는 기다렸다가 연결이 서면 전달되고, 접속이 실패하면 끊깁니다. 시도와 시도 사이에는 포트가 닫혀 있습니다.",
   "manual.forward-step-2.text": "Tunnel Manager 서버에 접속할 수 있는 클라이언트가 그 서버의 {port} 번 포트로 접속합니다.",
   "manual.forward-step-3.text": "클라이언트가 연 연결은 같은 SSH 연결을 타고 Host 로 넘어갑니다.",
   "manual.forward-step-4.text": "Host 의 SSH 서버가 {target} 에 연결해 트래픽을 넘겨줍니다. 대상 쪽에서 보면 연결은 Host 에서 온 것입니다.",

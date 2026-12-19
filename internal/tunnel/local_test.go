@@ -920,8 +920,8 @@ func TestASwitchedOffLocalForwardOpensNothing(t *testing.T) {
 }
 
 // TestALocalPortInUseLeavesTheForwardInError is the port being taken by
-// something else on this machine. The SSH connection stands, but nothing can
-// be carried, and the status has to say why.
+// something else on this machine. Nothing can be carried, the Host is not
+// dialled for a port that cannot be opened, and the status has to say why.
 func TestALocalPortInUseLeavesTheForwardInError(t *testing.T) {
 	targetIP, targetPort := startEchoService(t, "echo:")
 
@@ -949,8 +949,8 @@ func TestALocalPortInUseLeavesTheForwardInError(t *testing.T) {
 	if state.OpenReach != "" {
 		t.Fatalf("a forward that opened neither half reports open_reach %q, want it empty", state.OpenReach)
 	}
-	if f.server.handled.Load() == 0 {
-		t.Fatal("the error was reported before the SSH connection was made")
+	if got := f.server.accepted(); got != 0 {
+		t.Fatalf("the Host took %d connections for a forward whose port is in use, want 0", got)
 	}
 }
 

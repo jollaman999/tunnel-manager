@@ -51,7 +51,7 @@ flowchart LR
     end
     target[("target_address:target_port<br/>Host が接続できるアドレス")]
 
-    tm ==>|"1. SSH で接続してから local_port を開く"| sshd
+    tm ==>|"1. local_port を開いてから SSH で接続する"| sshd
     client -->|"2. local_port に接続する"| port
     port -->|"3. SSH 接続を通って"| sshd
     sshd -->|"4. 転送先に接続する"| target

@@ -49,7 +49,7 @@ flowchart LR
     end
     target[("target_address:target_port<br/>Host 能访问到的任意地址")]
 
-    tm ==>|"1. 通过 SSH 连接，然后打开 local_port"| sshd
+    tm ==>|"1. 打开 local_port，然后通过 SSH 连接"| sshd
     client -->|"2. 连接 local_port"| port
     port -->|"3. 顺着 SSH 连接过去"| sshd
     sshd -->|"4. 连接目标"| target

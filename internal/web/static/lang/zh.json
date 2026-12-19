@@ -1088,7 +1088,7 @@
   "manual.forward-status-error.text": "错误：最后一次尝试失败，原因显示在该行下方。如果是登录被拒或主机密钥被拒，会一直等到 Host 被修改或密钥被批准。其他情况会在一个监控间隔后重试，连续失败时每次等待时间加倍，但不超过设置页面上的重连最长等待。",
   "manual.forward-status-reconnecting.text": "重新连接中：连接断开或某次尝试失败，正在重新建立。",
   "manual.forward-status.text": "列表中的“状态”列显示每个本地转发的状态。状态页面把本地转发和隧道放在同一张表里，计数也算在一起；页面上的“端口可达”列会说明目标是否响应了从 Host 发起的连接。",
-  "manual.forward-step-1.text": "tunnel-manager 向 {host} 建立 SSH 连接，连上之后在 Tunnel Manager 服务器上打开 {port} 端口。这个端口只在该 SSH 连接存在期间打开。",
+  "manual.forward-step-1.text": "tunnel-manager 先在 Tunnel Manager 服务器上打开 {port} 端口，再向 {host} 建立 SSH 连接。如果别的程序占着这个端口，这次尝试就在这里结束，不会登录 {host}，下一次尝试会再打开端口。建立 SSH 连接期间连进来的客户端会等着，连接建好后被转发，连接失败则被断开。两次尝试之间端口是关着的。",
   "manual.forward-step-2.text": "能访问 Tunnel Manager 服务器的客户端连接它的 {port} 端口。",
   "manual.forward-step-3.text": "这个连接经同一条 SSH 连接送到 Host。",
   "manual.forward-step-4.text": "Host 的 SSH 服务器连接 {target} 并转发流量。在目标看来，连接来自 Host。",

@@ -56,7 +56,7 @@ flowchart LR
     end
     target[("target_address:target_port<br/>any address the Host can reach")]
 
-    tm ==>|"1. connects over SSH, then opens local_port"| sshd
+    tm ==>|"1. opens local_port, then connects over SSH"| sshd
     client -->|"2. connects to local_port"| port
     port -->|"3. through the SSH connection"| sshd
     sshd -->|"4. connects to the target"| target

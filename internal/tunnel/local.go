@@ -76,9 +76,11 @@ type LocalForwardState struct {
 	// answer: the listeners are opened here, so a half that is missing is one
 	// this machine refused, most often because something else holds the port
 	// on that address. It is only a fact about a forward that is connected; one
-	// that is reconnecting has closed its listeners and keeps what the last
-	// connection opened. One that gave up on a refused login or host key is
-	// not coming back on its own, and both readings are emptied on it.
+	// that is reconnecting keeps what the last connection opened, both while
+	// its listeners are closed between attempts and while an attempt holds
+	// them open and waits on the Host. One that gave up on a refused login or
+	// host key is not coming back on its own, and both readings are emptied
+	// on it.
 	OpenReach string `json:"open_reach"`
 	// Connections is how many SSH connections the forward holds to the Host:
 	// the one it connected with and the extra ones it opened while transfers
@@ -93,10 +95,11 @@ type LocalForwardState struct {
 // dialled onward from the Host to the target.
 //
 // It follows SSHTunnel in how it connects, watches and retries, and differs in
-// where the listeners are. They are opened here with net.Listen, after the SSH
-// connection stands, and closed whenever it falls, so a client of the local
-// port is refused outright while there is no Host to carry it rather than
-// being accepted and dropped.
+// where the listeners are. They are opened here with net.Listen, before the
+// Host is dialled, and closed whenever the dial fails or the connection falls,
+// so a client of the local port is refused outright between attempts, while
+// there is no Host on the way to carry it, rather than being accepted and
+// dropped.
 type localTunnel struct {
 	// id is which forward of its Host this is. Every line about the forward
 	// carries it beside hostID, and the two together are the row.
@@ -134,6 +137,10 @@ type localTunnel struct {
 	// over, with client as its main connection. It is set and emptied with
 	// client, under clientMu.
 	pool *sshPool
+	// opening is the listener pair of an attempt that is dialling the Host,
+	// and nil while none is. It is set and emptied under clientMu, so that a
+	// Stop that comes during the dial closes the pair itself.
+	opening *openForwards
 	// maxConns is how many SSH connections the forward may hold at once,
 	// read every time it would open one more. Nil holds it to the one.
 	maxConns func() int
@@ -161,10 +168,12 @@ type localTunnel struct {
 
 	done     chan struct{}
 	stopOnce sync.Once
-	// listening counts the listener pairs that are open, so Stop can wait for
-	// the local port to be free before a forward rebuilt on it starts. It is
-	// only added to under clientMu while done is still open, which keeps the
-	// Add ahead of the Wait in Stop.
+	// listening counts the listener pairs that are open over a connection
+	// that stands, so Stop can wait for the local port to be free before a
+	// forward rebuilt on it starts. It is only added to under clientMu while
+	// done is still open, which keeps the Add ahead of the Wait in Stop. A
+	// pair that waits on the dial is not counted: it is opening, which Stop
+	// closes.
 	listening sync.WaitGroup
 	logger    *zap.Logger
 }
@@ -312,11 +321,76 @@ func (f *localTunnel) stopped() bool {
 // is not a failure and is not retried.
 var errLocalForwardStopped = errors.New("local forward stopped")
 
-// establish connects, opens the local port and carries what it accepts until
+// establish opens the local port, connects, and carries what it accepts until
 // the SSH connection or a listener ends.
+//
+// The port is opened before the Host is dialled. A port that another program
+// holds is a failure of this machine that no login changes, and dialled first
+// every attempt on it logged in to the Host, and to every Host of its jump
+// route, only to log out again once the port was refused, as often as the
+// forward was tried again and for as long as the port stayed held. A client
+// that connects while the Host is dialled waits in the backlog of the port and
+// is carried once the connection stands, or let go when the port is closed on
+// a dial that failed.
 func (f *localTunnel) establish() error {
-	client, _, err := dialSSHClient(withTarget(f.jumps, f.hostID, f.server, f.config))
+	// The port is opened under clientMu, after done is looked at, and stays in
+	// opening while the Host is dialled, so a Stop comes either before it and
+	// nothing is opened, or after it and closes the port itself. Opened before
+	// the lock, a Stop in between would find nothing to close and return with
+	// the port still held, and a forward rebuilt on it would be refused the
+	// address. Stop closes the port rather than waiting for the attempt,
+	// which waits on the Host for as long as the Host takes to answer.
+	// Opening is two binds on this machine and waits on nothing across a
+	// network, so the lock is not held for longer than the status reads that
+	// share it can stand.
+	f.clientMu.Lock()
+	if f.stopped() {
+		f.clientMu.Unlock()
+
+		return errLocalForwardStopped
+	}
+
+	opened, err := openLocalListeners(f.listen)
 	if err != nil {
+		f.clientMu.Unlock()
+
+		f.logger.Error("failed to open the local port of the local forward",
+			append([]zap.Field{logid.TunnelLocalForwardListenFailed.Field()}, f.fields(zap.Error(err))...)...)
+
+		f.setState(func(state *LocalForwardState) {
+			state.Status = localStatusError
+			state.LastError = err.Error()
+			state.LastErrorCode, state.LastErrorArgs = failureFields(err)
+			jumpFailure{}.setOnLocalForward(state)
+			state.OpenReach = ""
+		})
+
+		return fmt.Errorf("failed to open the local port: %w", err)
+	}
+	f.opening = opened
+	f.clientMu.Unlock()
+
+	client, _, err := dialSSHClient(withTarget(f.jumps, f.hostID, f.server, f.config))
+
+	// The pair is counted in listening under the lock Stop closes done under,
+	// so a Stop that comes after it waits for the port to be closed, and one
+	// that came before it has closed the port already.
+	f.clientMu.Lock()
+	f.opening = nil
+	if f.stopped() {
+		f.clientMu.Unlock()
+		opened.close()
+		if client != nil {
+			_ = client.Close()
+		}
+
+		return errLocalForwardStopped
+	}
+
+	if err != nil {
+		f.clientMu.Unlock()
+		opened.close()
+
 		f.logger.Error("failed to establish SSH connection",
 			append([]zap.Field{logid.TunnelSshConnectFailed.Field()}, f.fields(zap.Error(err))...)...)
 
@@ -340,41 +414,6 @@ func (f *localTunnel) establish() error {
 		})
 
 		return fmt.Errorf("failed to establish SSH connection: %w", err)
-	}
-
-	// The port is opened under clientMu, after done is looked at and before
-	// the pair is counted in listening, so a Stop comes either before all of
-	// it, and nothing is opened, or after all of it, and waits for the port to
-	// be closed. Opened before the lock, a Stop in between would find nothing
-	// to wait for and return with the port still held, and a forward rebuilt
-	// on it would be refused the address. Opening is two binds on this machine
-	// and waits on nothing across a network, so the lock is not held for
-	// longer than the status reads that share it can stand.
-	f.clientMu.Lock()
-	if f.stopped() {
-		f.clientMu.Unlock()
-		_ = client.Close()
-
-		return errLocalForwardStopped
-	}
-
-	opened, err := openLocalListeners(f.listen)
-	if err != nil {
-		f.clientMu.Unlock()
-		_ = client.Close()
-
-		f.logger.Error("failed to open the local port of the local forward",
-			append([]zap.Field{logid.TunnelLocalForwardListenFailed.Field()}, f.fields(zap.Error(err))...)...)
-
-		f.setState(func(state *LocalForwardState) {
-			state.Status = localStatusError
-			state.LastError = err.Error()
-			state.LastErrorCode, state.LastErrorArgs = failureFields(err)
-			jumpFailure{}.setOnLocalForward(state)
-			state.OpenReach = ""
-		})
-
-		return fmt.Errorf("failed to open the local port: %w", err)
 	}
 	pool := f.newPool(client)
 
@@ -910,12 +949,16 @@ func (f *localTunnel) Start() {
 // local port is free by the time a forward rebuilt on it starts. It does not
 // wait for a connection attempt that is under way: establish opens the port
 // only under clientMu with done still open, so an attempt that has not opened
-// it by the time Stop takes the lock opens nothing, and one that has is
-// counted in listening and waited for.
+// it by the time Stop takes the lock opens nothing, one that is dialling the
+// Host has its port closed here, and one whose connection stands is counted
+// in listening and waited for.
 func (f *localTunnel) Stop() {
 	f.stopOnce.Do(func() {
 		f.clientMu.Lock()
 		close(f.done)
+		if f.opening != nil {
+			f.opening.close()
+		}
 		if f.client != nil {
 			_ = f.client.Close()
 		}

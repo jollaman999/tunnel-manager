@@ -330,6 +330,8 @@ type socksTunnel struct {
 	// proxy.
 	pool     *sshPool
 	maxConns func() int
+	// opening is localTunnel.opening for the proxy port.
+	opening *openForwards
 
 	stateMu sync.Mutex
 	state   SocksState
@@ -477,12 +479,61 @@ func (p *socksTunnel) currentClient() *ssh.Client {
 // errSocksStopped is errLocalForwardStopped for a proxy.
 var errSocksStopped = errors.New("SOCKS5 proxy stopped")
 
-// establish connects, opens the proxy port and serves what it accepts until
+// establish opens the proxy port, connects, and serves what it accepts until
 // the SSH connection or a listener ends. It is localTunnel.establish with the
-// lines of a proxy.
+// lines of a proxy, and opens the port before the Host is dialled for the
+// reason given there.
 func (p *socksTunnel) establish() error {
-	client, _, err := dialSSHClient(withTarget(p.jumps, p.hostID, p.server, p.config))
+	// Opened under clientMu after done is looked at, and kept in opening
+	// while the Host is dialled, for the reason localTunnel.establish opens
+	// its port there.
+	p.clientMu.Lock()
+	if p.stopped() {
+		p.clientMu.Unlock()
+
+		return errSocksStopped
+	}
+
+	opened, err := openLocalListeners(p.listen)
 	if err != nil {
+		p.clientMu.Unlock()
+
+		p.logger.Error("failed to open the port of the SOCKS5 proxy",
+			append([]zap.Field{logid.TunnelSocksListenFailed.Field()}, p.fields(zap.Error(err))...)...)
+
+		p.setState(func(state *SocksState) {
+			state.Status = localStatusError
+			state.LastError = err.Error()
+			state.LastErrorCode, state.LastErrorArgs = failureFields(err)
+			jumpFailure{}.setOnSocks(state)
+			state.OpenReach = ""
+		})
+
+		return fmt.Errorf("failed to open the proxy port: %w", err)
+	}
+	p.opening = opened
+	p.clientMu.Unlock()
+
+	client, _, err := dialSSHClient(withTarget(p.jumps, p.hostID, p.server, p.config))
+
+	// Counted in listening under the lock Stop closes done under, for the
+	// reason localTunnel.establish counts its pair there.
+	p.clientMu.Lock()
+	p.opening = nil
+	if p.stopped() {
+		p.clientMu.Unlock()
+		opened.close()
+		if client != nil {
+			_ = client.Close()
+		}
+
+		return errSocksStopped
+	}
+
+	if err != nil {
+		p.clientMu.Unlock()
+		opened.close()
+
 		p.logger.Error("failed to establish SSH connection",
 			append([]zap.Field{logid.TunnelSshConnectFailed.Field()}, p.fields(zap.Error(err))...)...)
 
@@ -500,35 +551,6 @@ func (p *socksTunnel) establish() error {
 		})
 
 		return fmt.Errorf("failed to establish SSH connection: %w", err)
-	}
-
-	// Opened under clientMu after done is looked at, for the reason
-	// localTunnel.establish opens its port there.
-	p.clientMu.Lock()
-	if p.stopped() {
-		p.clientMu.Unlock()
-		_ = client.Close()
-
-		return errSocksStopped
-	}
-
-	opened, err := openLocalListeners(p.listen)
-	if err != nil {
-		p.clientMu.Unlock()
-		_ = client.Close()
-
-		p.logger.Error("failed to open the port of the SOCKS5 proxy",
-			append([]zap.Field{logid.TunnelSocksListenFailed.Field()}, p.fields(zap.Error(err))...)...)
-
-		p.setState(func(state *SocksState) {
-			state.Status = localStatusError
-			state.LastError = err.Error()
-			state.LastErrorCode, state.LastErrorArgs = failureFields(err)
-			jumpFailure{}.setOnSocks(state)
-			state.OpenReach = ""
-		})
-
-		return fmt.Errorf("failed to open the proxy port: %w", err)
 	}
 	pool := p.newPool(client)
 
@@ -821,6 +843,9 @@ func (p *socksTunnel) Stop() {
 	p.stopOnce.Do(func() {
 		p.clientMu.Lock()
 		close(p.done)
+		if p.opening != nil {
+			p.opening.close()
+		}
 		if p.client != nil {
 			_ = p.client.Close()
 		}
