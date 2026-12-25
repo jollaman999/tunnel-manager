@@ -684,6 +684,7 @@ MCowBQYDK2VwAyEA57QsNFJidOS2ncMcnBU4nAiWvuw+M1+M9UKsIjdsvLw=
 | `-uninstall` | 停掉服务，删掉它的注册，删掉装上去的可执行文件然后退出。数据保留。见[卸载这套安装](#卸载这套安装) |
 | `-bin` | `-install` 把可执行文件放到哪里，以及注册已经没有了的机器上 `-uninstall` 到哪里去找可执行文件。不给的话就是这个平台放管理员所装程序的地方。它和 `-install` 或 `-uninstall` 一起用 |
 | `-purge` | 和 `-uninstall` 一起用时，连数据目录一起删掉。它删掉的东西拿不回来 |
+| `-y` | 对 `-uninstall` 在删除之前提出的问题回答“是”。将要删除的清单仍会打印出来。标准输入不是终端时，例如从脚本里运行，没有人可以回答，不带这个参数就会被拒绝 |
 | `-reset-settings` | 把每一项设置都还原成默认值，打印改了什么然后退出。注册的 Host、服务端口、账号和证书都原样留着。见[服务起不来的时候](#服务起不来的时候) |
 | `-trust-proxy-headers` | 信任这台服务器前面那个东西加的 `X-Forwarded-Proto` 和 `X-Forwarded-For` 头。`X-Forwarded-Proto` 让明文到达本进程的连接上的会话 cookie 也标上 `Secure`，`X-Forwarded-For` 最右边的一项就是登录限制计数所按的地址，也是日志里写的地址。不给就是关的，这时地址就是连接的地址。见[放在反向代理后面](#放在反向代理后面) |
 | `-version` | 打印版本号后退出 |
