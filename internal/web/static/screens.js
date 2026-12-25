@@ -172,6 +172,70 @@ const searchDelayMs = 300;
 // for rows nobody is looking at.
 let searchTimer = null;
 
+// newestOnly keeps what is drawn from the server on the answer to what was
+// asked last. Two reads of one list can be in the air at once, a search typed
+// over the one before it or a press beside a refresh, and the answers come back
+// in whatever order the server and the network leave them in: the older one
+// arriving last would put its rows under a box that asks for others, and a list
+// that is not refreshed would stay that way.
+//
+// What is handed back starts a draw. The draw is given a function to ask after
+// every read, before it changes anything, and true means its answer is not
+// wanted any more: a later draw was started, or standing says the screen it was
+// for has been left. A read of a dropped draw that failed is dropped the same
+// way, since the reason would be about rows nobody is waiting for. A move to
+// another screen is not a failure of the read and is passed on.
+//
+// A draw that gave way to a later one ends when that one does, so that whoever
+// waited for the list to be up, to put the keyboard in a form on it for one,
+// finds it up. Why the later one failed is said by whoever started it and not a
+// second time here.
+function newestOnly(standing) {
+  let newest = null;
+
+  return function (draw) {
+    const turn = { done: null };
+
+    const dropped = function () {
+      return newest !== turn || (standing !== undefined && !standing());
+    };
+
+    newest = turn;
+
+    turn.done = draw(dropped).catch(function (error) {
+      if (error instanceof Redirected || !dropped()) {
+        throw error;
+      }
+    }).then(function () {
+      if (newest === turn) {
+        return;
+      }
+
+      return newest.done.catch(function (error) {
+        if (error instanceof Redirected) {
+          throw error;
+        }
+      });
+    });
+
+    return turn.done;
+  };
+}
+
+// screenDraws is newestOnly for a screen, whose draws are also dropped once
+// another screen is up.
+function screenDraws(name) {
+  return newestOnly(function () {
+    return currentScreen === name;
+  });
+}
+
+const statusDraws = screenDraws("status");
+const hostDraws = screenDraws("hosts");
+const servicePortDraws = screenDraws("service-ports");
+const logDraws = screenDraws("logs");
+const settingsDraws = screenDraws("settings");
+
 // listPicks is what has been ticked on the lists that can be ticked. It is
 // held out here for the reason listPages is: the screens are drawn again from
 // scratch every five seconds, and ticks kept inside the draw would be gone by
@@ -600,13 +664,18 @@ function enterStatus() {
   return drawn;
 }
 
-async function drawStatus() {
+function drawStatus() {
+  return statusDraws(drawStatusRows);
+}
+
+async function drawStatusRows(dropped) {
   const page = listPages.status;
   const data = await apiCall("GET", "/api/status?" + pageQuery(page) + searchQuery("status"));
 
   // A refresh that was in flight while the operator left must not draw over
-  // the screen they went to.
-  if (currentScreen !== "status") {
+  // the screen they went to, nor one that was overtaken over what they asked
+  // for since.
+  if (dropped()) {
     return;
   }
 
@@ -701,7 +770,7 @@ async function drawStatus() {
     return tunnel.jump_host_id;
   }).concat(changed), []);
 
-  if (currentScreen !== "status") {
+  if (dropped()) {
     return;
   }
 
@@ -2145,17 +2214,27 @@ async function openHostKeysPanel() {
     sayChosen();
   }
 
-  async function drawPage() {
-    const answer = await apiCall("GET", "/api/host-key?" + pageQuery(page));
+  const pageDraws = newestOnly();
 
-    takeListPage(page, answer);
+  function drawPage() {
+    return pageDraws(async function (dropped) {
+      const answer = await apiCall("GET", "/api/host-key?" + pageQuery(page));
 
-    shown = answer === null || answer.items === null || answer.items === undefined
-      ? []
-      : answer.items;
-    total = answer === null || typeof answer.total !== "number" ? shown.length : answer.total;
+      // A page turned to while the one before it was still being read is the one
+      // the list goes to, whichever of the two comes back last.
+      if (dropped()) {
+        return;
+      }
 
-    drawList();
+      takeListPage(page, answer);
+
+      shown = answer === null || answer.items === null || answer.items === undefined
+        ? []
+        : answer.items;
+      total = answer === null || typeof answer.total !== "number" ? shown.length : answer.total;
+
+      drawList();
+    });
   }
 
   // drawn is the page the list on the screen was built from, and turnPage is
@@ -3206,6 +3285,10 @@ function enterHosts() {
   editingHostAway = null;
   hostCreateJumps = [];
 
+  // Reasons left by a press whose draw came after the screen was left. They are
+  // about ticks of a visit that is over.
+  pickedFlipRefusals = [];
+
   return drawHostsAnew();
 }
 
@@ -3215,33 +3298,39 @@ function enterHosts() {
 // the narrow width is a form to type again. Only what was changed since the
 // form was drawn is put back, so a value the press itself changed on the server
 // is drawn as the server has it.
-async function drawHosts() {
+//
+// It is put back by the draw itself and not by whoever waits for it: a draw that
+// was dropped has drawn no form, and what it noted would be written over what
+// was typed since.
+function drawHosts() {
   const kept = typedHostForm();
 
-  await drawHostsAnew();
-
-  putBackHostForm(kept);
+  return hostDraws(async function (dropped) {
+    if (await drawHostRows(dropped)) {
+      putBackHostForm(kept);
+    }
+  });
 }
 
 // drawHostsAnew draws the Host screen from the answer alone.
-async function drawHostsAnew() {
+function drawHostsAnew() {
+  return hostDraws(drawHostRows);
+}
+
+// drawHostRows reads the page of the list and draws the screen on it, and says
+// whether it did: a draw that was dropped on the way draws nothing.
+async function drawHostRows(dropped) {
   const page = listPages.hosts;
-
-  // Taken before the fetch, so that a press that is made while this one is in
-  // the air leaves its own reasons for the draw it sets off and not for this
-  // one. Every draw empties it, which is what keeps the reasons of one press
-  // off the screen of the next.
-  const refusals = pickedFlipRefusals;
-
-  pickedFlipRefusals = [];
 
   const answer = await apiCall("GET", "/api/host?" + pageQuery(page) + searchQuery("hosts"));
 
   // A read that was in flight while the operator left, or that a panel set off
   // as it was taken down by the move, must not draw over the screen they went
-  // to.
-  if (currentScreen !== "hosts") {
-    return;
+  // to. One that a later read overtook must not draw over what that one asked
+  // for, which on this screen would stay: nothing here reads the list again on
+  // its own.
+  if (dropped()) {
+    return false;
   }
 
   takeListPage(page, answer);
@@ -3264,6 +3353,10 @@ async function drawHostsAnew() {
 
   if (editing === undefined && editingHostID !== null && editingHostID === editingHostAway) {
     const away = await readHostOrNull(editingHostID);
+
+    if (dropped()) {
+      return false;
+    }
 
     editing = away === null ? undefined : away;
   }
@@ -3290,9 +3383,18 @@ async function drawHostsAnew() {
 
   const known = await readHostsByID(wanted, hosts.concat(editing === undefined ? [] : [editing]));
 
-  if (currentScreen !== "hosts") {
-    return;
+  if (dropped()) {
+    return false;
   }
+
+  // Taken once this draw is the one that goes up. The press that left the
+  // reasons starts a draw of its own with them, so a draw that was in the air
+  // before it is dropped and leaves them where they are. Every draw that goes up
+  // empties it, which is what keeps the reasons of one press off the screen of
+  // the next.
+  const refusals = pickedFlipRefusals;
+
+  pickedFlipRefusals = [];
 
   // And the same for what is ticked, for the same reason and one more: the
   // rows of this page are the rows a tick may be held for at all.
@@ -3428,6 +3530,8 @@ async function drawHostsAnew() {
   }
 
   render(t("hosts.screen.title"), nodes);
+
+  return true;
 }
 
 // flipRefusalList names the Hosts a flip left as they were, each with what the
@@ -4334,11 +4438,23 @@ async function openJumpRoute(spec) {
     }
   }
 
-  async function readPalette() {
+  const paletteDraws = newestOnly();
+
+  function readPalette() {
+    return paletteDraws(takePalette);
+  }
+
+  async function takePalette(dropped) {
     const text = searchText(query);
     const answer = await apiCall("GET", "/api/host?" +
       pageQuery({ number: 1, size: listSizes[listSizes.length - 1] }) +
       (text === "" ? "" : "&q=" + encodeURIComponent(text)));
+
+    // The Hosts found for a search that was typed over are not the ones the
+    // box asks for.
+    if (dropped()) {
+      return;
+    }
 
     palette.items = answer === null || !Array.isArray(answer.items) ? [] : answer.items;
     palette.total = answer === null || typeof answer.total !== "number" ? palette.items.length : answer.total;
@@ -6098,18 +6214,28 @@ async function openHostServicePorts(host) {
     }
   }
 
-  async function drawPage() {
-    const answer = await apiCall("GET",
-      "/api/host/" + host.id + "/service-port?" + pageQuery(page));
+  const pageDraws = newestOnly();
 
-    takeListPage(page, answer);
+  function drawPage() {
+    return pageDraws(async function (dropped) {
+      const answer = await apiCall("GET",
+        "/api/host/" + host.id + "/service-port?" + pageQuery(page));
 
-    shown = answer === null || answer.items === null || answer.items === undefined
-      ? []
-      : answer.items;
-    total = answer === null || typeof answer.total !== "number" ? shown.length : answer.total;
+      // A page turned to while the one before it was still being read is the one
+      // the list goes to, whichever of the two comes back last.
+      if (dropped()) {
+        return;
+      }
 
-    drawList();
+      takeListPage(page, answer);
+
+      shown = answer === null || answer.items === null || answer.items === undefined
+        ? []
+        : answer.items;
+      total = answer === null || typeof answer.total !== "number" ? shown.length : answer.total;
+
+      drawList();
+    });
   }
 
   // drawn is the page the list on the screen was built from, and turnPage is
@@ -6720,9 +6846,21 @@ async function openHostLocalForwards(host) {
     putBackFocus(list, heading(), focused);
   }
 
-  async function readList() {
+  const listDraws = newestOnly();
+
+  function readList() {
+    return listDraws(drawRead);
+  }
+
+  async function drawRead(dropped) {
     const answer = await apiCall("GET",
       "/api/host/" + host.id + "/local-forward?" + pageQuery(page));
+
+    // The timer below and a press can each read the list while the other is
+    // still being answered, and what the list goes to is the later of the two.
+    if (dropped()) {
+      return;
+    }
 
     takeListPage(page, answer);
 
@@ -6738,11 +6876,17 @@ async function openHostLocalForwards(host) {
     // forwards that are up.
     const current = await readHostOrNull(host.id);
 
-    known = await readHostsByID(jumpNoteHosts(shown, function (item) {
+    const named = await readHostsByID(jumpNoteHosts(shown, function (item) {
       return item.jump_reason;
     }, function (item) {
       return item.jump_host_id;
     }), [current === null ? host : current]);
+
+    if (dropped()) {
+      return;
+    }
+
+    known = named;
 
     drawList();
   }
@@ -7462,17 +7606,27 @@ async function pickHostsToAssignTo(ports) {
     }
   }
 
-  async function drawPage() {
-    const answer = await apiCall("GET", "/api/host?" + pageQuery(page));
+  const pageDraws = newestOnly();
 
-    takeListPage(page, answer);
+  function drawPage() {
+    return pageDraws(async function (dropped) {
+      const answer = await apiCall("GET", "/api/host?" + pageQuery(page));
 
-    shown = answer === null || answer.items === null || answer.items === undefined
-      ? []
-      : answer.items;
-    total = answer === null || typeof answer.total !== "number" ? shown.length : answer.total;
+      // A page turned to while the one before it was still being read is the one
+      // the list goes to, whichever of the two comes back last.
+      if (dropped()) {
+        return;
+      }
 
-    drawList();
+      takeListPage(page, answer);
+
+      shown = answer === null || answer.items === null || answer.items === undefined
+        ? []
+        : answer.items;
+      total = answer === null || typeof answer.total !== "number" ? shown.length : answer.total;
+
+      drawList();
+    });
   }
 
   // drawn is the page the list on the screen was built from. A page that could
@@ -7805,18 +7959,28 @@ async function openServicePortHosts(port) {
     }
   }
 
-  async function drawPage() {
-    const answer = await apiCall("GET",
-      "/api/service-port/" + port.id + "/host?" + pageQuery(page));
+  const pageDraws = newestOnly();
 
-    takeListPage(page, answer);
+  function drawPage() {
+    return pageDraws(async function (dropped) {
+      const answer = await apiCall("GET",
+        "/api/service-port/" + port.id + "/host?" + pageQuery(page));
 
-    shown = answer === null || answer.items === null || answer.items === undefined
-      ? []
-      : answer.items;
-    total = answer === null || typeof answer.total !== "number" ? shown.length : answer.total;
+      // A page turned to while the one before it was still being read is the one
+      // the list goes to, whichever of the two comes back last.
+      if (dropped()) {
+        return;
+      }
 
-    drawList();
+      takeListPage(page, answer);
+
+      shown = answer === null || answer.items === null || answer.items === undefined
+        ? []
+        : answer.items;
+      total = answer === null || typeof answer.total !== "number" ? shown.length : answer.total;
+
+      drawList();
+    });
   }
 
   // drawn is the page the list on the screen was built from, for the reason
@@ -8056,13 +8220,17 @@ function enterServicePorts() {
   return drawServicePorts();
 }
 
-async function drawServicePorts() {
+function drawServicePorts() {
+  return servicePortDraws(drawServicePortRows);
+}
+
+async function drawServicePortRows(dropped) {
   const page = listPages["service-ports"];
   const answer = await apiCall("GET", "/api/service-port?" + pageQuery(page) +
     searchQuery("service-ports"));
 
-  // Not over another screen, for the reason drawHosts gives.
-  if (currentScreen !== "service-ports") {
+  // Not over another screen or a later read, for the reason drawHostRows gives.
+  if (dropped()) {
     return;
   }
 
@@ -8375,7 +8543,11 @@ function enterLogs() {
   return drawn;
 }
 
-async function drawLogs() {
+function drawLogs() {
+  return logDraws(drawLogLines);
+}
+
+async function drawLogLines(dropped) {
   let answer = null;
   let problem = null;
 
@@ -8396,8 +8568,9 @@ async function drawLogs() {
   }
 
   // A refresh that was in flight while the operator left must not draw over the
-  // screen they went to.
-  if (currentScreen !== "logs") {
+  // screen they went to, nor one that was overtaken over the number of lines
+  // they asked for since.
+  if (dropped()) {
     return;
   }
 
@@ -10098,13 +10271,23 @@ async function sendUpdateInstall(password, button, close, problem, done) {
   close("install");
 }
 
-async function drawSettings() {
+function drawSettings() {
+  return settingsDraws(drawSettingsCards);
+}
+
+async function drawSettingsCards(dropped) {
   const set = await apiCall("GET", "/api/settings");
   const certificate = await readCertificate();
   const account = await readAccount();
   const tokens = await readTokens();
   const restart = await readRestart();
   const update = await readUpdate();
+
+  // The reads above go out one after another, so the operator may have left or
+  // saved something since the first of them.
+  if (dropped()) {
+    return;
+  }
 
   const nodes = [];
 
