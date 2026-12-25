@@ -8950,8 +8950,6 @@ function enterUpdate() {
 //
 // They are saved through the same call the Settings screen saves through, so
 // there is one place that writes settings and one place that refuses a value.
-// What is sent is the whole set with these three changed, for the reason the
-// service port edit sends the whole record: the call replaces what is stored.
 function updateSettingsCard(set) {
   const card = document.createElement("section");
 
@@ -8994,7 +8992,7 @@ function updateSettingsCard(set) {
       }
     ],
     onSubmit: function (values) {
-      return saveUpdateSettings(set, values);
+      return saveUpdateSettings(values);
     }
   }));
 
@@ -9014,12 +9012,16 @@ function checkUpdateInterval(value) {
   return "";
 }
 
-async function saveUpdateSettings(set, values) {
-  const body = Object.assign({}, set, {
+// saveUpdateSettings sends the three settings on the card and no other. The
+// server leaves what a request does not name as it is stored, and the rest of
+// what this screen read may have been changed since from another tab or by
+// somebody else: sent back, it would undo that change.
+async function saveUpdateSettings(values) {
+  const body = {
     update_check_enabled: values.update_check_enabled,
     update_check_interval_hours: asNumber(values.update_check_interval_hours),
     update_auto_install: values.update_auto_install
-  });
+  };
 
   const data = await putSettings(body);
 

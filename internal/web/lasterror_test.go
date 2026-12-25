@@ -18,7 +18,12 @@ import (
 func scriptDeclaration(t *testing.T, script, name string) string {
 	t.Helper()
 
-	if at := strings.Index(script, "\nfunction "+name+"("); at >= 0 {
+	for _, opens := range []string{"\nfunction ", "\nasync function "} {
+		at := strings.Index(script, opens+name+"(")
+		if at < 0 {
+			continue
+		}
+
 		body := script[at+1:]
 
 		closes := strings.Index(body, "\n}\n")
