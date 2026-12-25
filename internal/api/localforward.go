@@ -115,15 +115,18 @@ func localForwardViewOf(lf models.LocalForward, hostEnabled bool,
 	return view
 }
 
-// storedAPIPort reads the port this server is stored to listen on. It is read
-// before the transaction is opened: the pool holds one connection, and a read
-// through h.db inside the transaction would wait on it forever.
+// storedAPIPort reads the port this server is stored to listen on. A row that
+// opens a port is held to the one read through the transaction that writes it:
+// a port read before the transaction can be replaced by a save of the settings
+// that commits in between, which finds no such row in its way, and both would
+// then be stored on one port. Inside a transaction db is tx and not h.db: the
+// pool holds one connection, and a read through h.db would wait on it forever.
 //
 // The stored port is checked as well as the one this process came up on
 // (runningAPIPort), because a forward is kept for longer than this process runs
 // and the stored port is the one every later startup listens on.
-func (h *Handler) storedAPIPort() (int, error) {
-	stored, err := settings.Load(h.db)
+func storedAPIPort(db *gorm.DB) (int, error) {
+	stored, err := settings.Load(db)
 	if err != nil {
 		return 0, err
 	}
@@ -567,12 +570,6 @@ func (h *Handler) CreateHostLocalForward(c *echo.Context) error {
 		return refusedSources.answer(c)
 	}
 
-	apiPort, err := h.storedAPIPort()
-	if err != nil {
-		h.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
-		return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
-	}
-
 	tx := h.db.Begin()
 	err = tx.Error
 	if err != nil {
@@ -580,6 +577,13 @@ func (h *Handler) CreateHostLocalForward(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errTransactionBeginFailed)
 	}
 	defer rollbackUnlessDone(tx)
+
+	apiPort, err := storedAPIPort(tx)
+	if err != nil {
+		tx.Rollback()
+		h.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
+		return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
+	}
 
 	var host models.Host
 	err = tx.First(&host, id).Error
@@ -746,12 +750,6 @@ func (h *Handler) UpdateLocalForward(c *echo.Context) error {
 		return refusedSources.answer(c)
 	}
 
-	apiPort, err := h.storedAPIPort()
-	if err != nil {
-		h.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
-		return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
-	}
-
 	tx := h.db.Begin()
 	err = tx.Error
 	if err != nil {
@@ -759,6 +757,13 @@ func (h *Handler) UpdateLocalForward(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errTransactionBeginFailed)
 	}
 	defer rollbackUnlessDone(tx)
+
+	apiPort, err := storedAPIPort(tx)
+	if err != nil {
+		tx.Rollback()
+		h.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
+		return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
+	}
 
 	// Read inside the transaction for the reason UpdateHost is.
 	var lf models.LocalForward

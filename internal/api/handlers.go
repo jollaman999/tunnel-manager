@@ -572,18 +572,6 @@ func (h *Handler) CreateHost(c *echo.Context) error {
 		return refused.answer(c)
 	}
 
-	// Read before the transaction for the reason storedAPIPort gives, and only
-	// for a Host whose proxy is switched on, since nothing else is held to it.
-	apiPort := 0
-
-	if socks.SocksEnabled {
-		apiPort, err = h.storedAPIPort()
-		if err != nil {
-			h.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
-			return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
-		}
-	}
-
 	tx := h.db.Begin()
 	err = tx.Error
 	if err != nil {
@@ -591,6 +579,19 @@ func (h *Handler) CreateHost(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errTransactionBeginFailed)
 	}
 	defer rollbackUnlessDone(tx)
+
+	// Read inside the transaction for the reason storedAPIPort gives, and only
+	// for a Host whose proxy is switched on, since nothing else is held to it.
+	apiPort := 0
+
+	if socks.SocksEnabled {
+		apiPort, err = storedAPIPort(tx)
+		if err != nil {
+			tx.Rollback()
+			h.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
+			return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
+		}
+	}
 
 	// A Host that does not say is enabled. Saying nothing is how every Host was
 	// registered before the field could be sent, and a Host registered to be
@@ -988,18 +989,6 @@ func (h *Handler) UpdateHost(c *echo.Context) error {
 		}
 	}
 
-	// Read before the transaction for the reason storedAPIPort gives, and only
-	// for a request that may open a SOCKS5 proxy on another port.
-	apiPort := 0
-
-	if req.SocksEnabled != nil || req.SocksPort != nil {
-		apiPort, err = h.storedAPIPort()
-		if err != nil {
-			h.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
-			return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
-		}
-	}
-
 	// A new key is parsed and sealed before the transaction, as CreateHost
 	// does. Parsing a key under a passphrase runs its key derivation, which
 	// takes from a tenth of a second to seconds, and the pool holds a single
@@ -1024,6 +1013,19 @@ func (h *Handler) UpdateHost(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errTransactionBeginFailed)
 	}
 	defer rollbackUnlessDone(tx)
+
+	// Read inside the transaction for the reason storedAPIPort gives, and only
+	// for a request that may open a SOCKS5 proxy on another port.
+	apiPort := 0
+
+	if req.SocksEnabled != nil || req.SocksPort != nil {
+		apiPort, err = storedAPIPort(tx)
+		if err != nil {
+			tx.Rollback()
+			h.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
+			return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
+		}
+	}
 
 	// The row is read inside the transaction, because what is written below is
 	// the row that is read here with a few fields replaced. Two requests on the

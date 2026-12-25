@@ -1569,10 +1569,14 @@ func (h *TransferHandler) ImportTunnels(c *echo.Context) error {
 		return refused.answer(c)
 	}
 
+	// Read before the transaction so that the file is planned, its keys parsed
+	// and sealed among it, without holding the one connection of the pool, and
+	// read again inside it before anything is written.
+	opensPorts := carriesLocalForwards(content) || opensSocks(content)
 	apiPort := 0
 
-	if carriesLocalForwards(content) || opensSocks(content) {
-		apiPort, err = h.hosts.storedAPIPort()
+	if opensPorts {
+		apiPort, err = storedAPIPort(h.hosts.db)
 		if err != nil {
 			h.hosts.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
 			return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
@@ -1606,6 +1610,21 @@ func (h *TransferHandler) ImportTunnels(c *echo.Context) error {
 		return failure(c, http.StatusInternalServerError, errTransactionBeginFailed)
 	}
 	defer rollbackUnlessDone(tx)
+
+	if opensPorts {
+		apiPort, err = storedAPIPort(tx)
+		if err != nil {
+			tx.Rollback()
+			h.hosts.logger.Error("failed to read the settings", logid.SettingsReadFailed.Field(), zap.Error(err))
+			return failure(c, http.StatusInternalServerError, errSettingsReadFailed)
+		}
+
+		refused = plan.apiPortRefused(apiPort, h.hosts.runningAPIPort)
+		if refused != nil {
+			tx.Rollback()
+			return refused.answer(c)
+		}
+	}
 
 	current, err := storedCounts(tx)
 	if err != nil {
@@ -1675,6 +1694,32 @@ func (plan importPlan) counts() transferCounts {
 		LocalForwards: len(plan.localForwards),
 		JumpHosts:     len(routed),
 	}
+}
+
+// apiPortRefused holds the ports the plan opens to the port of this server,
+// under the refusals planImport gives them. It is run on the port read inside
+// the transaction, since a save of the settings that landed after the file was
+// planned can have moved api_port onto one of them.
+func (plan importPlan) apiPortRefused(apiPort int, runningPort int) *refusal {
+	addresses := make(map[uint]string, len(plan.hosts))
+
+	for _, host := range plan.hosts {
+		addresses[host.ID] = host.Address
+
+		if host.SocksEnabled && isAPIPort(host.SocksPort, apiPort, runningPort) {
+			return refuse(http.StatusConflict, errImportSocksAPIPort,
+				errorArgs{"host": host.Address, "socks_port": strconv.Itoa(host.SocksPort)})
+		}
+	}
+
+	for _, lf := range plan.localForwards {
+		if isAPIPort(lf.LocalPort, apiPort, runningPort) {
+			return refuse(http.StatusConflict, errImportLocalForwardAPIPort,
+				errorArgs{"host": addresses[lf.HostID], "local_port": strconv.Itoa(lf.LocalPort)})
+		}
+	}
+
+	return nil
 }
 
 // storedCounts is how much of each is stored.
