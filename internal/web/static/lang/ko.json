@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "tunnel-manager 를 종료합니다...",
   "log.shutdown.restart_asked.text": "재시작 요청이 들어와서, 이 프로그램을 다시 실행하기 전에 종료합니다...",
   "log.shutdown.signal_received.text": "시그널을 받아서 종료합니다...",
+  "log.shutdown.stop_during_restart.text": "재시작하려고 종료하는 중에 정지 요청이 들어와서, 다시 실행하지 않고 끝냅니다.",
   "log.shutdown.stopping_tunnels.text": "터널을 전부 멈춥니다...",
   "log.shutdown.uninstalled.text": "tunnel-manager 를 제거해서 종료합니다...",
   "log.startup.dev_build.text": "이 빌드는 릴리즈의 서명을 확인하지 않습니다",

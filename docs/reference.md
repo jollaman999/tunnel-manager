@@ -2328,6 +2328,10 @@ is stopped and the tunnels come down. Only once all of that has ended does the
 process run the program again in place of itself, with the same arguments and the
 same environment.
 
+**A stop that arrives during that shutdown wins.** A SIGTERM or a SIGINT, or a
+stop from the Windows service manager, that comes in after the restart began to
+shut down ends the process as a stop does, and the program is not run again.
+
 **It is the same process.** Unix replaces the image of a running process rather
 than starting another one, so the PID does not change, systemd and Docker see
 nothing happen, nothing is started twice and there is no second instance to fight

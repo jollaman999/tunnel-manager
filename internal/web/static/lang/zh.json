@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "正在退出 tunnel-manager……",
   "log.shutdown.restart_asked.text": "收到重启请求，正在关闭，之后重新运行这个程序……",
   "log.shutdown.signal_received.text": "收到信号，正在关闭……",
+  "log.shutdown.stop_during_restart.text": "为重启而关闭的过程中收到了停止请求，因此程序直接结束，不再重新运行。",
   "log.shutdown.stopping_tunnels.text": "正在停止所有隧道……",
   "log.shutdown.uninstalled.text": "tunnel-manager 已卸载，正在关闭……",
   "log.startup.dev_build.text": "此构建不校验发布的签名",

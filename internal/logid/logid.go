@@ -329,11 +329,12 @@ const (
 
 // shutdown: what the process reports as it goes down.
 const (
-	ShutdownSignalReceived  ID = "shutdown.signal_received"
-	ShutdownUninstalled     ID = "shutdown.uninstalled"
-	ShutdownRestartAsked    ID = "shutdown.restart_asked"
-	ShutdownStoppingTunnels ID = "shutdown.stopping_tunnels"
-	ShutdownExiting         ID = "shutdown.exiting"
+	ShutdownSignalReceived    ID = "shutdown.signal_received"
+	ShutdownUninstalled       ID = "shutdown.uninstalled"
+	ShutdownRestartAsked      ID = "shutdown.restart_asked"
+	ShutdownStopDuringRestart ID = "shutdown.stop_during_restart"
+	ShutdownStoppingTunnels   ID = "shutdown.stopping_tunnels"
+	ShutdownExiting           ID = "shutdown.exiting"
 )
 
 // restart: the restart that ends this process and runs this program again.

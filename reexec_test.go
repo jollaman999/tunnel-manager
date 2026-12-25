@@ -124,19 +124,23 @@ func TestAnUninstallDecidesHowTheShutdownEnds(t *testing.T) {
 	cases := []struct {
 		name           string
 		restartAsked   bool
+		stopAsked      bool
 		uninstallBegun bool
 		runAgain       bool
 		uninstalled    bool
 	}{
 		{name: "a restart", restartAsked: true, runAgain: true},
 		{name: "a restart, then an uninstall", restartAsked: true, uninstallBegun: true, uninstalled: true},
+		{name: "a restart, then a stop", restartAsked: true, stopAsked: true},
+		{name: "a restart, then a stop and an uninstall", restartAsked: true, stopAsked: true,
+			uninstallBegun: true, uninstalled: true},
 		{name: "an uninstall", uninstallBegun: true, uninstalled: true},
 		{name: "a signal"},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			runAgain, uninstalled := endOfShutdown(c.restartAsked, c.uninstallBegun)
+			runAgain, uninstalled := endOfShutdown(c.restartAsked, c.stopAsked, c.uninstallBegun)
 
 			if runAgain != c.runAgain || uninstalled != c.uninstalled {
 				t.Errorf("the shutdown ends with runAgain=%v uninstalled=%v, want runAgain=%v uninstalled=%v",

@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "tunnel-manager wird beendet...",
   "log.shutdown.restart_asked.text": "Ein Neustart wurde verlangt, es wird heruntergefahren, bevor dieses Programm erneut läuft...",
   "log.shutdown.signal_received.text": "Signal empfangen, es wird heruntergefahren...",
+  "log.shutdown.stop_during_restart.text": "Während des Herunterfahrens für den Neustart wurde ein Stopp verlangt, daher endet das Programm, ohne erneut zu laufen.",
   "log.shutdown.stopping_tunnels.text": "Alle Tunnel werden gestoppt...",
   "log.shutdown.uninstalled.text": "tunnel-manager wurde deinstalliert, es wird heruntergefahren...",
   "log.startup.dev_build.text": "dieser Build prüft die Signatur einer Veröffentlichung nicht",

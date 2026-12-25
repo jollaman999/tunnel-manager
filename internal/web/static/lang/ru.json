@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "Завершение работы tunnel-manager...",
   "log.shutdown.restart_asked.text": "Запрошен перезапуск, остановка перед повторным запуском программы...",
   "log.shutdown.signal_received.text": "Получен сигнал, остановка...",
+  "log.shutdown.stop_during_restart.text": "Во время остановки перед перезапуском поступил запрос на остановку, поэтому программа завершается без повторного запуска.",
   "log.shutdown.stopping_tunnels.text": "Остановка всех туннелей...",
   "log.shutdown.uninstalled.text": "tunnel-manager удалён, остановка...",
   "log.startup.dev_build.text": "эта сборка не проверяет подпись выпуска",

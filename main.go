@@ -3212,9 +3212,23 @@ func serve() bool {
 	// The flag is read here, once the API has been drained, so that an
 	// uninstall that was being answered when the shutdown began has said
 	// whether it began by the time this asks.
-	runAgain, uninstalledEnd := endOfShutdown(restartAsked, uninstallBegun.Load())
+	begun := uninstallBegun.Load()
 
-	if restartAsked && !runAgain {
+	stopSignal := ""
+	if restartAsked && !begun {
+		stopSignal = stopAskedMeanwhile(sigChan, serviceStopped)
+	}
+
+	runAgain, uninstalledEnd := endOfShutdown(restartAsked, stopSignal != "", begun)
+
+	if stopSignal != "" {
+		logger.Info("a stop was asked for while the restart was shutting down, so this process ends "+
+			"instead of running this program again",
+			logid.ShutdownStopDuringRestart.Field(),
+			zap.String("signal", stopSignal))
+	}
+
+	if restartAsked && begun {
 		logger.Info("an uninstall began after the restart was asked for and removed what the restart "+
 			"would run, so this process ends instead of running this program again",
 			logid.ShutdownUninstalled.Field())
@@ -3254,12 +3268,40 @@ func serve() bool {
 // would start an empty installation on the files the uninstall removed. A
 // signal or a stop from the service manager that arrived during an uninstall
 // ends it the same way, since the installation is gone either way.
-func endOfShutdown(restartAsked bool, uninstallBegun bool) (runAgain bool, uninstalled bool) {
+//
+// A stop that arrived after the restart was asked for wins over the restart.
+// Whoever sent it waits for this process to end, and exec keeps the process:
+// systemd would wait out its stop timeout and kill the program that was run
+// again, tunnels and all.
+func endOfShutdown(restartAsked bool, stopAsked bool, uninstallBegun bool) (runAgain bool, uninstalled bool) {
 	if uninstallBegun {
 		return false, true
 	}
 
-	return restartAsked, false
+	return restartAsked && !stopAsked, false
+}
+
+// stopAskedMeanwhile answers what asked this process to stop since the select
+// at the end of serve woke up to something else, and nothing where nothing
+// did. It does not wait.
+//
+// The signals are let go of before the channel is looked at. signal.Stop
+// returns once every signal that has arrived is in the channel, and one that
+// arrives after it ends the process on the spot, which is what it asks for and
+// costs nothing by then, since the shutdown is over. Looked at with the
+// signals still taken over, one that arrived between the look and the exec
+// would go down with the image it was delivered to.
+func stopAskedMeanwhile(signals chan os.Signal, serviceStop <-chan struct{}) string {
+	signal.Stop(signals)
+
+	select {
+	case sig := <-signals:
+		return sig.String()
+	case <-serviceStop:
+		return "service manager stop"
+	default:
+		return ""
+	}
 }
 
 // finishRestart runs this program again in place of this process.

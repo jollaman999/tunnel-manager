@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "جارٍ إنهاء tunnel-manager...",
   "log.shutdown.restart_asked.text": "طُلبت إعادة التشغيل، وجارٍ الإيقاف قبل تشغيل هذا البرنامج من جديد...",
   "log.shutdown.signal_received.text": "وصلت إشارة، وجارٍ الإيقاف...",
+  "log.shutdown.stop_during_restart.text": "طُلب الإيقاف أثناء الإغلاق من أجل إعادة التشغيل، لذلك ينتهي البرنامج دون تشغيله من جديد.",
   "log.shutdown.stopping_tunnels.text": "جارٍ إيقاف كل الأنفاق...",
   "log.shutdown.uninstalled.text": "أُزيل تثبيت tunnel-manager، وجارٍ الإيقاف...",
   "log.startup.dev_build.text": "هذا البناء لا يتحقّق من توقيع الإصدار",

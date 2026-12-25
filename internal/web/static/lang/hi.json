@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "tunnel-manager बंद हो रहा है...",
   "log.shutdown.restart_asked.text": "रीस्टार्ट के लिए कहा गया है, प्रोग्राम को दोबारा चलाने से पहले बंद हो रहा है...",
   "log.shutdown.signal_received.text": "सिग्नल मिला, बंद हो रहा है...",
+  "log.shutdown.stop_during_restart.text": "रीस्टार्ट के लिए बंद होते समय रोकने का अनुरोध आया, इसलिए प्रोग्राम दोबारा चलाए बिना समाप्त हो रहा है।",
   "log.shutdown.stopping_tunnels.text": "सभी टनल रोके जा रहे हैं...",
   "log.shutdown.uninstalled.text": "tunnel-manager अनइंस्टॉल हो गया, बंद हो रहा है...",
   "log.startup.dev_build.text": "यह बिल्ड रिलीज़ के हस्ताक्षर की जाँच नहीं करता",

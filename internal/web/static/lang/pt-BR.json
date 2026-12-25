@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "Encerrando o tunnel-manager...",
   "log.shutdown.restart_asked.text": "Pediram um reinício, desligando antes de rodar este programa de novo...",
   "log.shutdown.signal_received.text": "Sinal recebido, desligando...",
+  "log.shutdown.stop_during_restart.text": "Pediram uma parada enquanto o programa desligava para o reinício, então ele termina sem rodar de novo.",
   "log.shutdown.stopping_tunnels.text": "Parando todos os túneis...",
   "log.shutdown.uninstalled.text": "O tunnel-manager foi desinstalado, desligando...",
   "log.startup.dev_build.text": "este build não verifica a assinatura de uma versão",

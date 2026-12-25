@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "กำลังปิด tunnel-manager...",
   "log.shutdown.restart_asked.text": "มีคำขอเริ่มบริการใหม่ กำลังปิดระบบก่อนเรียกโปรแกรมนี้ขึ้นมาอีกครั้ง...",
   "log.shutdown.signal_received.text": "ได้รับสัญญาณ กำลังปิดระบบ...",
+  "log.shutdown.stop_during_restart.text": "มีคำขอให้หยุดระหว่างที่กำลังปิดระบบเพื่อเริ่มบริการใหม่ โปรแกรมจึงจบการทำงานโดยไม่เรียกขึ้นมาอีกครั้ง",
   "log.shutdown.stopping_tunnels.text": "กำลังหยุดอุโมงค์ทั้งหมด...",
   "log.shutdown.uninstalled.text": "ถอนการติดตั้ง tunnel-manager แล้ว กำลังปิดระบบ...",
   "log.startup.dev_build.text": "บิลด์นี้ไม่ตรวจลายเซ็นของรุ่น",

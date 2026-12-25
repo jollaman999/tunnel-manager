@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "Saliendo de tunnel-manager...",
   "log.shutdown.restart_asked.text": "Se pidió un reinicio, apagando antes de ejecutar este programa de nuevo...",
   "log.shutdown.signal_received.text": "Señal recibida, apagando...",
+  "log.shutdown.stop_during_restart.text": "Se pidió una parada mientras se apagaba para el reinicio, así que el programa termina sin ejecutarse de nuevo.",
   "log.shutdown.stopping_tunnels.text": "Deteniendo todos los túneles...",
   "log.shutdown.uninstalled.text": "Se desinstaló tunnel-manager, apagando...",
   "log.startup.dev_build.text": "esta compilación no comprueba la firma de una versión",

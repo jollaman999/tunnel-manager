@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "Đang thoát tunnel-manager...",
   "log.shutdown.restart_asked.text": "Có yêu cầu khởi động lại, đang tắt trước khi chạy lại chương trình...",
   "log.shutdown.signal_received.text": "Đã nhận tín hiệu, đang tắt...",
+  "log.shutdown.stop_during_restart.text": "Có yêu cầu dừng trong lúc đang tắt để khởi động lại, nên chương trình kết thúc mà không chạy lại.",
   "log.shutdown.stopping_tunnels.text": "Đang dừng mọi tunnel...",
   "log.shutdown.uninstalled.text": "tunnel-manager đã được gỡ cài đặt, đang tắt...",
   "log.startup.dev_build.text": "bản dựng này không kiểm tra chữ ký của bản phát hành",

@@ -874,6 +874,7 @@
   "log.shutdown.exiting.text": "Exiting tunnel-manager...",
   "log.shutdown.restart_asked.text": "A restart was asked for, shutting down before this program is run again...",
   "log.shutdown.signal_received.text": "Received signal, shutting down...",
+  "log.shutdown.stop_during_restart.text": "A stop was asked for while the restart was shutting down, so the program ends without being run again.",
   "log.shutdown.stopping_tunnels.text": "Stopping all tunnels...",
   "log.shutdown.uninstalled.text": "tunnel-manager was uninstalled, shutting down...",
   "log.startup.dev_build.text": "this build does not check the signature of a release",
