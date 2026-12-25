@@ -2,7 +2,7 @@
 # bind them on every interface, with a small web server inside that only the
 # Host itself can reach. WEB_ADDR is where that web server listens, and SSH_FROM,
 # when it is set, is the one address the SSH server lets the user log in from.
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 RUN apk add --no-cache openssh busybox-extras \
  && adduser -D -s /bin/sh demo \
