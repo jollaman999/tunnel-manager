@@ -923,6 +923,8 @@ The flags are all of them:
 | `-version` | Prints the version and exits |
 | `-help` | Prints the flags and exits |
 
+A flag that turns something on or off takes its value after an equals sign: `-purge=false`, not `-purge false`. A command line with anything left over after the flags, such as that `false` or an `install` without its dash, is refused with exit status 2 before anything is done.
+
 ### Where the files go
 
 **One directory holds everything tunnel-manager keeps.** `-db`

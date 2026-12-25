@@ -1926,6 +1926,39 @@ func installSource(fetched *install.Fetched) string {
 	return "the " + fetched.Tag + " release, signature and checksum verified"
 }
 
+// commandLineExitCode is what the process ends with when its command line could
+// not be read. It is the status the flag package ends with on a flag it does
+// not know, so that both kinds of a mistyped command line end alike. It is not
+// uninstalledExitStatus of the install package, which systemd is told to leave
+// the service down after, and not the 1 of a command that was read and failed.
+const commandLineExitCode = 2
+
+// checkLeftoverArguments refuses a command line with arguments left over after
+// the flags. This program takes none.
+//
+// The flag package stops at the first word that is neither a flag nor the value
+// of one and leaves the rest unread. A boolean flag never takes the next word
+// as its value, so "-purge false" is -purge turned on and a word left over, and
+// "install" without its dash is a command line with no flag at all. Going on
+// would remove the data somebody asked to keep, or start the server for
+// somebody who asked for an install.
+func checkLeftoverArguments(leftover []string) error {
+	if len(leftover) == 0 {
+		return nil
+	}
+
+	quoted := make([]string, 0, len(leftover))
+	for _, argument := range leftover {
+		quoted = append(quoted, fmt.Sprintf("%q", argument))
+	}
+
+	return fmt.Errorf("the command line was read up to %s, which is neither a flag nor the value of one, "+
+		"so nothing was done. Not read: %s\n"+
+		"A flag starts with a dash: -install, not install. A flag that turns something on or off takes "+
+		"its value after an equals sign: -purge=false, not -purge false",
+		quoted[0], strings.Join(quoted, " "))
+}
+
 // usage is what -help prints and what an unknown flag prints. It says where the
 // settings are because this text is the only place left that can: there is no
 // configuration file any more, and somebody who goes looking for one has
@@ -2233,6 +2266,16 @@ func serve() bool {
 	fromUpdate := flag.Bool(fromUpdateFlag, false,
 		"with -install, install the release or nothing. The service starts its updates with it.")
 	flag.Parse()
+
+	// Above everything the flags ask for, -version included: what stands after
+	// the argument that was left over was not read, so none of it is known to
+	// be what was meant.
+	err := checkLeftoverArguments(flag.Args())
+	if err != nil {
+		fmt.Fprintf(flag.CommandLine.Output(), "%v\n\n", err)
+		flag.Usage()
+		os.Exit(commandLineExitCode)
+	}
 
 	if *versionFlag {
 		fmt.Printf("tunnel-manager v%s\n", version)

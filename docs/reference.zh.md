@@ -689,6 +689,8 @@ MCowBQYDK2VwAyEA57QsNFJidOS2ncMcnBU4nAiWvuw+M1+M9UKsIjdsvLw=
 | `-version` | 打印版本号后退出 |
 | `-help` | 打印参数后退出 |
 
+开关类参数的值要用等号连着写：是 `-purge=false`，不是 `-purge false`。参数之后还有多余内容的命令行，比如这个 `false`，或者漏了短横线的 `install`，会被拒绝，什么都不做，以退出码 2 结束。
+
 ### 文件放在哪里
 
 **tunnel-manager 的东西都在一个目录里。** `-db` 指定数据库文件，其他文件都位于这个文件所在的目录。

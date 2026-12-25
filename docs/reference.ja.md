@@ -801,6 +801,8 @@ MCowBQYDK2VwAyEA57QsNFJidOS2ncMcnBU4nAiWvuw+M1+M9UKsIjdsvLw=
 | `-version` | バージョンを出力して終了します |
 | `-help` | フラグを出力して終了します |
 
+オンとオフを切り替えるフラグの値は等号でつなげて書きます。`-purge false` ではなく `-purge=false` です。この `false` や、ダッシュの抜けた `install` のように、フラグの後に余りがあるコマンドラインは、何もせずに拒否して終了コード 2 で終わります。
+
 ### ファイルが置かれる場所
 
 **tunnel-manager が置くものは、ディレクトリ 1 つに収まります。** `-db` がデータベースファイルを指し、

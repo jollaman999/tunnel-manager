@@ -774,6 +774,8 @@ MCowBQYDK2VwAyEA57QsNFJidOS2ncMcnBU4nAiWvuw+M1+M9UKsIjdsvLw=
 | `-version` | 버전을 찍고 종료합니다 |
 | `-help` | 플래그를 찍고 종료합니다 |
 
+켜고 끄는 플래그의 값은 등호로 붙여 씁니다. `-purge false` 가 아니라 `-purge=false` 입니다. 이 `false` 나 대시를 빠뜨린 `install` 처럼 플래그 뒤에 남는 것이 있는 명령줄은 아무것도 하지 않고 거부하며 종료 코드 2 로 끝납니다.
+
 ### 파일이 어디에 생기나
 
 **tunnel-manager 가 쓰는 것은 디렉터리 하나에 다 들어 있습니다.** `-db` 가 데이터베이스 파일을 지정하고,
