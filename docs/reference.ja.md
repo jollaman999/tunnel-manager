@@ -2626,7 +2626,7 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 `id` だけを、`POST /api/host/:id/local-forward` と `PUT /api/host/:id/local-forward/:number` は
 `host_id` と `number` だけを入れて応答し、`PUT /api/settings`、`POST /api/import/settings`、
 `PUT /api/host/:id/service-port`、`POST /api/host/:id/reconnect`、`POST /api/update/check`、
-`POST /api/update/install`、`POST /api/restart` は `data` なしで応答します。
+`POST /api/update/install`、`POST /api/restart`、`POST /api/logs/clear` は `data` なしで応答します。
 `POST /api/host/:id/host-key` や `POST /api/host-key` に待っているものと違う指紋を送ると、同じ
 `host.host_key.fingerprint_changed` と同じステータスで拒否しますが、`error_args.waiting` には指紋の
 代わりに `error_args.waiting_code` が指す語句が入ります。待っている鍵の一覧は読み取りの情報で、指紋を
@@ -2646,6 +2646,9 @@ webhook やメールサーバーへの `POST /api/settings/alert/test-webhook` �
 続き、webhook が返したステータスやメールサーバーが返した応答コードは `error_args.status` に入ります。
 接続に失敗したアドレスとポート (webhook がリダイレクトした先も含む)、宛先アドレス、証明書やサーバーが
 返した文言は通知の送り先を明かし、これは `GET /api/settings` がそのトークンに隠している情報です。
+`POST /api/logs/clear` がファイルを空にできなかったときも、同じ `logs.clear.failed` と `500` で応答しますが、
+`error_args.path` と `error_args.reason` には、ログファイルの場所とシステムが返した理由の代わりに
+`error_args.path_code` と `error_args.reason_code` が指す語句が入ります。
 変更そのものは同じように行われ、セッションと `read` のあるトークンには行や設定の全体を返します。
 
 トークンの有効期間は 30、90、365 日または無期限で、既定は 90 日です。**アカウントのユーザー名

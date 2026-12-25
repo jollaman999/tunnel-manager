@@ -72,6 +72,8 @@
   "answer.import.reason.path_outside.text": "फ़ाइल में {carried} है, जो उस डायरेक्टरी के अंदर की किसी फ़ाइल को नहीं बताता जिसमें डेटाबेस फ़ाइल है, इसलिए उसकी जगह {stored} सेव किया गया",
   "answer.import.reason.path_windows_name.text": "फ़ाइल में {carried} है, जिसे Windows किसी दूसरी फ़ाइल के रूप में खोलता है, क्योंकि वह कोलन को स्ट्रीम की शुरुआत मानता है और नाम के आखिर का डॉट या स्पेस हटा देता है, इसलिए उसकी जगह {stored} सेव किया गया",
   "answer.local_forward.target_withheld.text": "read स्कोप के बिना बने टोकन को न दिखाए जाने वाले गंतव्य",
+  "answer.logs.clear.path_withheld.text": "read स्कोप के बिना बने टोकन को न दिखाए जाने वाले पथ",
+  "answer.logs.clear.reason_withheld.text": "read स्कोप के बिना बने टोकन को न दिखाया जाने वाला कारण",
   "answer.settings.alert_test.reason.name_not_resolved.text": "सर्वर के नाम को पते में नहीं बदला जा सका",
   "answer.settings.alert_test.reason.no_route.text": "सर्वर तक कोई रास्ता नहीं है",
   "answer.settings.alert_test.reason.refused.text": "कनेक्शन अस्वीकार कर दिया गया",

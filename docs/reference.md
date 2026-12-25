@@ -3002,8 +3002,8 @@ token made without `read`, `POST /api/host`, `PUT /api/host/:id`,
 `POST /api/host/:id/local-forward` and `PUT /api/host/:id/local-forward/:number`
 with `host_id` and `number` alone, and `PUT /api/settings`,
 `POST /api/import/settings`, `PUT /api/host/:id/service-port`,
-`POST /api/host/:id/reconnect`, `POST /api/update/check`, `POST /api/update/install`
-and `POST /api/restart` with no `data`. A fingerprint sent to
+`POST /api/host/:id/reconnect`, `POST /api/update/check`, `POST /api/update/install`,
+`POST /api/restart` and `POST /api/logs/clear` with no `data`. A fingerprint sent to
 `POST /api/host/:id/host-key` or `POST /api/host-key` that is not the one waiting
 is refused under the same `host.host_key.fingerprint_changed` and status, but
 `error_args.waiting` carries a phrase named by `error_args.waiting_code` in place
@@ -3031,7 +3031,11 @@ followed by `refused`, `timed_out`, `no_route`, `name_not_resolved`, `tls`,
 the mail server replied with in `error_args.status`. The address and the port a
 dial failed on, the one a webhook redirected to among them, the recipients and
 what a certificate or the server said name where the alerts go, which
-`GET /api/settings` keeps from that token. The change is made the same way either
+`GET /api/settings` keeps from that token. A `POST /api/logs/clear` that could not
+empty the file is answered `500` under the same `logs.clear.failed`, but
+`error_args.path` and `error_args.reason` carry phrases named by
+`error_args.path_code` and `error_args.reason_code` in place of where the log file
+is and what the system said about it. The change is made the same way either
 way, and a session and a token with `read` are answered with the whole of it.
 
 A token lives 30, 90 or 365 days, or never runs out; 90 is the default. **Changing

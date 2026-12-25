@@ -72,6 +72,8 @@
   "answer.import.reason.path_outside.text": "die Datei enthält {carried}, was keine Datei unter dem Verzeichnis bezeichnet, in dem die Datenbankdatei liegt, daher wurde stattdessen {stored} gespeichert",
   "answer.import.reason.path_windows_name.text": "die Datei enthält {carried}, was Windows als eine andere Datei öffnet, da es einen Doppelpunkt als Beginn eines Datenstroms liest und einen Punkt oder ein Leerzeichen am Ende eines Namens weglässt, daher wurde stattdessen {stored} gespeichert",
   "answer.local_forward.target_withheld.text": "einem Ziel, das einem ohne den Bereich read erstellten Token nicht angezeigt wird",
+  "answer.logs.clear.path_withheld.text": "einem Pfad, der einem ohne den Bereich read erstellten Token nicht angezeigt wird",
+  "answer.logs.clear.reason_withheld.text": "ein Grund, der einem ohne den Bereich read erstellten Token nicht angezeigt wird",
   "answer.settings.alert_test.reason.name_not_resolved.text": "der Name des Servers ließ sich nicht in eine Adresse auflösen",
   "answer.settings.alert_test.reason.no_route.text": "es gibt keine Route zum Server",
   "answer.settings.alert_test.reason.refused.text": "die Verbindung wurde abgelehnt",

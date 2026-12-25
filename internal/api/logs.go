@@ -236,8 +236,9 @@ type logsClearRequest struct {
 // @Produce  json
 // @Security  CSRFToken
 // @Param   body  body  api.logsClearRequest  true  "The account password"
-// @Success  200  {object}  models.Response{data=api.logsClearedAnswer}
+// @Success  200  {object}  models.Response{data=api.logsClearedAnswer}  "The file that was emptied. A token made without the read scope is answered with no data"
 // @Failure  401  {object}  api.errorBody  "The password does not open this account"
+// @Failure  500  {object}  api.errorBody  "The file could not be emptied. A token made without the read scope is told neither the path nor the reason: error_args.path and error_args.reason carry phrases named by error_args.path_code and error_args.reason_code"
 // @Router       /logs/clear [post]
 func (h *LogsHandler) ClearLogs(c *echo.Context) error {
 	var req logsClearRequest
@@ -292,16 +293,40 @@ func (h *LogsHandler) ClearLogs(c *echo.Context) error {
 			zap.String("path", h.path),
 			zap.Error(err))
 
-		return failure(c, http.StatusInternalServerError, errLogsClearFailed,
-			errorArgs{"path": h.path, "reason": err.Error()})
+		return logsClearFailure(c, h.path, err).answer(c)
 	}
 
-	return c.JSON(http.StatusOK, models.Response{
-		Success: true,
-		Data: logsClearedAnswer{
-			Path: h.path,
-		},
-	})
+	return answerChange(c, http.StatusOK, logsClearedAnswer{
+		Path: h.path,
+	}, nil)
+}
+
+// What a token made without read is told in place of the path of the log file
+// and of what kept it from being emptied, and their English.
+const (
+	textLogsClearPathWithheld   textCode = "logs.clear.path_withheld"
+	logsClearPathWithheld       string   = "a path not shown to a token made without the read scope"
+	textLogsClearReasonWithheld textCode = "logs.clear.reason_withheld"
+	logsClearReasonWithheld     string   = "a reason not shown to a token made without the read scope"
+)
+
+// logsClearFailure is the answer to an emptying that did not go through.
+//
+// It names the file and what the system said about it, except to a token made
+// without read. Where the log is comes out of GET /api/logs and
+// GET /api/settings, which that token is refused, and what the system said
+// carries the path once more. The token is told the code and the status all
+// the same, with the phrases above in their places, so that the sentence still
+// reads. The whole of it is in the log.
+func logsClearFailure(c *echo.Context, path string, err error) *refusal {
+	if !tokenLacksScope(c, TokenScopeRead) {
+		return refuse(http.StatusInternalServerError, errLogsClearFailed,
+			errorArgs{"path": path, "reason": err.Error()})
+	}
+
+	return refuse(http.StatusInternalServerError, errLogsClearFailed,
+		errorArgs{"path": logsClearPathWithheld, "reason": logsClearReasonWithheld}).
+		named(map[string]textCode{"path": textLogsClearPathWithheld, "reason": textLogsClearReasonWithheld}, nil)
 }
 
 // logsClearedAnswer is what the press is answered with. The path is in it for

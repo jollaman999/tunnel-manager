@@ -2242,7 +2242,7 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 `PUT /api/service-port/:id` 的 `data` 里只有 `id`，`POST /api/host/:id/local-forward` 和
 `PUT /api/host/:id/local-forward/:number` 只有 `host_id` 和 `number`，`PUT /api/settings`、
 `POST /api/import/settings`、`PUT /api/host/:id/service-port`、`POST /api/host/:id/reconnect`、
-`POST /api/update/check`、`POST /api/update/install` 和 `POST /api/restart` 的响应不带 `data`。
+`POST /api/update/check`、`POST /api/update/install`、`POST /api/restart` 和 `POST /api/logs/clear` 的响应不带 `data`。
 向 `POST /api/host/:id/host-key` 或 `POST /api/host-key` 发送和在等的那个不一样的指纹时，仍以同样的
 `host.host_key.fingerprint_changed` 和状态码拒绝，但 `error_args.waiting` 里放的不是指纹，而是
 `error_args.waiting_code` 所指的短语：在等的密钥列表属于读取的信息，核对指纹是为了只让看过密钥的人批准。
@@ -2262,6 +2262,9 @@ python3 -c 'import json; print(json.load(open("setup.json"))["data"]["device"])'
 webhook 返回的状态码或邮件服务器返回的应答码放在 `error_args.status` 里。连接失败的地址和端口（包括
 webhook 重定向去的地方）、收件地址，以及证书或服务器说的话都会透露告警发往哪里，而这正是
 `GET /api/settings` 对这个令牌隐藏的内容。
+`POST /api/logs/clear` 没能清空文件时，照样以 `logs.clear.failed` 和 `500` 应答，但 `error_args.path` 和
+`error_args.reason` 里放的不是日志文件的位置和系统给出的原因，而是 `error_args.path_code` 和
+`error_args.reason_code` 所指的短语。
 修改本身照常进行，会话和带 `read` 的令牌收到的仍是整行或全部设置。
 
 令牌的有效期是 30、90、365 天或永不过期，默认 90 天。**修改账号的用户名或密码会吊销每个令牌**，

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -675,6 +676,9 @@ type clearLogsCall struct {
 	db      *gorm.DB
 	body    string
 	account bool
+	// scopes is the token the press comes with, as its scopes are stored, or
+	// empty for a session.
+	scopes  string
 	fail    error
 	emptied bool
 }
@@ -693,6 +697,10 @@ func (call *clearLogsCall) run(t *testing.T) (*httptest.ResponseRecorder, *obser
 
 	if call.account {
 		leaveSessionOnContext(c, 1)
+	}
+
+	if call.scopes != "" {
+		c.Set(contextTokenScopesKey, call.scopes)
 	}
 
 	var empty func() error
@@ -919,6 +927,92 @@ func TestEmptyingTheLogAnswersWhatWentWrong(t *testing.T) {
 	message := decodeRefusal(t, rec)
 	if !strings.Contains(message, path) {
 		t.Errorf("the refusal reads %q, which does not name the file", message)
+	}
+}
+
+// TestEmptyingTheLogDoesNotTellATokenThatCannotReadWhereItIs holds the answers
+// of a press made with a token without read, which is refused GET /api/logs and
+// GET /api/settings: whether the press went through is said, and where the file
+// is is not, neither by the path nor by what the system said of it. A session
+// and a token that reads are answered with the bytes written out here.
+func TestEmptyingTheLogDoesNotTellATokenThatCannotReadWhereItIs(t *testing.T) {
+	const (
+		pathPhrase   = "a path not shown to a token made without the read scope"
+		reasonPhrase = "a reason not shown to a token made without the read scope"
+	)
+
+	path := writeLog(t, `{"level":"info","msg":"something happened"}`)
+	failed := &os.PathError{Op: "truncate", Path: path, Err: os.ErrPermission}
+
+	press := func(scopes string, fail error) *httptest.ResponseRecorder {
+		call := &clearLogsCall{
+			path:    path,
+			db:      clearLogsDB(t),
+			body:    `{"password":` + jsonString(t, hostKeyAccountPassword) + `}`,
+			account: true,
+			scopes:  scopes,
+			fail:    fail,
+		}
+
+		rec, _ := call.run(t)
+		if !call.emptied {
+			t.Fatalf("the press with the scopes %q did not reach the file: %s", scopes, rec.Body.String())
+		}
+
+		return rec
+	}
+
+	rec := press(TokenScopeOperations, nil)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"success":true}` {
+		t.Errorf("a token without read was answered %d %s, want 200 with no data", rec.Code, rec.Body.String())
+	}
+
+	rec = press(TokenScopeOperations, failed)
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("a failure was answered %d to a token without read, want 500", rec.Code)
+	}
+
+	if strings.Contains(rec.Body.String(), filepath.Dir(path)) {
+		t.Errorf("a failure tells a token without read where the log is: %s", rec.Body.String())
+	}
+
+	code, args := refusalOf(t, rec)
+	want := errorArgs{
+		"path": pathPhrase, "path_code": "logs.clear.path_withheld",
+		"reason": reasonPhrase, "reason_code": "logs.clear.reason_withheld",
+	}
+
+	if code != "logs.clear.failed" || !reflect.DeepEqual(args, want) {
+		t.Errorf("a failure was answered under %q with %v, want logs.clear.failed with %v", code, args, want)
+	}
+
+	message := decodeRefusal(t, rec)
+	if message != "The log file at "+pathPhrase+" could not be emptied: "+reasonPhrase {
+		t.Errorf("the failure reads %q", message)
+	}
+
+	catalog := englishCatalog(t)
+	for name, phrase := range map[string]string{"path": pathPhrase, "reason": reasonPhrase} {
+		if said := catalog["answer."+args[name+"_code"]+".text"]; said != phrase {
+			t.Errorf("the screen says %q for the %s, and the answer %q", said, name, phrase)
+		}
+	}
+
+	quoted := jsonString(t, path)
+	reason := jsonString(t, failed.Error())
+	sentence := jsonString(t, "The log file at "+path+" could not be emptied: "+failed.Error())
+
+	for _, scopes := range []string{"", TokenScopeRead + "," + TokenScopeOperations} {
+		rec = press(scopes, nil)
+		if got := strings.TrimSpace(rec.Body.String()); got != `{"success":true,"data":{"path":`+quoted+`}}` {
+			t.Errorf("the press with the scopes %q was answered %s", scopes, got)
+		}
+
+		rec = press(scopes, failed)
+		if got := strings.TrimSpace(rec.Body.String()); got != `{"success":false,"error":`+sentence+
+			`,"error_code":"logs.clear.failed","error_args":{"path":`+quoted+`,"reason":`+reason+`}}` {
+			t.Errorf("the failure with the scopes %q was answered %s", scopes, got)
+		}
 	}
 }
 

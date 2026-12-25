@@ -2527,7 +2527,7 @@ id, 포워딩이 여는 포트, 마지막 오류가 담기고, 이것은 `read` 
 `POST /api/host/:id/local-forward` 와 `PUT /api/host/:id/local-forward/:number` 가 `host_id` 와
 `number` 만 담아 응답하고, `PUT /api/settings`, `POST /api/import/settings`,
 `PUT /api/host/:id/service-port`, `POST /api/host/:id/reconnect`, `POST /api/update/check`,
-`POST /api/update/install`, `POST /api/restart` 는 `data` 없이 응답합니다.
+`POST /api/update/install`, `POST /api/restart`, `POST /api/logs/clear` 는 `data` 없이 응답합니다.
 `POST /api/host/:id/host-key` 나 `POST /api/host-key` 에 기다리는 것과 다른 지문을 보내면 같은
 `host.host_key.fingerprint_changed` 와 같은 상태 코드로 거부하지만, `error_args.waiting` 에는 지문
 대신 `error_args.waiting_code` 가 가리키는 문구가 들어갑니다. 기다리는 키 목록은 읽기 정보이고, 지문을
@@ -2547,7 +2547,10 @@ id, 포워딩이 여는 포트, 마지막 오류가 담기고, 이것은 `read` 
 `no_route`, `name_not_resolved`, `tls`, `status`, `reply`, `withheld` 중 하나가 붙고, webhook 이 답한 상태
 코드나 메일 서버가 답한 응답 코드는 `error_args.status` 에 담깁니다. 연결에 실패한 주소와 포트(webhook 이
 리다이렉트한 곳도 포함), 수신 주소, 인증서나 서버가 한 말은 알림이 가는 곳을 드러내고, 이것은
-`GET /api/settings` 가 그 토큰에 감추는 정보입니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
+`GET /api/settings` 가 그 토큰에 감추는 정보입니다. `POST /api/logs/clear` 가 파일을 비우지 못하면
+같은 `logs.clear.failed` 와 `500` 으로 답하지만, `error_args.path` 와 `error_args.reason` 에는 로그 파일의
+위치와 시스템이 알린 이유 대신 `error_args.path_code` 와 `error_args.reason_code` 가 가리키는 문구가
+들어갑니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
 있는 토큰은 행이나 설정 전체를 받습니다.
 
 토큰의 유효기간은 30, 90, 365일 또는 무기한이고 기본은 90일입니다. **계정의 사용자명이나

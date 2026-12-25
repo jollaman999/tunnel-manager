@@ -1888,7 +1888,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "The file that was emptied. A token made without the read scope is answered with no data",
                         "schema": {
                             "allOf": [
                                 {
@@ -1907,6 +1907,12 @@
                     },
                     "401": {
                         "description": "The password does not open this account",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "The file could not be emptied. A token made without the read scope is told neither the path nor the reason: error_args.path and error_args.reason carry phrases named by error_args.path_code and error_args.reason_code",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }

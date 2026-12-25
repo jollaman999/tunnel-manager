@@ -72,6 +72,8 @@
   "answer.import.reason.path_outside.text": "tệp mang {carried}, không phải một tệp nằm trong thư mục chứa tệp cơ sở dữ liệu, nên {stored} đã được lưu thay vào đó",
   "answer.import.reason.path_windows_name.text": "tệp mang {carried}, mà Windows mở thành một tệp khác, vì Windows đọc dấu hai chấm là chỗ bắt đầu một luồng dữ liệu và bỏ dấu chấm hoặc dấu cách ở cuối tên, nên {stored} đã được lưu thay vào đó",
   "answer.local_forward.target_withheld.text": "đích không hiển thị cho token được tạo không có phạm vi read",
+  "answer.logs.clear.path_withheld.text": "đường dẫn không hiển thị cho token được tạo không có phạm vi read",
+  "answer.logs.clear.reason_withheld.text": "lý do không hiển thị cho token được tạo không có phạm vi read",
   "answer.settings.alert_test.reason.name_not_resolved.text": "không phân giải được tên máy chủ thành địa chỉ",
   "answer.settings.alert_test.reason.no_route.text": "không có đường tới máy chủ",
   "answer.settings.alert_test.reason.refused.text": "kết nối bị từ chối",

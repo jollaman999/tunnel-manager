@@ -72,6 +72,8 @@
   "answer.import.reason.path_outside.text": "ファイルにある {carried} は、データベースファイルがあるディレクトリの下のファイルを指していないため、代わりに {stored} を保存しました",
   "answer.import.reason.path_windows_name.text": "ファイルにある {carried} は、Windows ではほかのファイルとして開かれます。Windows はコロンをストリームの始まりとして読み、名前の末尾の点や空白を落とすため、代わりに {stored} を保存しました",
   "answer.local_forward.target_withheld.text": "read スコープなしで作ったトークンには示さない宛先",
+  "answer.logs.clear.path_withheld.text": "read スコープなしで作ったトークンには示さないパス",
+  "answer.logs.clear.reason_withheld.text": "read スコープなしで作ったトークンには示さない理由",
   "answer.settings.alert_test.reason.name_not_resolved.text": "サーバーの名前からアドレスを引けませんでした",
   "answer.settings.alert_test.reason.no_route.text": "サーバーまでの経路がありません",
   "answer.settings.alert_test.reason.refused.text": "接続が拒否されました",

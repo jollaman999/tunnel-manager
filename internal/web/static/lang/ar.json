@@ -72,6 +72,8 @@
   "answer.import.reason.path_outside.text": "يحمل الملف {carried}، وهو لا يشير إلى ملف داخل الدليل الذي فيه ملف قاعدة البيانات، لذا حُفظ {stored} بدلًا منه",
   "answer.import.reason.path_windows_name.text": "يحمل الملف {carried}، وهو ما يفتحه Windows على أنه ملف آخر، لأنه يقرأ النقطتين على أنهما بداية تدفق ويحذف النقطة أو المسافة في آخر الاسم، لذا حُفظ {stored} بدلًا منه",
   "answer.local_forward.target_withheld.text": "وجهة لا تُعرض لرمز أُنشئ دون صلاحية read",
+  "answer.logs.clear.path_withheld.text": "مسار لا يُعرض لرمز أُنشئ دون صلاحية read",
+  "answer.logs.clear.reason_withheld.text": "سبب لا يُعرض لرمز أُنشئ دون صلاحية read",
   "answer.settings.alert_test.reason.name_not_resolved.text": "تعذّر تحويل اسم الخادم إلى عنوان",
   "answer.settings.alert_test.reason.no_route.text": "لا يوجد مسار إلى الخادم",
   "answer.settings.alert_test.reason.refused.text": "رُفض الاتصال",

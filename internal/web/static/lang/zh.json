@@ -72,6 +72,8 @@
   "answer.import.reason.path_outside.text": "文件里的 {carried} 不是数据库文件所在目录下的文件，因此改为保存了 {stored}",
   "answer.import.reason.path_windows_name.text": "文件里的 {carried} 在 Windows 上会打开另一个文件，因为 Windows 把冒号当作流的开头，并去掉名字末尾的点或空格，因此改为保存了 {stored}",
   "answer.local_forward.target_withheld.text": "不向没有 read 权限范围的令牌显示的目标",
+  "answer.logs.clear.path_withheld.text": "不向没有 read 权限范围的令牌显示的路径",
+  "answer.logs.clear.reason_withheld.text": "不向没有 read 权限范围的令牌显示的原因",
   "answer.settings.alert_test.reason.name_not_resolved.text": "没能把服务器名称解析成地址",
   "answer.settings.alert_test.reason.no_route.text": "没有通往服务器的路由",
   "answer.settings.alert_test.reason.refused.text": "连接被拒绝",

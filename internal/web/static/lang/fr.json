@@ -72,6 +72,8 @@
   "answer.import.reason.path_outside.text": "le fichier indique {carried}, qui ne désigne pas un fichier sous le répertoire où se trouve le fichier de base de données, donc {stored} a été enregistré à la place",
   "answer.import.reason.path_windows_name.text": "le fichier indique {carried}, que Windows ouvre comme un autre fichier, car il lit un deux-points comme le début d'un flux et retire un point ou une espace à la fin d'un nom, donc {stored} a été enregistré à la place",
   "answer.local_forward.target_withheld.text": "une destination qui n'est pas montrée à un jeton créé sans la portée read",
+  "answer.logs.clear.path_withheld.text": "un chemin qui n'est pas montré à un jeton créé sans la portée read",
+  "answer.logs.clear.reason_withheld.text": "une raison qui n'est pas montrée à un jeton créé sans la portée read",
   "answer.settings.alert_test.reason.name_not_resolved.text": "le nom du serveur n'a pas pu être résolu en adresse",
   "answer.settings.alert_test.reason.no_route.text": "aucune route vers le serveur",
   "answer.settings.alert_test.reason.refused.text": "la connexion a été refusée",

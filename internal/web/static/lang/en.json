@@ -72,6 +72,8 @@
   "answer.import.reason.path_outside.text": "the file carries {carried}, which does not name a file under the directory the database file is in, so {stored} was stored instead",
   "answer.import.reason.path_windows_name.text": "the file carries {carried}, which Windows opens as another file, since it reads a colon as the start of a stream and drops a dot or a space at the end of a name, so {stored} was stored instead",
   "answer.local_forward.target_withheld.text": "a target not shown to a token made without the read scope",
+  "answer.logs.clear.path_withheld.text": "a path not shown to a token made without the read scope",
+  "answer.logs.clear.reason_withheld.text": "a reason not shown to a token made without the read scope",
   "answer.settings.alert_test.reason.name_not_resolved.text": "the name of the server did not resolve to an address",
   "answer.settings.alert_test.reason.no_route.text": "there is no route to the server",
   "answer.settings.alert_test.reason.refused.text": "the connection was refused",
