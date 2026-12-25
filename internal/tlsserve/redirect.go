@@ -176,10 +176,21 @@ func hostWithoutPort(header string) string {
 // NewRedirectServer is the server the plaintext side of the port is given. It
 // is an ordinary http.Server, so the shutdown it offers is the same graceful
 // one the API server has.
+//
+// ReadTimeout and IdleTimeout are held to the same time as the request head,
+// because net/http waits without end where both are zero. A client that has
+// had its redirect would then keep the connection for as long as it liked,
+// and one that announced a body and never sent it would do the same. Each
+// connection is a file descriptor, taken out of the one limit the API and the
+// SSH connections take theirs from, and nobody has logged in to get this far.
+// A client has no reason to stay: what it was told is to come back over TLS,
+// which is another connection.
 func NewRedirectServer(port int, holder *Holder, logger *zap.Logger) *http.Server {
 	return &http.Server{
 		Handler:           RedirectHandler(port, holder, logger),
 		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readHeaderTimeout,
+		IdleTimeout:       readHeaderTimeout,
 		// Without this, what the server has to say about a malformed request
 		// goes to standard error in a format of its own, next to a log that is
 		// JSON and may not even be going to the console.

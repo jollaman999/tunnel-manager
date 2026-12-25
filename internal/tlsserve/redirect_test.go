@@ -312,3 +312,70 @@ func TestARequestWithoutAHostIsRefused(t *testing.T) {
 		t.Errorf("a Location was sent for a request with no Host: %q", rec.Header().Get("Location"))
 	}
 }
+
+// TestTheRedirectServerLetsGoOfAConnection is a client that had its answer, or
+// that announced a body and never sent it, and stays. Nothing about either is
+// logged in, and every one of them held a file descriptor for as long as it
+// liked.
+//
+// The times are the ones the server is built with, checked first, and then cut
+// down by the same factor so that the test does not wait them out. One that is
+// zero stays zero, which net/http takes for no limit at all.
+func TestTheRedirectServerLetsGoOfAConnection(t *testing.T) {
+	const faster = 50
+
+	cases := []struct {
+		name    string
+		request string
+	}{
+		{"after its answer", "GET /ui/ HTTP/1.1\r\nHost: localhost\r\n\r\n"},
+		{"with a body that never comes", "POST /api/login HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			keyPair := servedCertificate(t)
+			server := NewRedirectServer(8888, NewHolder(keyPair), zap.NewNop())
+
+			if server.ReadTimeout != readHeaderTimeout || server.IdleTimeout != readHeaderTimeout {
+				t.Errorf("ReadTimeout = %s and IdleTimeout = %s, want %s for both",
+					server.ReadTimeout, server.IdleTimeout, readHeaderTimeout)
+			}
+
+			server.ReadHeaderTimeout /= faster
+			server.ReadTimeout /= faster
+			server.IdleTimeout /= faster
+
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatalf("failed to listen: %v", err)
+			}
+
+			go func() { _ = server.Serve(listener) }()
+			t.Cleanup(func() { _ = server.Close() })
+
+			conn, err := net.Dial("tcp", listener.Addr().String())
+			if err != nil {
+				t.Fatalf("failed to connect: %v", err)
+			}
+			defer conn.Close()
+
+			_, err = io.WriteString(conn, tc.request)
+			if err != nil {
+				t.Fatalf("failed to send the request: %v", err)
+			}
+
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+
+			// ReadAll ends without an error only where the server closed.
+			answer, err := io.ReadAll(conn)
+			if err != nil {
+				t.Fatalf("the server still held the connection 5s later: %v", err)
+			}
+
+			if !strings.HasPrefix(string(answer), "HTTP/1.1 307 ") {
+				t.Errorf("the request was answered %q, want a 307", answer)
+			}
+		})
+	}
+}
