@@ -913,7 +913,7 @@ The flags are all of them:
 
 | Flag | What it does |
 |------|--------------|
-| `-db <path>` | The database file. It holds the settings, the registered hosts and the account, and it is created, directories above it included, if it is not there |
+| `-db <path>` | The database file. It holds the settings, the registered hosts and the account, and it is created, directories above it included, if it is not there. A path with a `?` in it is refused, since SQLite would read what follows as options and open another file |
 | `-install` | Installs this program as a service of the operating system and exits: the executable is put in place, the data directory is made, and the service is registered to start at boot and to come back on its own. It needs root, or an administrator on Windows. See [Installing as a service](#installing-as-a-service) |
 | `-uninstall` | Stops the service, takes its registration out, removes the installed executable and exits. The data is kept. See [Removing the installation](#removing-the-installation) |
 | `-bin` | Where `-install` puts the executable, and where `-uninstall` looks for one on a machine that has no registration left. Left out, it is the place this platform keeps programs an administrator installed. It goes with `-install` or with `-uninstall` |
@@ -1175,8 +1175,10 @@ LaunchDaemon plist cannot carry at all; a space, a quote, a `%` and a `$` are
 fine there, since the plist carries each path as one escaped string. On Linux
 and macOS a path that is not valid UTF-8 is refused as well, and on Windows a
 path that cannot be carried in UTF-16, which is where the command line of the
-service is kept; none of them would carry such a path as itself. Such a path is
-refused before anything is downloaded, copied or registered.
+service is kept; none of them would carry such a path as itself. On all three the
+path given to `-db` may not hold a `?`, which SQLite reads as the start of its
+options, so the service would not start with it. Such a path is refused before
+anything is downloaded, copied or registered.
 
 **On Linux and macOS, only root may be able to write to the directory the
 executable goes in, or to any directory above it.** The service runs the

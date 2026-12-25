@@ -572,6 +572,48 @@ func TestInstallRefusedByTheBackendBeforeAnythingIsWritten(t *testing.T) {
 	t.Logf("refused as it should: %v", err)
 }
 
+// TestInstallRefusesADatabaseFileTheProgramWouldNotStartOn is a database path
+// with a question mark in it. The program refuses to start on one, so neither an
+// install nor one over a service that has such a path goes ahead, and a
+// service that runs is not stopped for it.
+func TestInstallRefusesADatabaseFileTheProgramWouldNotStartOn(t *testing.T) {
+	allowPrivilege(t)
+
+	for _, registered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("registered %t", registered), func(t *testing.T) {
+			plan := planIn(t)
+			plan.DatabaseFile = filepath.Join(plan.DataDir, "a?b.db")
+			source := writeFile(t, filepath.Join(t.TempDir(), "downloaded"), "the new build")
+
+			svc := &fakeService{currentErr: ErrNotInstalled}
+			if registered {
+				svc = &fakeService{current: Installed{
+					ExecutablePath: plan.ExecutablePath,
+					DatabaseFile:   plan.DatabaseFile,
+				}}
+			}
+
+			var out strings.Builder
+
+			_, err := install(svc, plan, source, "the release", &out)
+			if err == nil || !strings.Contains(err.Error(), "question mark") {
+				t.Errorf("the install answered %v, want a refusal that says why", err)
+			}
+
+			_, statErr := os.Stat(plan.ExecutablePath)
+			if !errors.Is(statErr, os.ErrNotExist) {
+				t.Errorf("the executable was written to %s: %v", plan.ExecutablePath, statErr)
+			}
+
+			for _, call := range svc.calls {
+				if call != "current" {
+					t.Errorf("the backend was used as %v, want nothing past the read", svc.calls)
+				}
+			}
+		})
+	}
+}
+
 // TestCheckUnitPathsIsWhatTheLinuxBackendAnswers ties the case above to the
 // real refusal, on the platform that has one. A path with a space in it is
 // written into a systemd unit fine and cannot be read back out of one, so an

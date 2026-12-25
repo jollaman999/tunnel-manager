@@ -515,12 +515,32 @@ func CheckPlan(plan Plan) error {
 		return ErrNoBackend
 	}
 
+	err := checkDatabaseFile(plan)
+	if err != nil {
+		return err
+	}
+
 	svc, err := newService()
 	if err != nil {
 		return err
 	}
 
 	return svc.CheckPlan(plan)
+}
+
+// checkDatabaseFile refuses a database file the program would not start on,
+// whichever platform the service is registered with. The program refuses a path
+// that holds a question mark, which SQLite reads as the start of its options, so
+// a service registered at one would fail at every start. An install over a
+// service that runs on such a path is refused here as well, which leaves that
+// service as it is.
+func checkDatabaseFile(plan Plan) error {
+	if !strings.Contains(plan.DatabaseFile, "?") {
+		return nil
+	}
+
+	return fmt.Errorf("the database file path %q holds a question mark, which SQLite reads as the start of its "+
+		"options, so the service would not start with it. Choose a path without one", plan.DatabaseFile)
 }
 
 // Install puts executable in place and registers the service.
@@ -576,6 +596,11 @@ func install(svc service, plan Plan, executable string, source string, out io.Wr
 	// has been copied. A path this platform cannot carry is the same refusal
 	// either way, but here the machine is still as it was, and there is no new
 	// binary sitting at a path no registration names.
+	err = checkDatabaseFile(plan)
+	if err != nil {
+		return Outcome{}, err
+	}
+
 	err = svc.CheckPlan(plan)
 	if err != nil {
 		return Outcome{}, err

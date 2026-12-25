@@ -337,6 +337,26 @@ func tightenPermissions(absPath string, madeDir bool) error {
 	return errors.Join(problems...)
 }
 
+// checkPath refuses a database file the driver would not open under its own
+// name.
+//
+// The driver cuts what it is opened with at the first question mark and reads
+// the rest as options, and it has no way to write a question mark that is part
+// of the name. A path with one opens the file named by what stands in front of
+// it: another file than the one that was asked for, and one tightenPermissions
+// does not know of, so it is left readable by everybody. The file that would
+// have been opened is named in the refusal, because an installation that was
+// started with such a path has its data there.
+func checkPath(absPath string) error {
+	opened, _, found := strings.Cut(absPath, "?")
+	if !found {
+		return nil
+	}
+
+	return fmt.Errorf("the database path %q holds a question mark, which the SQLite driver reads as the start "+
+		"of its options, so it would open %q instead. Choose a path without one", absPath, opened)
+}
+
 // sqliteDSN assembles what the driver is opened with. It is kept apart from the
 // open so that the parameters can be read back without touching a file.
 //
@@ -926,6 +946,11 @@ func NewDatabase(path string, logger *zap.Logger, logLevel string) (*gorm.DB, *L
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to resolve the database path %q: %w", path, err)
+	}
+
+	err = checkPath(absPath)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	// SQLite creates the database file but not the directories above it, so a

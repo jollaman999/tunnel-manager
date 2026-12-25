@@ -590,6 +590,78 @@ func TestNewDatabaseWrapsAnOpenFailure(t *testing.T) {
 	}
 }
 
+// TestNewDatabaseRefusesAPathWithAQuestionMark is a path the driver would cut
+// at the question mark, opening another file, open to everybody, under the name
+// that is left. It is refused with nothing made, neither that file nor the
+// directories.
+func TestNewDatabaseRefusesAPathWithAQuestionMark(t *testing.T) {
+	for _, named := range []string{"a?b.db", "a?mode=memory", filepath.Join("a?b", "tm.db"), filepath.Join("new", "a?b.db")} {
+		t.Run(named, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, named)
+
+			db, _, err := NewDatabase(path, zap.NewNop(), "error")
+			if err == nil {
+				sqlDB, dbErr := db.DB()
+				if dbErr == nil {
+					_ = sqlDB.Close()
+				}
+
+				t.Errorf("%q was opened", path)
+			} else {
+				opened, _, _ := strings.Cut(path, "?")
+				if !strings.Contains(err.Error(), "question mark") ||
+					!strings.Contains(err.Error(), strconv.Quote(opened)) {
+					t.Errorf("the refusal is %q, want it to say why and to name %q", err, opened)
+				}
+			}
+
+			left, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatalf("failed to list %s: %v", dir, err)
+			}
+
+			for _, entry := range left {
+				t.Errorf("%q was made", entry.Name())
+			}
+		})
+	}
+}
+
+// TestNewDatabaseOpensThePathItIsGiven holds the other characters an address
+// gives a meaning to, to being part of the name here.
+func TestNewDatabaseOpensThePathItIsGiven(t *testing.T) {
+	for _, named := range []string{"a#b.db", "a%3Fb.db", "a&b=c.db", "file:a.db", ":memory:"} {
+		t.Run(named, func(t *testing.T) {
+			if runtime.GOOS == "windows" && strings.Contains(named, ":") {
+				t.Skip("Windows takes no colon in a file name")
+			}
+
+			path := filepath.Join(t.TempDir(), named)
+
+			db, _, err := NewDatabase(path, zap.NewNop(), "error")
+			if err != nil {
+				t.Fatalf("failed to open %q: %v", path, err)
+			}
+			t.Cleanup(func() {
+				sqlDB, err := db.DB()
+				if err == nil {
+					_ = sqlDB.Close()
+				}
+			})
+
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatalf("the database is not at the path given: %v", err)
+			}
+
+			if info.Size() == 0 {
+				t.Errorf("%q is empty, so what was opened is another file", path)
+			}
+		})
+	}
+}
+
 // TestTheDSNCarriesThePragmas reads the parameters back out of the assembled
 // DSN. They only reach the driver as text, so a name it does not know would be
 // dropped without a word and leave the database in the mode it was made with.
