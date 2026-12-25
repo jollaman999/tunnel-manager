@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "Sinal recebido, desligando...",
   "log.shutdown.stop_during_restart.text": "Pediram uma parada enquanto o programa desligava para o reinício, então ele termina sem rodar de novo.",
   "log.shutdown.stopping_tunnels.text": "Parando todos os túneis...",
+  "log.shutdown.uninstall_timed_out.text": "A desinstalação não terminou no tempo dado ao desligamento, então o programa termina com ela incompleta. Podem restar arquivos da instalação e o registro do serviço.",
+  "log.shutdown.uninstall_waiting.text": "Há uma desinstalação em andamento, então o desligamento espera ela terminar.",
   "log.shutdown.uninstalled.text": "O tunnel-manager foi desinstalado, desligando...",
   "log.startup.dev_build.text": "este build não verifica a assinatura de uma versão",
   "log.startup.files_narrow_failed.text": "falha ao restringir os arquivos que o tunnel-manager guarda ao proprietário, SYSTEM e Administrators, então outras contas talvez consigam lê-los (dir={dir}, paths={paths})",

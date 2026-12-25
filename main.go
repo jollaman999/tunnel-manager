@@ -62,6 +62,21 @@ const shutdownTimeout = 10 * time.Second
 // long after the API stopped answering.
 const reconcileStopTimeout = 10 * time.Second
 
+// uninstallShutdownLimit is how long a shutdown that finds an uninstall under
+// way takes at the most, counted from where the shutdown begins, before the
+// process ends with the uninstall unfinished.
+//
+// It lies between two figures. The unit -install writes has systemd kill the
+// process 90 seconds after the stop (TimeoutStopSec), and a process killed there
+// says nothing about the uninstall it left halfway, so 15 of those are kept
+// for the line that says so and for ending. The uninstall itself waits up to
+// reconcileStopTimeout for the reconcile loop and tunnel.StartEndWaitLimit for
+// the tunnels that were still connecting, 40 seconds in all, which leaves 35
+// for removing the files and for the calls that take the service off the
+// system. It is also longer than the 50 seconds of a shutdown that finds no
+// uninstall: that one drains the API and then waits for the same two.
+const uninstallShutdownLimit = 75 * time.Second
+
 // bootstrapLogLevel is the level the startup logs at until the stored settings
 // say otherwise. The level is one of those settings, and it is read out of the
 // database, so the steps that open the database have to log at some level
@@ -3167,10 +3182,17 @@ func serve() bool {
 	// The API server goes down first so that no request observes tunnels
 	// being torn down underneath it. A server that failed to bind has nothing
 	// left to serve and answers right away.
+	//
+	// A request that is still being answered when the time is up goes on being
+	// answered until the process ends. The uninstall is the one that is waited
+	// for past this, further down, so running out of time over it is not a
+	// failure.
+	uninstallDeadline := time.Now().Add(uninstallShutdownLimit)
+
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	err = apiServer.Shutdown(ctx)
-	if err != nil {
+	if err != nil && !uninstallBegun.Load() {
 		logger.Error("failed to shut down API server gracefully", logid.ApiServerShutdownFailed.Field(), zap.Error(err))
 	}
 
@@ -3197,12 +3219,19 @@ func serve() bool {
 	}
 
 	// The loop is stopped before the tunnels are, because it starts again what
-	// is stopped while it runs. An uninstall stopped both already, and stopping
-	// what is stopped costs nothing.
-	stopReconcileLoop()
+	// is stopped while it runs. An uninstall stops both itself, so they are left
+	// to it: waiting here for what it waits for as well would add up to more
+	// than the shutdown is given.
+	if !uninstallBegun.Load() {
+		stopReconcileLoop()
 
-	logger.Info("Stopping all tunnels...", logid.ShutdownStoppingTunnels.Field())
-	manager.StopAllTunnels()
+		logger.Info("Stopping all tunnels...", logid.ShutdownStoppingTunnels.Field())
+		manager.StopAllTunnels()
+	}
+
+	// Asked last, so that an uninstall whose request was still arriving when
+	// the shutdown began is waited for as well.
+	waitForUninstall(logger, &uninstallBegun, uninstalled, uninstallDeadline)
 
 	// The restart comes last of all. Everything above it is what a signal does
 	// too, and every one of those steps is one the image that replaces this
@@ -3255,6 +3284,53 @@ func serve() bool {
 	}
 
 	return uninstalledEnd
+}
+
+// waitForUninstall holds the shutdown until an uninstall that is under way has
+// ended, and answers whether nothing of one is left undone.
+//
+// The uninstall runs on the goroutine of its request. A process that ended
+// under it would leave the database, the key and the service registration
+// behind, after the password was given for removing them, and end with the
+// status the service manager is told to leave down. What is waited for is the
+// channel the uninstall ends the process through, which it closes once its
+// answer has had the time to reach the browser.
+//
+// The uninstall waits for nothing the shutdown does, so the two cannot hold
+// each other up. The wait ends at deadline all the same, because whoever asked
+// for the stop kills the process at some point, and the line written here is
+// then the only word of what was left.
+func waitForUninstall(logger *zap.Logger, begun *atomic.Bool, ended <-chan struct{}, deadline time.Time) bool {
+	if !begun.Load() {
+		return true
+	}
+
+	select {
+	case <-ended:
+		return true
+	default:
+	}
+
+	left := time.Until(deadline)
+
+	logger.Info("an uninstall is under way, so the shutdown waits for it to end",
+		logid.ShutdownUninstallWaiting.Field(),
+		zap.Duration("at_most", left))
+
+	timer := time.NewTimer(left)
+	defer timer.Stop()
+
+	select {
+	case <-ended:
+		return true
+	case <-timer.C:
+	}
+
+	logger.Error("the uninstall did not end within the time a shutdown is given, so this process ends "+
+		"with it unfinished. Files of the installation and its service registration may be left",
+		logid.ShutdownUninstallTimedOut.Field())
+
+	return false
 }
 
 // endOfShutdown says what follows the ordered shutdown: whether this program

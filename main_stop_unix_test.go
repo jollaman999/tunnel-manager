@@ -128,6 +128,93 @@ func TestAStopDuringTheShutdownOfARestartEndsTheProcess(t *testing.T) {
 	}
 }
 
+// slowSystemctl puts a systemctl ahead of the one of this machine for the
+// programs the test starts. It takes the given number of seconds over every
+// call, leaves the file it answers the name of once it has been called, and
+// says the service is a process that is none of theirs, so nothing of a service
+// registered here is reached.
+func slowSystemctl(t *testing.T, seconds int) string {
+	t.Helper()
+
+	info, err := os.Stat("/run/systemd/system")
+	if err != nil || !info.IsDir() {
+		t.Skip("this system was not booted with systemd, so the uninstall asks no systemctl")
+	}
+
+	dir := t.TempDir()
+	called := filepath.Join(dir, "called")
+	script := fmt.Sprintf("#!/bin/sh\n: > '%s'\nsleep %d\necho 1\n", called, seconds)
+
+	err = os.WriteFile(filepath.Join(dir, "systemctl"), []byte(script), 0o700)
+	if err != nil {
+		t.Fatalf("failed to write the systemctl of the test: %v", err)
+	}
+
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	return called
+}
+
+// TestAStopDuringAnUninstallWaitsForIt is a stop that arrives while the
+// uninstall is still at work, for longer than the API server is given to
+// drain. Ended there, the process would leave whatever the uninstall had not
+// come to yet, and the browser that asked for it without an answer.
+func TestAStopDuringAnUninstallWaitsForIt(t *testing.T) {
+	called := slowSystemctl(t, int(shutdownTimeout/time.Second)+3)
+
+	run, databaseFile, client, base, csrf := signedInServe(t)
+
+	type answer struct {
+		status int
+		body   []byte
+		err    error
+	}
+
+	answered := make(chan answer, 1)
+
+	go func() {
+		status, body, err := postToServe(client, "http://"+base+"/api/uninstall", csrf,
+			map[string]string{"password": uninstallTestPassword})
+		answered <- answer{status: status, body: body, err: err}
+	}()
+
+	if !waitUntil(func() bool {
+		_, err := os.Stat(called)
+
+		return err == nil
+	}) {
+		t.Fatal("the uninstall never came to the service")
+	}
+
+	err := run.cmd.Process.Signal(syscall.SIGTERM)
+	if err != nil {
+		t.Fatalf("failed to send the signal: %v", err)
+	}
+
+	got := <-answered
+
+	waitForTheEnd(t, run)
+
+	console := run.console.String()
+
+	if got.err != nil || got.status != http.StatusOK {
+		t.Fatalf("the uninstall the stop arrived in was answered %d: %s (%v); the console:\n%s",
+			got.status, got.body, got.err, console)
+	}
+
+	if !strings.Contains(console, `"log_id":"uninstall.not_a_service"`) {
+		t.Fatalf("the process ended before the uninstall was through; the console:\n%s", console)
+	}
+
+	if strings.Contains(console, `"log_id":"`+string(logid.ApiServerShutdownFailed)+`"`) {
+		t.Fatalf("waiting for the uninstall was reported as a failure; the console:\n%s", console)
+	}
+
+	if _, err := os.Stat(databaseFile); !os.IsNotExist(err) {
+		t.Fatalf("the database is still there after the uninstall: %v", err)
+	}
+}
+
 // TestAStopIsSeenOnceTheShutdownIsOver holds stopAskedMeanwhile to seeing a
 // signal that arrived before it was called, every time: what signal.Stop
 // promises is that a signal on its way is in the channel once it returns.

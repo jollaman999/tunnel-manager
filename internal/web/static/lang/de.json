@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "Signal empfangen, es wird heruntergefahren...",
   "log.shutdown.stop_during_restart.text": "Während des Herunterfahrens für den Neustart wurde ein Stopp verlangt, daher endet das Programm, ohne erneut zu laufen.",
   "log.shutdown.stopping_tunnels.text": "Alle Tunnel werden gestoppt...",
+  "log.shutdown.uninstall_timed_out.text": "Die Deinstallation wurde in der für das Herunterfahren vorgesehenen Zeit nicht fertig, daher endet das Programm mit ihr unvollendet. Dateien der Installation und der Diensteintrag können noch da sein.",
+  "log.shutdown.uninstall_waiting.text": "Eine Deinstallation läuft, das Herunterfahren wartet daher auf ihr Ende.",
   "log.shutdown.uninstalled.text": "tunnel-manager wurde deinstalliert, es wird heruntergefahren...",
   "log.startup.dev_build.text": "dieser Build prüft die Signatur einer Veröffentlichung nicht",
   "log.startup.files_narrow_failed.text": "die Dateien, die tunnel-manager ablegt, konnten nicht auf ihren Besitzer, SYSTEM und Administrators eingeschränkt werden, andere Konten können sie womöglich lesen (dir={dir}, paths={paths})",

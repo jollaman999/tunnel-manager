@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "Signal reçu, arrêt en cours...",
   "log.shutdown.stop_during_restart.text": "Un arrêt a été demandé pendant l'arrêt qui précède le redémarrage, le programme se termine donc sans être relancé.",
   "log.shutdown.stopping_tunnels.text": "Arrêt de tous les tunnels...",
+  "log.shutdown.uninstall_timed_out.text": "La désinstallation ne s'est pas terminée dans le temps accordé à l'arrêt, le programme se termine donc en la laissant inachevée. Des fichiers de l'installation et l'enregistrement du service peuvent rester.",
+  "log.shutdown.uninstall_waiting.text": "Une désinstallation est en cours, l'arrêt attend donc qu'elle se termine.",
   "log.shutdown.uninstalled.text": "tunnel-manager a été désinstallé, arrêt en cours...",
   "log.startup.dev_build.text": "cette compilation ne vérifie pas la signature d'une version",
   "log.startup.files_narrow_failed.text": "échec de la restriction des fichiers que tunnel-manager garde à leur propriétaire, SYSTEM et Administrators, d'autres comptes peuvent donc peut-être les lire (dir={dir}, paths={paths})",

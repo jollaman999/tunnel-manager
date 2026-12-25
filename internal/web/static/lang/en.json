@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "Received signal, shutting down...",
   "log.shutdown.stop_during_restart.text": "A stop was asked for while the restart was shutting down, so the program ends without being run again.",
   "log.shutdown.stopping_tunnels.text": "Stopping all tunnels...",
+  "log.shutdown.uninstall_timed_out.text": "The uninstall did not end within the time a shutdown is given, so the program ends with it unfinished. Files of the installation and its service registration may be left.",
+  "log.shutdown.uninstall_waiting.text": "An uninstall is under way, so the shutdown waits for it to end.",
   "log.shutdown.uninstalled.text": "tunnel-manager was uninstalled, shutting down...",
   "log.startup.dev_build.text": "this build does not check the signature of a release",
   "log.startup.files_narrow_failed.text": "failed to narrow the files tunnel-manager keeps to their owner, SYSTEM and Administrators, so other accounts may be able to read them (dir={dir}, paths={paths})",

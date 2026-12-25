@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "시그널을 받아서 종료합니다...",
   "log.shutdown.stop_during_restart.text": "재시작하려고 종료하는 중에 정지 요청이 들어와서, 다시 실행하지 않고 끝냅니다.",
   "log.shutdown.stopping_tunnels.text": "터널을 전부 멈춥니다...",
+  "log.shutdown.uninstall_timed_out.text": "제거가 종료에 주어진 시간 안에 끝나지 않아, 마치지 못한 채 프로그램을 끝냅니다. 설치된 파일과 서비스 등록이 남아 있을 수 있습니다.",
+  "log.shutdown.uninstall_waiting.text": "제거가 진행 중이라, 끝날 때까지 종료를 미룹니다.",
   "log.shutdown.uninstalled.text": "tunnel-manager 를 제거해서 종료합니다...",
   "log.startup.dev_build.text": "이 빌드는 릴리즈의 서명을 확인하지 않습니다",
   "log.startup.files_narrow_failed.text": "tunnel-manager 가 쓰는 파일을 소유자·SYSTEM·Administrators 만 읽을 수 있게 좁히지 못해서 다른 계정이 읽을 수 있을 수 있습니다 (dir={dir}, paths={paths})",

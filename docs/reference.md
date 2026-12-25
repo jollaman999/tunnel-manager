@@ -2736,6 +2736,18 @@ An uninstall pressed in the seconds a restart waits before it goes takes the
 place of the restart: the process ends as an uninstall ends and does not run the
 program again.
 
+**A stop waits for an uninstall that is under way.** Where the process is asked
+to stop, or a restart asked for earlier begins, while the uninstall is taking the
+tunnels down or removing files, the process ends once the uninstall is over and
+its answer has been written. It waits for up to 75 seconds from the stop, which is
+under the 90 seconds the systemd unit gives a stop. Past that it writes
+`shutdown.uninstall_timed_out` to the log and ends with what is left still there.
+For a service `-install` registered, `-uninstall -purge` removes it, with `-db`
+naming the database where the service entry is gone already; what a process
+started by hand left is deleted by hand. Whatever kills the process sooner cuts
+the uninstall off all the same: `docker stop` does so after 10 seconds unless it
+is given a longer `-t`.
+
 ```bash
 curl -s -b cookies.txt -X POST "$BASE/api/uninstall" \
   -H 'Content-Type: application/json' \

@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "收到信号，正在关闭……",
   "log.shutdown.stop_during_restart.text": "为重启而关闭的过程中收到了停止请求，因此程序直接结束，不再重新运行。",
   "log.shutdown.stopping_tunnels.text": "正在停止所有隧道……",
+  "log.shutdown.uninstall_timed_out.text": "卸载没有在关闭允许的时间内结束，因此程序在卸载未完成的情况下退出。安装的文件和服务注册可能还在。",
+  "log.shutdown.uninstall_waiting.text": "卸载正在进行，因此关闭会等它结束。",
   "log.shutdown.uninstalled.text": "tunnel-manager 已卸载，正在关闭……",
   "log.startup.dev_build.text": "此构建不校验发布的签名",
   "log.startup.files_narrow_failed.text": "未能把 tunnel-manager 保存的文件收窄为只有所有者、SYSTEM 和 Administrators 可读，其他账户可能仍读得到 (dir={dir}, paths={paths})",

@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "सिग्नल मिला, बंद हो रहा है...",
   "log.shutdown.stop_during_restart.text": "रीस्टार्ट के लिए बंद होते समय रोकने का अनुरोध आया, इसलिए प्रोग्राम दोबारा चलाए बिना समाप्त हो रहा है।",
   "log.shutdown.stopping_tunnels.text": "सभी टनल रोके जा रहे हैं...",
+  "log.shutdown.uninstall_timed_out.text": "बंद होने के लिए तय समय में अनइंस्टॉल पूरा नहीं हुआ, इसलिए प्रोग्राम उसे अधूरा छोड़कर समाप्त हो रहा है। इंस्टॉलेशन की फ़ाइलें और सर्विस का रजिस्ट्रेशन बचे हो सकते हैं।",
+  "log.shutdown.uninstall_waiting.text": "अनइंस्टॉल चल रहा है, इसलिए बंद होने से पहले उसके पूरा होने का इंतज़ार हो रहा है।",
   "log.shutdown.uninstalled.text": "tunnel-manager अनइंस्टॉल हो गया, बंद हो रहा है...",
   "log.startup.dev_build.text": "यह बिल्ड रिलीज़ के हस्ताक्षर की जाँच नहीं करता",
   "log.startup.files_narrow_failed.text": "tunnel-manager जो फ़ाइलें रखता है, उन्हें उनके मालिक, SYSTEM और Administrators तक सीमित नहीं किया जा सका, इसलिए दूसरे खाते शायद उन्हें पढ़ सकते हैं (dir={dir}, paths={paths})",

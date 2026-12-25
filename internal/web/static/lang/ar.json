@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "وصلت إشارة، وجارٍ الإيقاف...",
   "log.shutdown.stop_during_restart.text": "طُلب الإيقاف أثناء الإغلاق من أجل إعادة التشغيل، لذلك ينتهي البرنامج دون تشغيله من جديد.",
   "log.shutdown.stopping_tunnels.text": "جارٍ إيقاف كل الأنفاق...",
+  "log.shutdown.uninstall_timed_out.text": "لم تنتهِ إزالة التثبيت ضمن الوقت المتاح للإيقاف، لذلك ينتهي البرنامج قبل اكتمالها. قد تبقى ملفات من التثبيت وتسجيل الخدمة.",
+  "log.shutdown.uninstall_waiting.text": "إزالة التثبيت جارية، لذلك ينتظر الإيقاف انتهاءها.",
   "log.shutdown.uninstalled.text": "أُزيل تثبيت tunnel-manager، وجارٍ الإيقاف...",
   "log.startup.dev_build.text": "هذا البناء لا يتحقّق من توقيع الإصدار",
   "log.startup.files_narrow_failed.text": "تعذّر حصر الملفات التي يحفظها tunnel-manager في مالكها وSYSTEM وAdministrators، لذا قد تتمكن حسابات أخرى من قراءتها (dir={dir}, paths={paths})",

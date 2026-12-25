@@ -334,6 +334,8 @@ const (
 	ShutdownRestartAsked      ID = "shutdown.restart_asked"
 	ShutdownStopDuringRestart ID = "shutdown.stop_during_restart"
 	ShutdownStoppingTunnels   ID = "shutdown.stopping_tunnels"
+	ShutdownUninstallWaiting  ID = "shutdown.uninstall_waiting"
+	ShutdownUninstallTimedOut ID = "shutdown.uninstall_timed_out"
 	ShutdownExiting           ID = "shutdown.exiting"
 )
 

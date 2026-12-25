@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "シグナルを受け取ったので、終了処理をします...",
   "log.shutdown.stop_during_restart.text": "再起動のための終了処理中に停止が要求されたので、プログラムを再実行せずに終了します。",
   "log.shutdown.stopping_tunnels.text": "すべてのトンネルを停止します...",
+  "log.shutdown.uninstall_timed_out.text": "アンインストールが終了処理に与えられた時間内に終わらなかったので、途中のままプログラムを終了します。インストールしたファイルとサービスの登録が残っている可能性があります。",
+  "log.shutdown.uninstall_waiting.text": "アンインストールの途中なので、終わるまで終了処理を待ちます。",
   "log.shutdown.uninstalled.text": "tunnel-manager がアンインストールされたので、終了処理をします...",
   "log.startup.dev_build.text": "このビルドはリリースの署名を確認しません",
   "log.startup.files_narrow_failed.text": "tunnel-manager が置いているファイルを所有者・SYSTEM・Administrators だけが読めるように絞れなかったため、他のアカウントが読める可能性があります (dir={dir}, paths={paths})",

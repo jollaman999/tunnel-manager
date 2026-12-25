@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "Đã nhận tín hiệu, đang tắt...",
   "log.shutdown.stop_during_restart.text": "Có yêu cầu dừng trong lúc đang tắt để khởi động lại, nên chương trình kết thúc mà không chạy lại.",
   "log.shutdown.stopping_tunnels.text": "Đang dừng mọi tunnel...",
+  "log.shutdown.uninstall_timed_out.text": "Việc gỡ cài đặt không xong trong thời gian dành cho việc tắt, nên chương trình kết thúc khi chưa gỡ xong. Tệp của bản cài đặt và đăng ký dịch vụ có thể còn lại.",
+  "log.shutdown.uninstall_waiting.text": "Đang gỡ cài đặt, nên việc tắt sẽ chờ cho đến khi gỡ xong.",
   "log.shutdown.uninstalled.text": "tunnel-manager đã được gỡ cài đặt, đang tắt...",
   "log.startup.dev_build.text": "bản dựng này không kiểm tra chữ ký của bản phát hành",
   "log.startup.files_narrow_failed.text": "không thu hẹp được các tệp mà tunnel-manager giữ chỉ còn chủ sở hữu, SYSTEM và Administrators, nên các tài khoản khác có thể vẫn đọc được (dir={dir}, paths={paths})",

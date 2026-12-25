@@ -5,7 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/jollaman999/tunnel-manager/internal/logid"
+	"github.com/jollaman999/tunnel-manager/internal/tunnel"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // reexecRoundEnv is how the helper below knows which time around it is running.
@@ -147,5 +155,96 @@ func TestAnUninstallDecidesHowTheShutdownEnds(t *testing.T) {
 					runAgain, uninstalled, c.runAgain, c.uninstalled)
 			}
 		})
+	}
+}
+
+// TestTheShutdownWaitsForAnUninstallUpToItsLimit drives the wait with an
+// uninstall that ends, one that never does and none at all.
+func TestTheShutdownWaitsForAnUninstallUpToItsLimit(t *testing.T) {
+	const (
+		short = 200 * time.Millisecond
+		long  = time.Minute
+	)
+
+	cases := []struct {
+		name     string
+		begun    bool
+		endAfter time.Duration
+		limit    time.Duration
+		over     bool
+		atLeast  time.Duration
+		logged   []logid.ID
+	}{
+		{name: "no uninstall", endAfter: -1, limit: long, over: true},
+		{name: "one that ended already", begun: true, limit: long, over: true},
+		{name: "one that ends in time", begun: true, endAfter: short, limit: long, over: true, atLeast: short,
+			logged: []logid.ID{logid.ShutdownUninstallWaiting}},
+		{name: "one that does not end", begun: true, endAfter: -1, limit: short, atLeast: short,
+			logged: []logid.ID{logid.ShutdownUninstallWaiting, logid.ShutdownUninstallTimedOut}},
+		{name: "one found with no time left", begun: true, endAfter: -1, limit: -short,
+			logged: []logid.ID{logid.ShutdownUninstallWaiting, logid.ShutdownUninstallTimedOut}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.DebugLevel)
+
+			var begun atomic.Bool
+
+			begun.Store(c.begun)
+
+			ended := make(chan struct{})
+
+			began := time.Now()
+
+			switch {
+			case c.endAfter == 0:
+				close(ended)
+			case c.endAfter > 0:
+				time.AfterFunc(c.endAfter, func() { close(ended) })
+			}
+
+			over := waitForUninstall(zap.New(core), &begun, ended, began.Add(c.limit))
+			took := time.Since(began)
+
+			if over != c.over {
+				t.Errorf("the wait answered %v, want %v", over, c.over)
+			}
+
+			if took < c.atLeast || took > long/2 {
+				t.Errorf("the wait took %s, want at least %s and far less than %s", took, c.atLeast, long)
+			}
+
+			var ids []logid.ID
+
+			for _, entry := range logs.All() {
+				id, _ := entry.ContextMap()[logid.FieldKey].(string)
+				ids = append(ids, logid.ID(id))
+			}
+
+			if fmt.Sprint(ids) != fmt.Sprint(c.logged) {
+				t.Errorf("the wait logged %v, want %v", ids, c.logged)
+			}
+		})
+	}
+}
+
+// TestTheShutdownLimitsFitTheStopTimeout holds the limits to each other: the
+// one for a shutdown with an uninstall under way covers what the uninstall and
+// an ordinary shutdown wait for, and stays under the TimeoutStopSec=90 of the
+// systemd unit.
+func TestTheShutdownLimitsFitTheStopTimeout(t *testing.T) {
+	const stopTimeout = 90 * time.Second
+
+	ordinary := shutdownTimeout + reconcileStopTimeout + tunnel.StartEndWaitLimit
+
+	if uninstallShutdownLimit <= ordinary {
+		t.Errorf("the limit with an uninstall is %s, which an ordinary shutdown of %s goes past",
+			uninstallShutdownLimit, ordinary)
+	}
+
+	if uninstallShutdownLimit > stopTimeout-10*time.Second {
+		t.Errorf("the limit with an uninstall is %s, which leaves too little of the %s systemd gives a stop",
+			uninstallShutdownLimit, stopTimeout)
 	}
 }

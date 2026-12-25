@@ -876,6 +876,8 @@
   "log.shutdown.signal_received.text": "Señal recibida, apagando...",
   "log.shutdown.stop_during_restart.text": "Se pidió una parada mientras se apagaba para el reinicio, así que el programa termina sin ejecutarse de nuevo.",
   "log.shutdown.stopping_tunnels.text": "Deteniendo todos los túneles...",
+  "log.shutdown.uninstall_timed_out.text": "La desinstalación no terminó en el tiempo que se da al apagado, así que el programa termina dejándola a medias. Pueden quedar archivos de la instalación y el registro del servicio.",
+  "log.shutdown.uninstall_waiting.text": "Hay una desinstalación en curso, así que el apagado espera a que termine.",
   "log.shutdown.uninstalled.text": "Se desinstaló tunnel-manager, apagando...",
   "log.startup.dev_build.text": "esta compilación no comprueba la firma de una versión",
   "log.startup.files_narrow_failed.text": "no se pudieron restringir los archivos que guarda tunnel-manager a su propietario, SYSTEM y Administrators, así que otras cuentas quizá puedan leerlos (dir={dir}, paths={paths})",
