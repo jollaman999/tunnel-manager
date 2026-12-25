@@ -2477,12 +2477,19 @@ async function approvePickedHostKeys(chosen, picked, refusals, button, close, pr
 
     const results = answer.hosts === null || answer.hosts === undefined ? [] : answer.hosts;
 
+    // What this press did, counted out of its own answer. refusals also holds
+    // the Hosts that were refused by a press before it and not sent again, and
+    // those say nothing about this one.
+    let approved = 0;
+
     for (const result of results) {
       const key = String(result.host_id);
 
       delete refusals[key];
 
       if (result.approved) {
+        approved += 1;
+
         // Approved, so it is no longer waiting: the row goes with the next
         // draw of the list, and the tick goes with it.
         delete picked[key];
@@ -2498,9 +2505,9 @@ async function approvePickedHostKeys(chosen, picked, refusals, button, close, pr
       refusals[key] = said === null ? String(result.error === undefined ? "" : result.error) : said;
     }
 
-    const approved = results.length - Object.keys(refusals).length;
+    const refused = results.length - approved;
 
-    if (Object.keys(refusals).length === 0) {
+    if (refused === 0) {
       setToast(function () {
         return t(plural(approved, "status.host-keys-approved-one.notice",
           "status.host-keys-approved-many.notice"), { count: approved });
@@ -2517,7 +2524,7 @@ async function approvePickedHostKeys(chosen, picked, refusals, button, close, pr
     await turnPage();
 
     showPanelProblem(problem, t("status.host-keys-refused.notice",
-      { approved: approved, refused: Object.keys(refusals).length }));
+      { approved: approved, refused: refused }));
   } finally {
     button.disabled = false;
   }
