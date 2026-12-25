@@ -90,6 +90,12 @@ type fakeSMTP struct {
 	implicitTLS bool
 	// offerSTARTTLS is whether EHLO names STARTTLS.
 	offerSTARTTLS bool
+	// refuseData is the reply to the end of the message in place of taking it,
+	// or empty for a server that takes it.
+	refuseData string
+	// hangUpOnQuit is a server that closes the connection on QUIT and says
+	// nothing.
+	hangUpOnQuit bool
 
 	mu       sync.Mutex
 	sessions []mailSession
@@ -315,9 +321,18 @@ func (s *fakeSMTP) serve(conn net.Conn) {
 				data.WriteString(body + "\n")
 			}
 
+			if s.refuseData != "" {
+				write(s.refuseData)
+				continue
+			}
+
 			session.data = data.String()
 			write("250 queued")
 		case "QUIT":
+			if s.hangUpOnQuit {
+				return
+			}
+
 			write("221 bye")
 			return
 		case "*":
@@ -594,5 +609,34 @@ func TestSTARTTLSThatIsNotOfferedIsAFailure(t *testing.T) {
 
 	if session := m.server.only(t); session.password != "" || session.from != "" {
 		t.Fatalf("the server was sent password=%q from=%q, want nothing", session.password, session.from)
+	}
+}
+
+// TestAMessageTheServerTookIsSent is a mail server that takes the message and
+// hangs up on QUIT without a word. The alert arrived, so it is not reported as
+// one that failed.
+func TestAMessageTheServerTookIsSent(t *testing.T) {
+	m := newMailTest(t, false, true, settings.SMTPSecurityStartTLS, settings.SMTPAuthPlain)
+	m.server.hangUpOnQuit = true
+
+	err := m.sender.Mail(context.Background(), m.config, downEvent())
+	if err != nil {
+		t.Errorf("a message the server took was reported as failed: %v", err)
+	}
+
+	checkDelivered(t, m.server.only(t))
+}
+
+// TestAMessageTheServerRefusesIsAFailure is the other side: the end of the
+// message is where a server says it will not take it, and that is still said
+// whatever becomes of QUIT.
+func TestAMessageTheServerRefusesIsAFailure(t *testing.T) {
+	m := newMailTest(t, false, true, settings.SMTPSecurityStartTLS, settings.SMTPAuthPlain)
+	m.server.refuseData = "554 refused as spam"
+	m.server.hangUpOnQuit = true
+
+	err := m.sender.Mail(context.Background(), m.config, downEvent())
+	if err == nil || !strings.Contains(err.Error(), "refused as spam") {
+		t.Errorf("a message the server refused came back as %v, want the refusal", err)
 	}
 }

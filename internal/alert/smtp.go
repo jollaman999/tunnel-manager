@@ -240,7 +240,14 @@ func (s *Sender) Mail(ctx context.Context, config SMTPConfig, event Event) (err 
 		return err
 	}
 
-	return client.Quit()
+	// The server took the message when it answered the end of it, so what comes
+	// of the goodbye says nothing about the alert. A server that hangs up in
+	// place of answering QUIT is common, and handing that back would report an
+	// alert that arrived as one that did not. The connection is closed on the
+	// way out either way.
+	_ = client.Quit()
+
+	return nil
 }
 
 // helloName is the name this program greets the server with. The host name of
