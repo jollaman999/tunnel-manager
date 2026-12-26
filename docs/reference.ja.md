@@ -4124,4 +4124,4 @@ Group=tunnel-manager
 
 ## ライセンス
 
-MIT License
+Apache License 2.0

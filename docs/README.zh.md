@@ -244,4 +244,4 @@ sudo ./tunnel-manager-linux-amd64 -install
 
 ## 许可证
 
-MIT License。见 [LICENSE](../LICENSE)。
+Copyright 2025-2026 jollaman999。Apache License 2.0。见 [LICENSE](../LICENSE)。

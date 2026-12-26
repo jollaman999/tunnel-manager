@@ -276,4 +276,4 @@ UI の中のマニュアルは、そのファイルの前半と同じことを�
 
 ## ライセンス
 
-MIT License。[LICENSE](../LICENSE) を参照してください。
+Copyright 2025-2026 jollaman999。Apache License 2.0。[LICENSE](../LICENSE) を参照してください。

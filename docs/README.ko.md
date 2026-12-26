@@ -264,4 +264,4 @@ UI 안의 매뉴얼은 그 문서의 앞부분과 같은 내용을 담고 있습
 
 ## 라이선스
 
-MIT License. [LICENSE](../LICENSE) 를 보십시오.
+Copyright 2025-2026 jollaman999. Apache License 2.0. [LICENSE](../LICENSE) 를 보십시오.

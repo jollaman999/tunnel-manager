@@ -303,4 +303,4 @@ cannot sign in yet.
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+Copyright 2025-2026 jollaman999. Apache License 2.0. See [LICENSE](LICENSE).

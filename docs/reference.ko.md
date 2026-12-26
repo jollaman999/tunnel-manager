@@ -3984,4 +3984,4 @@ root 로 도는 이미지로 돌아가려면 root 가 `10888` 소유 파일을 �
 
 ## 라이선스
 
-MIT License
+Apache License 2.0
