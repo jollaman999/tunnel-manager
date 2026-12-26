@@ -1,3 +1,27 @@
+# v5.3.7
+
+## Add/fix features:
+
+- **A plaintext connection to the HTTPS port no longer stays open after its redirect.** A request in the clear on the port is answered with a redirect to https, and the connection was then kept for as long as the client liked. Anybody who reaches the port could hold enough of them, without logging in, to use up the open files the API, the web UI and new SSH connections need. Such a connection is now closed after 10 seconds.
+- **Saving the Update tab no longer takes back other settings.** The card sent every setting as it was when the screen was opened, so a setting changed since from another tab or by somebody else went back to its old value. It now sends its own three.
+- **A command line with anything left over after the flags is refused with exit status 2.** `-uninstall -purge false` was read as `-purge` turned on with a `false` nobody looked at, which removes the data it was meant to keep, and `tunnel-manager install`, without the dash, started the server. The refusal says what was not read and that a value is written `-purge=false`.
+- **A stop that arrives while a restart is shutting down ends the program.** A SIGTERM in those seconds was lost and the program was run again.
+- **A stop waits for an uninstall that is under way.** With a tunnel slow to close, a stop or a restart that came during an uninstall ended the process after 10 seconds with the database left behind. The shutdown now waits for the uninstall for up to 75 seconds, and says so in the log as `shutdown.uninstall_waiting`, or as `shutdown.uninstall_timed_out` where that was not enough.
+- **An older answer no longer replaces a newer one on the screens.** On the Host and Service Port lists a search answered late put its rows under a search typed after it, and they stayed there. The status, the logs, the settings and the lists in the panels are held to the last read as well.
+- **`api_port` and a forward or a SOCKS5 proxy can no longer be stored on one port by two requests at the same moment.** The later one is answered 409, as it is when they come one after the other.
+- **Approving several host keys counts what that press approved.** After an earlier press with refusals it could say -1.
+- **An alert mail the server took is counted as sent** when the server hangs up in place of answering the goodbye.
+- **A token without the read scope that empties the log is not told where the log file is.**
+- **A database path with a `?` in it is refused.** SQLite reads what follows as options, so another file was opened, under the name in front of the `?` and readable by other accounts. `-install` refuses such a path as well.
+- **Every dependency is at its newest release**, libc 1.83.5 of the SQLite driver among them, and the image now runs on alpine:3.25.1, pinned by digest.
+
+## Notes:
+
+- **A service definition or a compose file written by hand that passes a word that is not a flag no longer starts.** The ones `-install` writes and the one of the image pass none.
+- **An installation started with a `?` in `-db` does not start on this version.** Its data is in the file named by what stands in front of the `?`, which the error names; start it with a path to that file under a name without one.
+- **A token without the read scope is answered a `POST /api/logs/clear` with no `data`**, and a failure of it with phrases under `path_code` and `reason_code` in place of the path and the reason.
+- **A stop during an uninstall can take up to 75 seconds.** `docker stop` kills the process after 10 unless it is given a longer `-t`.
+
 # v5.3.6
 
 ## Add/fix features:

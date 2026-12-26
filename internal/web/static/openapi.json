@@ -7,7 +7,7 @@
         "license": {
             "name": "Apache 2.0"
         },
-        "version": "5.3.6"
+        "version": "5.3.7"
     },
     "basePath": "/api",
     "paths": {
