@@ -232,7 +232,8 @@ func checkPlistPaths(plan Plan) error {
 // is once again enabled", so Start would fail to bootstrap it, and the state is
 // kept by launchd apart from the plist, which -uninstall removes and this
 // writes afresh. Enabling a job that was never disabled asks for the state it
-// was already in. (Read from the manual of launchctl and not run on a Mac.)
+// was already in. (An install after an uninstall on the Settings screen was
+// run on macOS 15 and 26.)
 func (launchdService) Register(plan Plan, existing *Installed) error {
 	err := checkPlistPaths(plan)
 	if err != nil {
@@ -460,7 +461,7 @@ func (launchdService) ServicePID() (int, error) {
 // is loaded out of launchd, which is what is wanted here: the process asking
 // is the job, and bootout would kill it before the answer it is in the middle
 // of was written. The exit that follows leaves it down through KeepAlive
-// (launchdPlist). (Read from the manual and not run on a Mac.)
+// (launchdPlist). (Run on macOS 15 and 26.)
 func (launchdService) DisableAtBoot() error {
 	return runLaunchctlFor(disableArgs())
 }
@@ -724,14 +725,15 @@ func launchctlPath() string {
 // down besides the uninstall is a stop by SIGTERM or SIGINT that did not come
 // from launchctl bootout, a kill of the process by hand: the shutdown it runs
 // ends with 0. The restart on the Settings screen does not exit, it replaces
-// the image of the same process. (How launchd reads SuccessfulExit is from
-// the launchd.plist manual and was not watched on a Mac.)
+// the image of the same process. (A process killed with SIGKILL was started
+// again and an uninstall on the Settings screen stayed down, on macOS 15 and
+// 26.)
 //
 // ExitTimeOut is the TimeoutStopSec=90 of the systemd unit. A stop closes every
 // tunnel first and waits for an uninstall that is under way, up to 75 seconds in
 // all, and launchd kills a job 20 seconds after it asked it to stop where the
-// plist does not say. (The 20 seconds are from the launchd.plist manual and were
-// not watched on a Mac.)
+// plist does not say. (The 20 seconds are from the launchd.plist manual. macOS 15
+// was watched giving the 90, and macOS 26 taking what is above 60 for 60.)
 //
 // RunAtLoad is what makes it come up when the machine boots, since the plist is
 // loaded then. The uninstall on the Settings screen turns that off through

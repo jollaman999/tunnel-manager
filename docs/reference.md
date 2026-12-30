@@ -2765,7 +2765,8 @@ For a service `-install` registered, `-uninstall -purge` removes it, with `-db`
 naming the database where the service entry is gone already; what a process
 started by hand left is deleted by hand. Whatever kills the process sooner cuts
 the uninstall off all the same: `docker stop` does so after 10 seconds unless it
-is given a longer `-t`.
+is given a longer `-t`, and macOS 26 after 60 seconds, whatever the service entry
+asks for.
 
 ```bash
 curl -s -b cookies.txt -X POST "$BASE/api/uninstall" \
