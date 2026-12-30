@@ -10222,13 +10222,23 @@ async function theInstallProblem() {
 // being replaced. So the bar is drawn as what it is, a wait with an end to it,
 // and the sentence beside it says as much.
 function drawUpdateStarted(filled) {
-  render(t("update.started.title"), [
+  overTheSettings(t("update.started.title"), [
     statusLine(t("update.started.notice"), "info"),
     element("p", t("update.started.text")),
     waitingBar(filled),
     element("p", t("update.started-waiting.text", { seconds: updateWaitLimitSec })),
     element("p", t("update.started-reload.text"))
   ]);
+}
+
+// overTheSettings puts up what stands in place of the settings while the service
+// is away. It is a draw of the settings screen like any other, so one that is
+// still reading, as the one after a save is, is dropped rather than drawn over
+// it once its answers are in.
+function overTheSettings(title, nodes) {
+  settingsDraws(async function () {
+    render(title, nodes);
+  });
 }
 
 // waitingBar is the bar itself.
@@ -13418,7 +13428,7 @@ function drawRestarting(answer, problem, newAddress, secondsLeft) {
     nodes.push(element("p", t("restart.stuck.text")));
   }
 
-  render(t("restart.screen.title"), nodes);
+  overTheSettings(t("restart.screen.title"), nodes);
 }
 
 // waitForTheService asks until the service answers again or until the limit is

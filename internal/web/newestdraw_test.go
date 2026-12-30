@@ -240,6 +240,32 @@ start("next"); hold(); await answer(3, 4);
 		"up 4", "put back abc", "next done")
 }
 
+// TestTheWaitForTheServiceIsNotDrawnOver presses a restart, or an install, while
+// the settings are still being read, as they are right after a save. The answer
+// to that read comes in over the screen that says the service is away, and has
+// to be dropped.
+func TestTheWaitForTheServiceIsNotDrawnOver(t *testing.T) {
+	settings := drawnScreens[4]
+
+	for name, draw := range map[string]string{
+		"restart":         `drawRestarting({ exit_in_sec: 1 }, "", null);`,
+		"another address": `drawRestarting({ exit_in_sec: 1 }, "", "https://localhost:8443/", 3);`,
+		"install":         `drawUpdateStarted(0);`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantLog(t, runDraws(t, screenSteps(settings.name, settings.draw, settings.path, settings.answer)+`
+restartOutcome = function () { return ""; };
+start("after the save"); hold();
+render = function () { log.push("the wait is up"); };
+`+draw+`
+render = function () { log.push("drawn over"); };
+await answer(0, 1);
+start("back"); hold(); await answer(1, 2);
+`), "the wait is up", "after the save done", "drawn over", "back done")
+		})
+	}
+}
+
 // TestAPanelStaysOnThePageTurnedToLast turns a list in a panel to its second
 // page and then to its third before the second has come back, and lets the
 // second come back last. The panel has to stay on the third page, with the
