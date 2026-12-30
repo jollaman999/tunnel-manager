@@ -174,6 +174,12 @@ type Installed struct {
 	// DatabaseFile is the -db argument the registration passes, empty when the
 	// registration passes none and the process would work out its own default.
 	DatabaseFile string
+	// CommandDatabase is the -db of the command line on the platforms that
+	// leave DatabaseFile to the running process, empty where it carries none.
+	// It is what the service opens when it is started, so an install falls back
+	// on it for a service that is stopped (fillDatabase). A removal does not:
+	// what it would take away with -purge is asked of the operator instead.
+	CommandDatabase string
 	// DefinitionPath is the file the registration itself lives in: the systemd
 	// unit, the LaunchDaemon plist. Windows keeps its registration in the
 	// registry rather than in a file, so there it is empty, and nothing above
@@ -738,15 +744,23 @@ func currentOrNone(svc service) (*Installed, error) {
 // is what the Windows backend answers, where -install always writes the path
 // into the command line and there is no way to read a process's open files.
 //
-// A failure is answered and not returned as an error: not knowing is an answer
-// the callers act on differently. An install refuses with it in the message, a
-// removal that keeps the data goes ahead without it, and only -purge stops.
+// A process that cannot be asked, which is the answer for a service that is
+// stopped, leaves the -db the registration passes: that is the file the next
+// start opens. Only where it passes none is the database not known.
+//
+// A failure is answered and not returned as an error, so that the install
+// refuses with it in the message.
 func fillDatabase(svc service, existing *Installed) error {
 	if existing == nil || existing.DatabaseFile != "" {
 		return nil
 	}
 
 	files, err := svc.OpenFiles()
+	if errors.Is(err, ErrOpenFilesUnknown) && existing.CommandDatabase != "" {
+		existing.DatabaseFile = existing.CommandDatabase
+
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1709,4 +1723,35 @@ func pathElements(path string) []string {
 	}
 
 	return elements
+}
+
+// commandDatabase is the path the arguments of a registered command line pass
+// to -db, empty where they pass none. A path that is not absolute is read as
+// none, since which file it names depends on the directory the service is
+// started in.
+func commandDatabase(arguments []string) string {
+	database := ""
+
+	for i, argument := range arguments {
+		name, value, joined := strings.Cut(argument, "=")
+		if name != "-db" && name != "--db" {
+			continue
+		}
+
+		if !joined {
+			if i+1 >= len(arguments) {
+				return ""
+			}
+
+			value = arguments[i+1]
+		}
+
+		database = value
+	}
+
+	if !filepath.IsAbs(database) {
+		return ""
+	}
+
+	return database
 }

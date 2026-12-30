@@ -802,6 +802,40 @@ func TestRefuseElsewhereWithoutARegisteredDatabase(t *testing.T) {
 	t.Logf("refused as it should: %v", err)
 }
 
+// TestAStoppedServiceIsInstalledOverByTheDatabaseItsCommandLineNames is a
+// service somebody stopped before the install: no process is left to ask, and
+// the registration still says which database the next start opens.
+func TestAStoppedServiceIsInstalledOverByTheDatabaseItsCommandLineNames(t *testing.T) {
+	// Absolute as this platform reads it.
+	dir := t.TempDir()
+	executable, database := filepath.Join(dir, "tunnel-manager"), filepath.Join(dir, "tunnel-manager.db")
+
+	plan := Plan{ExecutablePath: executable, DatabaseFile: database}
+	stopped := fmt.Errorf("%w: no process of it is running", ErrOpenFilesUnknown)
+
+	for _, c := range []struct {
+		name      string
+		arguments []string
+		refused   bool
+	}{
+		{"the same database", []string{"-db", database}, false},
+		{"the same database, joined", []string{"--db=" + database}, false},
+		{"another database", []string{"-db", filepath.Join(dir, "other.db")}, true},
+		{"no database", nil, true},
+		{"a relative one", []string{"-db", "tunnel-manager.db"}, true},
+		{"a -db with nothing after it", []string{"-db"}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			existing := &Installed{ExecutablePath: executable, CommandDatabase: commandDatabase(c.arguments)}
+
+			err := refuseElsewhere(plan, existing, fillDatabase(&fakeService{openFilesErr: stopped}, existing))
+			if (err != nil) != c.refused {
+				t.Errorf("the install answered %v, want it refused %v", err, c.refused)
+			}
+		})
+	}
+}
+
 // TestRefuseElsewhereNamesAnUnknownDatabaseInTheTable covers the same empty
 // value on the other message, the one for a registration that is at another
 // place altogether.

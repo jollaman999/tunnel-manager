@@ -159,15 +159,15 @@ func currentFrom(path string) (Installed, error) {
 		return Installed{}, fmt.Errorf("%s is there but the registration in it could not be read: %w", path, err)
 	}
 
-	// DatabaseFile is left empty on purpose. The -db of the ProgramArguments is
-	// not read any more: a plist may name no database at all - one written by
-	// hand, one from a release before -install existed - and then the arguments
-	// say nothing about the file the process actually opened, while a removal
-	// that believed them would report no data. It is the running process that
-	// is asked instead, through OpenFiles.
+	// DatabaseFile is left empty on purpose. A plist may name no database at
+	// all - one written by hand, one from a release before -install existed -
+	// and then the arguments say nothing about the file the process actually
+	// opened, while a removal that believed them would report no data. It is
+	// the running process that is asked instead, through OpenFiles.
 	return Installed{
-		ExecutablePath: arguments[0],
-		DefinitionPath: path,
+		ExecutablePath:  arguments[0],
+		CommandDatabase: commandDatabase(arguments[1:]),
+		DefinitionPath:  path,
 	}, nil
 }
 

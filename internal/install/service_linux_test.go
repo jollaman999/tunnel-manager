@@ -15,20 +15,18 @@ import (
 	"time"
 )
 
-// TestExecStartExecutable holds the reading of a registration to what systemctl
+// TestExecStartArguments holds the reading of a registration to what systemctl
 // on this machine actually answers.
 //
 // The first case is the output of the deployed service, copied as it was
-// printed. What is read out of it is the executable and nothing else: the -db
-// of the command line used to be read here too and is not any more, because a
-// unit does not have to carry one and the file the process actually opened is
-// asked of the process itself (see execStartExecutable and OpenFiles). The
-// cases that were here for the spellings of that flag went with it.
-func TestExecStartExecutable(t *testing.T) {
+// printed. What is read out of it is the executable and the -db, which is empty
+// for a unit that does not carry one (see execStartArguments and OpenFiles).
+func TestExecStartArguments(t *testing.T) {
 	cases := []struct {
 		name       string
 		value      string
 		executable string
+		database   string
 		fails      bool
 	}{
 		{
@@ -38,6 +36,7 @@ func TestExecStartExecutable(t *testing.T) {
 				"start_time=[Mon 2026-09-21 02:44:10 KST] ; stop_time=[n/a] ; pid=219825 ; " +
 				"code=(null) ; status=0/0 }",
 			executable: "/usr/local/bin/tunnel-manager",
+			database:   "/var/lib/tunnel-manager/tunnel-manager.db",
 		},
 		{
 			name:       "no -db at all",
@@ -49,6 +48,7 @@ func TestExecStartExecutable(t *testing.T) {
 			value: "{ path=/usr/local/bin/first ; argv[]=/usr/local/bin/first -db /first.db ; ignore_errors=no }\n" +
 				"{ path=/usr/local/bin/second ; argv[]=/usr/local/bin/second -db /second.db ; ignore_errors=no }",
 			executable: "/usr/local/bin/first",
+			database:   "/first.db",
 		},
 		{
 			name:  "nothing that looks like a command line",
@@ -64,11 +64,11 @@ func TestExecStartExecutable(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			executable, err := execStartExecutable(c.value)
+			arguments, err := execStartArguments(c.value)
 
 			if c.fails {
 				if err == nil {
-					t.Fatalf("execStartExecutable(%q) answered %q, want a failure", c.value, executable)
+					t.Fatalf("execStartArguments(%q) answered %q, want a failure", c.value, arguments)
 				}
 
 				t.Logf("refused as it should: %v", err)
@@ -77,11 +77,15 @@ func TestExecStartExecutable(t *testing.T) {
 			}
 
 			if err != nil {
-				t.Fatalf("execStartExecutable(%q) failed: %v", c.value, err)
+				t.Fatalf("execStartArguments(%q) failed: %v", c.value, err)
 			}
 
-			if executable != c.executable {
-				t.Errorf("executable is %q, want %q", executable, c.executable)
+			if arguments[0] != c.executable {
+				t.Errorf("executable is %q, want %q", arguments[0], c.executable)
+			}
+
+			if database := commandDatabase(arguments[1:]); database != c.database {
+				t.Errorf("the -db is read as %q, want %q", database, c.database)
 			}
 		})
 	}

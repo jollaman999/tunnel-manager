@@ -136,7 +136,7 @@ type systemd struct {
 //
 // There is no state file: the unit is the record of where the executable is and
 // systemctl show hands it back. Which database that executable opened is not
-// read from here - see execStartExecutable - and is left empty for the caller
+// read from here - see execStartArguments - and is left empty for the caller
 // to ask the running process about.
 func (s systemd) Current() (Installed, error) {
 	// FragmentPath is empty for a unit systemd has never been given a file for,
@@ -159,16 +159,17 @@ func (s systemd) Current() (Installed, error) {
 		return Installed{}, err
 	}
 
-	executable, err := execStartExecutable(execStart)
+	arguments, err := execStartArguments(execStart)
 	if err != nil {
 		return Installed{}, fmt.Errorf("the %s unit at %s is registered but what it starts could not be read: %w",
 			s.unit, fragment, err)
 	}
 
-	// DatabaseFile is left empty here on purpose. See execStartExecutable.
+	// DatabaseFile is left empty here on purpose. See execStartArguments.
 	return Installed{
-		ExecutablePath: executable,
-		DefinitionPath: fragment,
+		ExecutablePath:  arguments[0],
+		CommandDatabase: commandDatabase(arguments[1:]),
+		DefinitionPath:  fragment,
 	}, nil
 }
 
@@ -475,16 +476,17 @@ const execStartArgv = "argv[]="
 // ends the command line.
 const execStartSeparator = " ; "
 
-// execStartExecutable pulls the executable path out of that record.
+// execStartArguments pulls the command line out of that record, the executable
+// first.
 //
-// The -db of the command line is deliberately not read any more. A unit may
-// start this program without one - the unit an operator wrote by hand, the one
-// a distribution shipped - and then the command line says nothing about which
-// database the process actually opened, while an uninstall that believed it
-// would report no data at all. The database is asked of the running process
-// instead, through OpenFiles, which answers with the file it has open rather
-// than with what it was asked to open.
-func execStartExecutable(value string) (string, error) {
+// Its -db is not what a removal goes by. A unit may start this program without
+// one - the unit an operator wrote by hand, the one a distribution shipped -
+// and then the command line says nothing about which database the process
+// actually opened, while an uninstall that believed it would report no data at
+// all. The database is asked of the running process instead, through OpenFiles,
+// which answers with the file it has open rather than with what it was asked to
+// open.
+func execStartArguments(value string) ([]string, error) {
 	// Only the first line. A unit may carry several ExecStart lines and systemd
 	// answers with one record each; the first is the one this install writes,
 	// and guessing among the rest would be guessing.
@@ -495,7 +497,7 @@ func execStartExecutable(value string) (string, error) {
 
 	start := strings.Index(line, execStartArgv)
 	if start < 0 {
-		return "", fmt.Errorf("systemctl answered with no %s in %q", execStartArgv, value)
+		return nil, fmt.Errorf("systemctl answered with no %s in %q", execStartArgv, value)
 	}
 
 	argv := line[start+len(execStartArgv):]
@@ -505,10 +507,10 @@ func execStartExecutable(value string) (string, error) {
 
 	fields := strings.Fields(argv)
 	if len(fields) == 0 {
-		return "", fmt.Errorf("systemctl answered with an empty command line in %q", value)
+		return nil, fmt.Errorf("systemctl answered with an empty command line in %q", value)
 	}
 
-	return fields[0], nil
+	return fields, nil
 }
 
 // checkUnitPaths refuses paths that would not survive the round trip through
