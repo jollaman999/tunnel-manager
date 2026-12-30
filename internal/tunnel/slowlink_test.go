@@ -3,6 +3,7 @@ package tunnel
 import (
 	"io"
 	"net"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -290,6 +291,10 @@ func keepaliveInBackground(client *ssh.Client, timeout time.Duration) <-chan err
 // keeps sending, so the connection stays, and the reply that arrives once the
 // queue drains is taken as the answer.
 func TestKeepaliveBehindABulkTransferKeepsTheConnection(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the queue in front of the slow link is as long as the socket buffers of Linux let it get")
+	}
+
 	for _, direction := range []string{"upload", "download"} {
 		t.Run(direction, func(t *testing.T) {
 			server := startDirectSSHServer(t)
@@ -381,6 +386,10 @@ func TestKeepaliveOnADeadLinkGivesUpInTime(t *testing.T) {
 	})
 
 	t.Run("dying under a transfer", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("the queue in front of the slow link is as long as the socket buffers of Linux let it get")
+		}
+
 		server := startDirectSSHServer(t)
 		client, proxy := dialOverSlowLink(t, server.addr, slowLinkRate)
 

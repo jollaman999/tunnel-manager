@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -156,7 +157,7 @@ func TestATokenThatCannotReadIsToldWhatFailedAndNotWhere(t *testing.T) {
 	for _, token := range []string{"", reads} {
 		rec = s.send(http.MethodPost, mailPath, `{}`, token)
 		requireWholeReason(t, "a test of the stored mail server that may read", rec,
-			"connection refused", "127.0.0.1:"+mailPort)
+			refusedText(), "127.0.0.1:"+mailPort)
 	}
 
 	// A webhook that sends the post on to a port nothing listens on.
@@ -171,7 +172,7 @@ func TestATokenThatCannotReadIsToldWhatFailedAndNotWhere(t *testing.T) {
 	for _, token := range []string{"", reads} {
 		rec = s.send(http.MethodPost, webhookPath, `{}`, token)
 		requireWholeReason(t, "a test of a webhook that redirects, by one that may read", rec,
-			"connection refused", "127.0.0.1:"+movedPort)
+			refusedText(), "127.0.0.1:"+movedPort)
 	}
 
 	// A webhook whose certificate was not made for the name it is stored by.
@@ -189,10 +190,15 @@ func TestATokenThatCannotReadIsToldWhatFailedAndNotWhere(t *testing.T) {
 	requireKindOnlyReason(t, "a test of a webhook that speaks TLS", rec, alertReasonTLS,
 		"localhost", "example.com", tlsPort)
 
+	// Windows checks a certificate with its own verifier, which names no host.
+	shown := []string{"certificate", "localhost"}
+	if runtime.GOOS == "windows" {
+		shown = shown[:1]
+	}
+
 	for _, token := range []string{"", reads} {
 		rec = s.send(http.MethodPost, webhookPath, `{}`, token)
-		requireWholeReason(t, "a test of a webhook that speaks TLS, by one that may read", rec,
-			"certificate", "localhost")
+		requireWholeReason(t, "a test of a webhook that speaks TLS, by one that may read", rec, shown...)
 	}
 
 	// A webhook that answers with a status and words of its own after it.

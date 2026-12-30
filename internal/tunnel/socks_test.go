@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -303,7 +302,7 @@ func TestSocksClosesASourceThatIsNotAllowed(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatalf("a source that is not allowed was answered with %v", got)
 	}
-	if err != nil && !errors.Is(err, syscall.ECONNRESET) {
+	if err != nil && !errors.Is(err, acceptResetErrno) {
 		t.Fatalf("the connection of a source that is not allowed ended with %v, want it closed", err)
 	}
 	if len(f.server.targets()) != 0 {

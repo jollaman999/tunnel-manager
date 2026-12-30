@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -1237,7 +1236,7 @@ func dialRefused(t *testing.T, address string) time.Duration {
 	if len(got) != 0 {
 		t.Fatalf("a source that is not allowed was answered with %q", got)
 	}
-	if err != nil && !errors.Is(err, syscall.ECONNRESET) {
+	if err != nil && !errors.Is(err, acceptResetErrno) {
 		t.Fatalf("the connection of a source that is not allowed ended with %v, want it closed", err)
 	}
 

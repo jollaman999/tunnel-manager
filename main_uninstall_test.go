@@ -9,6 +9,7 @@ import (
 	"net/http/cookiejar"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -195,7 +196,8 @@ func waitForTheEnd(t *testing.T, run *serveRun) {
 // The lock is asked for once the answer to the uninstall is in, which is the
 // widest the gap between the look at the lock and the uninstall going on ever
 // gets. Once the process has ended the lock is free again, so that the
-// installation can be installed afresh.
+// installation can be installed afresh. On Windows it is free from the moment
+// the data directory goes, which a file held open in it would keep there.
 func TestAnInstallTypedAtATerminalIsRefusedBehindTheUninstall(t *testing.T) {
 	run, dataDir, status, body := uninstallOnServe(t, nil)
 	if status != http.StatusOK {
@@ -203,6 +205,13 @@ func TestAnInstallTypedAtATerminalIsRefusedBehindTheUninstall(t *testing.T) {
 	}
 
 	unlock, err := install.LockInstall(dataDir)
+	if err == nil && runtime.GOOS == "windows" {
+		unlock(false)
+		waitForTheEnd(t, run)
+
+		return
+	}
+
 	if err == nil {
 		unlock(false)
 

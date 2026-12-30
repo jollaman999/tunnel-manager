@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
-	"syscall"
 	"testing"
 	"time"
 
@@ -266,7 +265,7 @@ func TestTheLocalPortIsOpenWhileTheHostIsDialledAndClosedWhenItFails(t *testing.
 			if len(got) != 0 {
 				t.Fatalf("the client held while the Host was dialled was answered with %q", got)
 			}
-			if err != nil && !errors.Is(err, syscall.ECONNRESET) {
+			if err != nil && !errors.Is(err, acceptResetErrno) {
 				t.Fatalf("the client held while the Host was dialled ended with %v, want it closed", err)
 			}
 		})

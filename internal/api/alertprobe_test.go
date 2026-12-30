@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,6 +47,15 @@ func requireFailureReason(t *testing.T, what string, rec *httptest.ResponseRecor
 	}
 }
 
+// refusedText is what a dial to a port nothing listens on fails with here.
+func refusedText() string {
+	if runtime.GOOS == "windows" {
+		return "actively refused"
+	}
+
+	return "connection refused"
+}
+
 // TestATokenThatCannotReadDoesNotProbeWithAWebhookTest is the probe: a token
 // made with settings and not read named an address in the body of the webhook
 // test and was answered whether it was refused, spoke TLS with a certificate
@@ -63,7 +73,7 @@ func TestATokenThatCannotReadDoesNotProbeWithAWebhookTest(t *testing.T) {
 	settingsOnly := s.token(t, TokenScopeSettings)
 
 	rec := s.send(http.MethodPost, path, body, settingsOnly)
-	if strings.Contains(rec.Body.String(), "connection refused") {
+	if strings.Contains(rec.Body.String(), refusedText()) {
 		t.Errorf("a settings token was told %s", rec.Body.String())
 	}
 
@@ -87,10 +97,10 @@ func TestATokenThatCannotReadDoesNotProbeWithAWebhookTest(t *testing.T) {
 	}
 
 	rec = s.send(http.MethodPost, path, body, s.token(t, TokenScopeSettings, TokenScopeRead))
-	requireFailureReason(t, "a webhook test of a token that reads", rec, "connection refused")
+	requireFailureReason(t, "a webhook test of a token that reads", rec, refusedText())
 
 	rec = s.send(http.MethodPost, path, body, "")
-	requireFailureReason(t, "a webhook test of the session", rec, "connection refused")
+	requireFailureReason(t, "a webhook test of the session", rec, refusedText())
 
 	rec = s.send(http.MethodPost, path, `{"alert_webhook_url":`+jsonString(t, statusOnly.URL)+`}`, "")
 	requireFailureReason(t, "a webhook test of the session to a server that answers 418", rec, "418")
@@ -131,17 +141,17 @@ func TestATokenThatCannotReadDoesNotProbeWithAMailTest(t *testing.T) {
 	settingsOnly := s.token(t, TokenScopeSettings)
 
 	rec := s.send(http.MethodPost, path, body, settingsOnly)
-	if strings.Contains(rec.Body.String(), "connection refused") {
+	if strings.Contains(rec.Body.String(), refusedText()) {
 		t.Errorf("a settings token was told %s", rec.Body.String())
 	}
 
 	requireReadRefusal(t, "a mail test a settings token aimed", rec, http.MethodPost, path)
 
 	rec = s.send(http.MethodPost, path, body, s.token(t, TokenScopeSettings, TokenScopeRead))
-	requireFailureReason(t, "a mail test of a token that reads", rec, "connection refused")
+	requireFailureReason(t, "a mail test of a token that reads", rec, refusedText())
 
 	rec = s.send(http.MethodPost, path, body, "")
-	requireFailureReason(t, "a mail test of the session", rec, "connection refused")
+	requireFailureReason(t, "a mail test of the session", rec, refusedText())
 
 	// A mail server an operator stored, with no login.
 	s.store(t, func(st *settings.Settings) {
