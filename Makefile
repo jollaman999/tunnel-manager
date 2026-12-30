@@ -27,8 +27,15 @@ run: build
 # go.mod, so `go get -u ./...` run here does not reach into it and it is
 # updated separately. The generator and the Swagger UI pinned below are not
 # dependencies of either module and are moved by hand.
+#
+# modernc.org/libc is held at the version the go.mod of modernc.org/sqlite
+# names. The C of SQLite is translated against that one release of it, and the
+# driver is tested on no other, while `go get -u` on its own takes the newest
+# libc there is.
 update:
 	go get -u ./...
+	go get modernc.org/libc@$$(go list -m -f '{{.GoMod}}' modernc.org/sqlite | \
+		xargs awk '$$1 == "modernc.org/libc" {print $$2}')
 	go mod tidy
 	cd tools/demo && go get -u ./... && go mod tidy
 
