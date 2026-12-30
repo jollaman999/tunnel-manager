@@ -12,4 +12,6 @@ var (
 	errNetworkUnreachable error = syscall.ENETUNREACH
 	errTimedOut           error = syscall.ETIMEDOUT
 	errAddressInUse       error = syscall.EADDRINUSE
+	errAddressNotHere     error = syscall.EADDRNOTAVAIL
+	errFamilyNotHere      error = syscall.EAFNOSUPPORT
 )

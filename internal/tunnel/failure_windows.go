@@ -14,4 +14,6 @@ var (
 	errNetworkUnreachable error = windows.WSAENETUNREACH
 	errTimedOut           error = windows.WSAETIMEDOUT
 	errAddressInUse       error = windows.WSAEADDRINUSE
+	errAddressNotHere     error = windows.WSAEADDRNOTAVAIL
+	errFamilyNotHere      error = windows.WSAEAFNOSUPPORT
 )

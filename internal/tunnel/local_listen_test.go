@@ -57,10 +57,10 @@ func TestOpenEachAddressOpensOneHalfOnlyWhenTheOtherFamilyIsAbsent(t *testing.T)
 		errV6     error
 		wantReach string
 	}{
-		{"no IPv6, address not available", nil, syscall.EADDRNOTAVAIL, openReachV4},
-		{"no IPv6, family not supported", nil, syscall.EAFNOSUPPORT, openReachV4},
-		{"no IPv4, address not available", syscall.EADDRNOTAVAIL, nil, openReachV6},
-		{"no IPv4, family not supported", syscall.EAFNOSUPPORT, nil, openReachV6},
+		{"no IPv6, address not available", nil, errAddressNotHere, openReachV4},
+		{"no IPv6, family not supported", nil, errFamilyNotHere, openReachV4},
+		{"no IPv4, address not available", errAddressNotHere, nil, openReachV6},
+		{"no IPv4, family not supported", errFamilyNotHere, nil, openReachV6},
 	}
 
 	for _, c := range cases {
@@ -148,5 +148,25 @@ func TestOpenEachAddressOpensBoth(t *testing.T) {
 	}
 	if opened.refused != nil {
 		t.Fatalf("open_reach both kept a refusal %v, want none", opened.refused)
+	}
+}
+
+// TestAnAddressThisMachineDoesNotHaveIsReadAsAFamilyItDoesNotCarry is what ::1
+// is refused with where IPv6 is off, by an address set aside for documentation:
+// the errno is the one the system gives, which on Windows is not the one
+// syscall names.
+func TestAnAddressThisMachineDoesNotHaveIsReadAsAFamilyItDoesNotCarry(t *testing.T) {
+	for network, address := range map[string]string{"tcp4": "203.0.113.1:0", "tcp6": "[2001:db8::1]:0"} {
+		listener, err := net.Listen(network, address)
+		if err == nil {
+			_ = listener.Close()
+			t.Logf("%s is an address of this machine, a container network among them", address)
+
+			continue
+		}
+
+		if !familyUnavailable(err) {
+			t.Errorf("the refusal of %s is not read as an address that is not here: %v", address, err)
+		}
 	}
 }

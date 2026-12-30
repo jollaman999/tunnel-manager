@@ -3,7 +3,6 @@ package tunnel
 import (
 	"errors"
 	"net"
-	"syscall"
 )
 
 // openEachAddress opens the local port on both addresses of the pair, each
@@ -49,9 +48,7 @@ func openEachAddress(pair localPair, listen func(network string, address *net.TC
 // address family it does not carry: EADDRNOTAVAIL where the address cannot be
 // assigned, which is ::1 or [::] on a machine without IPv6, and EAFNOSUPPORT
 // where a socket of the family cannot be made at all. Those are the only
-// refusals openEachAddress opens the port on the other family alone over. The
-// values are the Winsock ones as well on Windows, where x/sys maps WSAEADDRNOTAVAIL
-// and WSAEAFNOSUPPORT onto them.
+// refusals openEachAddress opens the port on the other family alone over.
 func familyUnavailable(err error) bool {
-	return errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EAFNOSUPPORT)
+	return errors.Is(err, errAddressNotHere) || errors.Is(err, errFamilyNotHere)
 }
