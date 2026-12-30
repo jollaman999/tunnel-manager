@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -234,6 +235,58 @@ func TestAWebhookFailureDoesNotNameTheAddress(t *testing.T) {
 				if strings.Contains(line, webhookToken) {
 					t.Errorf("Send logged the token: %s", line)
 				}
+			}
+		})
+	}
+}
+
+// TestARedirectThatDropsTheAlertIsAFailure is a webhook that was moved. A 301,
+// a 302 and a 303 are followed with a GET that carries nothing, and the server
+// at the end of it answers 200 all the same, so nobody was told and it must not
+// read as posted. A 307 and a 308 carry the alert on.
+func TestARedirectThatDropsTheAlertIsAFailure(t *testing.T) {
+	for status, carried := range map[int]bool{
+		http.StatusMovedPermanently:  false,
+		http.StatusFound:             false,
+		http.StatusSeeOther:          false,
+		http.StatusTemporaryRedirect: true,
+		http.StatusPermanentRedirect: true,
+	} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			var got []string
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/"+webhookToken {
+					http.Redirect(w, r, "/"+webhookToken, status)
+					return
+				}
+
+				body, _ := io.ReadAll(r.Body)
+				got = append(got, r.Method+" "+string(body))
+			}))
+			defer server.Close()
+
+			err := NewSender(zap.NewNop(), nil).Webhook(context.Background(), server.URL+"/old", Event{Event: EventTest})
+
+			if carried {
+				if err != nil || len(got) != 1 || !strings.HasPrefix(got[0], "POST {") {
+					t.Fatalf("got %v and the server was sent %q, want the alert", err, got)
+				}
+
+				return
+			}
+
+			if err == nil || !strings.Contains(err.Error(), strconv.Itoa(status)) {
+				t.Fatalf("got %v, want a failure naming the status", err)
+			}
+			if strings.Contains(err.Error(), webhookToken) {
+				t.Errorf("the failure names the address: %v", err)
+			}
+			if failure := FailureOf(err); failure != (Failure{Kind: FailureStatus, Status: status}) {
+				t.Errorf("the failure was sorted as %+v", failure)
+			}
+			if len(got) != 0 {
+				t.Errorf("the server at the end was sent %q", got)
 			}
 		})
 	}

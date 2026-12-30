@@ -1665,7 +1665,8 @@ curl -s -b cookies.txt -X PUT "$BASE/api/settings" \
 `up`。告警关闭期间开始的断开，从开启告警那一刻起计算。
 
 **webhook 收到的是这段 JSON**，以 `Content-Type: application/json` POST。2xx 以外的响应算失败，
-每次 POST 给 10 秒，不重发，失败记入日志。
+每次 POST 给 10 秒，不重发，失败记入日志。`307` 和 `308` 会跟随。`301`、`302` 和 `303`
+算失败，因为随后发出的是不带告警的 `GET`：请把它指向的地址存为 webhook。
 
 ```json
 {

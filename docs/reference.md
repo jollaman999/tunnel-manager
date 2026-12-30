@@ -2226,7 +2226,9 @@ they are turned on.
 
 **The webhook is posted this JSON**, with `Content-Type: application/json`.
 An answer outside 2xx is a failure, the post is given 10 seconds, and nothing
-is sent again; the failure goes to the log.
+is sent again; the failure goes to the log. A `307` or a `308` is followed. A
+`301`, a `302` or a `303` is a failure, since what follows it is a `GET` without
+the alert: store the address it leads to.
 
 ```json
 {

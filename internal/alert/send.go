@@ -114,6 +114,14 @@ func NewSender(logger *zap.Logger, cipher *crypto.Cipher) *Sender {
 					return fmt.Errorf("stopped after %d redirects", maxWebhookRedirects)
 				}
 
+				// A 301, a 302 and a 303 are followed with a GET and no body
+				// (net/http, redirectBehavior). The alert is not in it, and a
+				// server that answers that with a 200 would have it counted
+				// as posted.
+				if req.Method != http.MethodPost {
+					return redirectWithoutAlert(req.Response)
+				}
+
 				return nil
 			},
 		},
@@ -208,6 +216,14 @@ func (s *Sender) Webhook(ctx context.Context, url string, event Event) error {
 // among them, and the path and the query of a webhook address are where its
 // token is. What was done and why it failed are kept.
 func webhookError(err error) error {
+// redirectWithoutAlert is the failure of a redirect that would be followed
+// without the alert. The address it leads to is left out, for the reason
+// webhookError leaves out the one of the webhook.
+func redirectWithoutAlert(resp *http.Response) error {
+	return fmt.Errorf("%w, a redirect that does not carry the alert on. "+
+		"Store the address it leads to as the webhook", &statusError{code: resp.StatusCode, status: resp.Status})
+}
+
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
 		return fmt.Errorf("%s to the webhook: %w", urlErr.Op, urlErr.Err)
