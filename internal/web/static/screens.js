@@ -4373,6 +4373,17 @@ function jumpSSHCommand(target, hops) {
   return command + " " + (target.user === "" ? "" : target.user + "@") + target.address;
 }
 
+// jumpCommandPlain says whether every user name in that command is one a shell
+// and ssh read as it is written. A user name is whatever whoever registered the
+// Host wrote, an API token among them, and a name with a semicolon or a leading
+// dash in it would be a command or an option in the terminal the command is
+// pasted into. Such a command is shown and has no copy button.
+function jumpCommandPlain(target, hops) {
+  return hops.concat([target]).every(function (host) {
+    return host.user === "" || /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_.@\\+-]*$/u.test(host.user);
+  });
+}
+
 // openJumpRoute is the panel a jump route is set in: the Hosts to pass through,
 // the route from this machine to the target, and the way the tunnels of the
 // target run along it. What is changed here is a draft until Save, and Save
@@ -5161,15 +5172,16 @@ async function openJumpRoute(spec) {
 
     summary.textContent = "";
 
-    const command = jumpSSHCommand(target, draft.map(function (id) {
+    const hops = draft.map(function (id) {
       return jumpHostOf(cache, id);
-    }));
+    });
+    const command = jumpSSHCommand(target, hops);
     const code = element("code", command);
 
     code.dir = "ltr";
     summary.appendChild(code);
 
-    const copy = copyButton(command, t("hosts.jump-copy-command.aria"));
+    const copy = jumpCommandPlain(target, hops) ? copyButton(command, t("hosts.jump-copy-command.aria")) : null;
 
     if (copy !== null) {
       summary.appendChild(copy);
