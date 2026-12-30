@@ -115,6 +115,8 @@ Restart=always
 RestartPreventExitStatus=5
 RestartSec=5
 TimeoutStopSec=90
+# A stop is told to the service alone, so that it can end what it runs itself.
+KillMode=mixed
 
 # The descriptor limit of this service alone. The process cannot raise its
 # own hard limit, so the one it runs with is the one set here.
@@ -144,6 +146,8 @@ Restart=always
 RestartPreventExitStatus=5
 RestartSec=5
 TimeoutStopSec=90
+# A stop is told to the service alone, so that it can end what it runs itself.
+KillMode=mixed
 
 # The descriptor limit of this service alone. The process cannot raise its
 # own hard limit, so the one it runs with is the one set here.

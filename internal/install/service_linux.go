@@ -640,6 +640,16 @@ func unitFile(plan Plan) string {
 	b.WriteString("RestartPreventExitStatus=" + strconv.Itoa(uninstalledExitStatus) + "\n")
 	b.WriteString("RestartSec=5\n")
 	b.WriteString("TimeoutStopSec=90\n")
+
+	// Left to its default, a stop sends SIGTERM to every process of the unit
+	// at once. The uninstall on the Settings screen runs systemctl to take the
+	// service off the system, and a stop that caught one of those runs would
+	// end it halfway: the uninstall would read the service as not registered
+	// and leave the unit, the executable and the start at boot behind. The
+	// process waits for that uninstall when it is stopped, so it is the only
+	// one that is told, and whatever is left once it has ended is killed.
+	b.WriteString("# A stop is told to the service alone, so that it can end what it runs itself.\n")
+	b.WriteString("KillMode=mixed\n")
 	b.WriteString("\n")
 
 	// Every tunnel this program keeps up is open sockets, and so descriptors.
