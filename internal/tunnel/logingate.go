@@ -54,10 +54,15 @@ type loginID [sha256.Size]byte
 type loginGate struct {
 	mu      sync.Mutex
 	servers map[string]*loginServer
-	// passes is how many reconcile passes are running and passBegan when the
-	// last of them began. See asked.
+	// moments counts what a refusal is ordered by: a login being asked for, a
+	// pass beginning and a refusal coming in. The clock does not tell two of
+	// them apart that fall on one of its ticks, which on Windows are far enough
+	// apart for that to happen.
+	moments uint64
+	// passes is how many reconcile passes are running and passBegan the moment
+	// the last of them began. See asked.
 	passes    int
-	passBegan time.Time
+	passBegan uint64
 }
 
 // loginServer is one SSH server, reached one way. A server reached over two
@@ -74,6 +79,8 @@ type loginAnswer struct {
 	stoodAt   time.Time
 	refusal   error
 	refusedAt time.Time
+	// refusedIn is the moment of the gate the refusal came in at.
+	refusedIn uint64
 }
 
 // loginWaiter is one login waiting for its turn. ready is given nil when the
@@ -98,7 +105,7 @@ type loginTurn struct {
 type hopLogin struct {
 	gate  *loginGate
 	id    loginID
-	asked time.Time
+	asked uint64
 }
 
 // hopLogin is what a connection to host asks its turn to log in with.
@@ -129,7 +136,7 @@ func (g *loginGate) beginPass() func() {
 	defer g.mu.Unlock()
 
 	g.passes++
-	g.passBegan = time.Now()
+	g.passBegan = g.moment()
 
 	return func() {
 		g.mu.Lock()
@@ -139,10 +146,17 @@ func (g *loginGate) beginPass() func() {
 	}
 }
 
+// moment is the next one. The caller holds the lock.
+func (g *loginGate) moment() uint64 {
+	g.moments++
+
+	return g.moments
+}
+
 // asked is when what is being started now was asked for. That is the beginning
 // of the pass that starts it, since a pass that starts forty forwards of a Host
 // is still starting them when the first is refused.
-func (g *loginGate) asked() time.Time {
+func (g *loginGate) asked() uint64 {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
@@ -150,7 +164,7 @@ func (g *loginGate) asked() time.Time {
 		return g.passBegan
 	}
 
-	return time.Now()
+	return g.moment()
 }
 
 // mayGo is whether a login with these settings may go now.
@@ -169,8 +183,8 @@ func (a *loginAnswer) stands(now time.Time) bool {
 
 // refused is the refusal that answers a login asked for at asked, and nil when
 // the server has to be asked.
-func (a *loginAnswer) refused(asked, now time.Time) error {
-	if a.refusal == nil || a.refusedAt.Before(asked) || now.Sub(a.refusedAt) >= loginAnswerHeld {
+func (a *loginAnswer) refused(asked uint64, now time.Time) error {
+	if a.refusal == nil || a.refusedIn < asked || now.Sub(a.refusedAt) >= loginAnswerHeld {
 		return nil
 	}
 
@@ -190,7 +204,7 @@ func (s *loginServer) take(answer *loginAnswer, now time.Time) *loginTurn {
 // route up to it. It returns the turn, which is given back through leave with
 // what the login came to, or the failure of another login that answered for
 // this one, or errLoginStopped once stop is closed.
-func (g *loginGate) enter(stop <-chan struct{}, server string, id loginID, asked time.Time) (*loginTurn, error) {
+func (g *loginGate) enter(stop <-chan struct{}, server string, id loginID, asked uint64) (*loginTurn, error) {
 	g.mu.Lock()
 
 	now := time.Now()
@@ -274,6 +288,7 @@ func (g *loginGate) leave(turn *loginTurn, err error) {
 		answer.stoodAt = time.Time{}
 		answer.refusal = err
 		answer.refusedAt = now
+		answer.refusedIn = g.moment()
 		s.answerAll(answer, err)
 	default:
 		// One of several that went together may have been dropped by itself, so

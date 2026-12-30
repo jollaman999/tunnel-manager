@@ -102,7 +102,7 @@ func TestARefusedHostIsLoggedInToOnceForAllOfItsForwards(t *testing.T) {
 
 // loginForTest is one login through the gate that holds its turn until release
 // is closed and then comes to err.
-func loginForTest(g *loginGate, id loginID, asked time.Time, release <-chan struct{}, came error,
+func loginForTest(g *loginGate, id loginID, asked uint64, release <-chan struct{}, came error,
 	began func()) error {
 	turn, err := g.enter(nil, "server", id, asked)
 	if err != nil {
@@ -131,7 +131,7 @@ func TestTheFirstLoginGoesAloneAndTheRestAFewAtATime(t *testing.T) {
 	var wg sync.WaitGroup
 	for range logins {
 		wg.Go(func() {
-			turn, err := g.enter(nil, "server", loginID{1}, time.Now())
+			turn, err := g.enter(nil, "server", loginID{1}, g.asked())
 			if err != nil {
 				t.Errorf("a login was answered with %v", err)
 				return
@@ -193,7 +193,7 @@ func TestALoginThatFailedAnswersForTheOnesThatWaited(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := &loginGate{}
-			asked := time.Now()
+			asked := g.asked()
 			release := make(chan struct{})
 
 			var began atomic.Int64
@@ -229,7 +229,7 @@ func TestALoginThatFailedAnswersForTheOnesThatWaited(t *testing.T) {
 
 			before := began.Load()
 			_ = loginForTest(g, loginID{2}, asked, release, tc.came, func() { began.Add(1) })
-			_ = loginForTest(g, loginID{1}, time.Now(), release, tc.came, func() { began.Add(1) })
+			_ = loginForTest(g, loginID{1}, g.asked(), release, tc.came, func() { began.Add(1) })
 			if n := began.Load() - before; n != 2 {
 				t.Errorf("%d of a login with other settings and one asked for later reached the server, want 2", n)
 			}
@@ -241,7 +241,7 @@ func TestALoginThatFailedAnswersForTheOnesThatWaited(t *testing.T) {
 func TestAStopEndsTheWaitForATurn(t *testing.T) {
 	g := &loginGate{}
 
-	turn, err := g.enter(nil, "server", loginID{1}, time.Now())
+	turn, err := g.enter(nil, "server", loginID{1}, g.asked())
 	if err != nil {
 		t.Fatalf("the first login was answered with %v", err)
 	}
@@ -249,7 +249,7 @@ func TestAStopEndsTheWaitForATurn(t *testing.T) {
 	stop := make(chan struct{})
 	answered := make(chan error, 1)
 	go func() {
-		_, err := g.enter(stop, "server", loginID{1}, time.Now())
+		_, err := g.enter(stop, "server", loginID{1}, g.asked())
 		answered <- err
 	}()
 
