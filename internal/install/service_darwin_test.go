@@ -39,6 +39,8 @@ const defaultsPlist = `<?xml version="1.0" encoding="UTF-8"?>
 		<key>SuccessfulExit</key>
 		<false/>
 	</dict>
+	<key>ExitTimeOut</key>
+	<integer>90</integer>
 </dict>
 </plist>
 `

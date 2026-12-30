@@ -70,7 +70,7 @@ const launchctlAbsolutePath = "/bin/launchctl"
 const launchctlTimeout = 30 * time.Second
 
 // startPollAttempts and startPollInterval bound the wait for the job to come
-// up after it was bootstrapped, and for it to go after it was booted out.
+// up after it was bootstrapped.
 //
 // bootstrap returns once launchd has taken the job, not once the process is
 // running, so what is polled is launchctl print. The bound is on the number of
@@ -84,6 +84,12 @@ const (
 	startPollAttempts = 40
 	startPollInterval = 250 * time.Millisecond
 )
+
+// gonePollAttempts bounds the wait for the job to go after it was booted out,
+// at the interval above. It comes to 100 seconds, which is above the
+// launchdExitTimeOut launchd gives the process to end: a shorter wait would
+// report a stop as failed that is still going the way it was told to.
+const gonePollAttempts = 400
 
 // plistMode is what the plist is written as.
 //
@@ -571,7 +577,7 @@ func waitRunning() error {
 func waitGone() error {
 	var last string
 
-	for attempt := 0; attempt < startPollAttempts; attempt++ {
+	for attempt := 0; attempt < gonePollAttempts; attempt++ {
 		up, output, err := loaded()
 		if err != nil {
 			return err
@@ -588,7 +594,7 @@ func waitGone() error {
 
 	return fmt.Errorf("%s was booted out but is still loaded after %s. "+
 		"The last launchctl print of it was:\n%s",
-		launchdTarget, startPollAttempts*startPollInterval, strings.TrimSpace(last))
+		launchdTarget, gonePollAttempts*startPollInterval, strings.TrimSpace(last))
 }
 
 // loaded says whether launchd holds a job under this label, and hands back
@@ -721,6 +727,12 @@ func launchctlPath() string {
 // the image of the same process. (How launchd reads SuccessfulExit is from
 // the launchd.plist manual and was not watched on a Mac.)
 //
+// ExitTimeOut is the TimeoutStopSec=90 of the systemd unit. A stop closes every
+// tunnel first and waits for an uninstall that is under way, up to 75 seconds in
+// all, and launchd kills a job 20 seconds after it asked it to stop where the
+// plist does not say. (The 20 seconds are from the launchd.plist manual and were
+// not watched on a Mac.)
+//
 // RunAtLoad is what makes it come up when the machine boots, since the plist is
 // loaded then. The uninstall on the Settings screen turns that off through
 // DisableAtBoot, which launchd keeps apart from this file, and then removes
@@ -753,10 +765,17 @@ func launchdPlist(plan Plan) []byte {
 	document.WriteString("\t\t<false/>\n")
 	document.WriteString("\t</dict>\n")
 
+	plistKey(&document, "ExitTimeOut")
+	document.WriteString("\t<integer>" + strconv.Itoa(launchdExitTimeOut) + "</integer>\n")
+
 	document.WriteString("</dict>\n</plist>\n")
 
 	return document.Bytes()
 }
+
+// launchdExitTimeOut is how many seconds launchd gives the job to end after it
+// was asked to stop before it kills it.
+const launchdExitTimeOut = 90
 
 // plistDoctype is the line every property list carries. It names a DTD on
 // apple.com and nothing fetches it - not launchd and not the reader below -
