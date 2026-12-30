@@ -217,11 +217,37 @@ func (s *Sender) Mail(ctx context.Context, config SMTPConfig, event Event) (err 
 		return err
 	}
 
+	// A recipient the server refuses does not keep the message from the
+	// others: a mailbox that was closed would otherwise silence the alerts for
+	// everybody on the list. Anything but a reply is the connection failing,
+	// and there is nothing left to send on.
+	var refused error
+
+	accepted := 0
+
 	for _, to := range recipients {
 		err = client.Rcpt(to)
-		if err != nil {
-			return fmt.Errorf("the mail server refused the recipient %s: %w", to, err)
+
+		var reply *textproto.Error
+
+		switch {
+		case err == nil:
+			accepted++
+			continue
+		case !errors.As(err, &reply):
+			return fmt.Errorf("asking the mail server for the recipient %s failed: %w", to, err)
 		}
+
+		err = fmt.Errorf("the mail server refused the recipient %s: %w", to, err)
+		if refused == nil {
+			refused = err
+		} else {
+			refused = fmt.Errorf("%w; %w", refused, err)
+		}
+	}
+
+	if accepted == 0 {
+		return refused
 	}
 
 	writer, err := client.Data()
@@ -247,7 +273,28 @@ func (s *Sender) Mail(ctx context.Context, config SMTPConfig, event Event) (err 
 	// way out either way.
 	_ = client.Quit()
 
+	if refused != nil {
+		return &partlySentError{accepted: accepted, recipients: len(recipients), err: refused}
+	}
+
 	return nil
+}
+
+// partlySentError is a message the server took for some of the recipients and
+// refused for the others. It is a failure, so that a test of the settings says
+// who is not reached.
+type partlySentError struct {
+	accepted   int
+	recipients int
+	err        error
+}
+
+func (e *partlySentError) Error() string {
+	return fmt.Sprintf("the message was sent to %d of %d recipients: %v", e.accepted, e.recipients, e.err)
+}
+
+func (e *partlySentError) Unwrap() error {
+	return e.err
 }
 
 // helloName is the name this program greets the server with. The host name of

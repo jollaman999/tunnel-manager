@@ -2271,6 +2271,9 @@ is never sent over a connection without TLS unless the mail server runs on the
 Tunnel Manager server itself. The certificate of the mail server is checked unless
 `smtp_skip_verify` is on, and with it on anybody between the Tunnel Manager
 server and the mail server can read the password. One message is given 30 seconds.
+A recipient the mail server refuses does not keep the message from the others:
+it goes to the ones that were taken, and the log, or the test button, names the
+one that was refused.
 
 **Where an alert goes is stored encrypted.** The mail password, and the webhook
 URL together with the mail server, its port, the user name and the two

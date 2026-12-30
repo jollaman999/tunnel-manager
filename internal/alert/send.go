@@ -157,6 +157,10 @@ func (s *Sender) Send(ctx context.Context, config Config, event Event) {
 
 	if config.SMTP.Enabled() {
 		err := s.Mail(ctx, config.SMTP, event)
+
+		// A message some of the recipients were refused for was sent to the
+		// others, so both lines are written for it.
+		var partly *partlySentError
 		if err != nil {
 			s.logger.Warn("failed to send an alert by mail",
 				logid.AlertMailFailed.Field(),
@@ -166,7 +170,8 @@ func (s *Sender) Send(ctx context.Context, config Config, event Event) {
 				zap.Int("host_ssh_port", event.HostSSHPort),
 				zap.Int("local_port", event.LocalPort),
 				zap.Error(err))
-		} else {
+		}
+		if err == nil || errors.As(err, &partly) {
 			s.logger.Info("sent an alert by mail",
 				logid.AlertMailSent.Field(),
 				zap.String("event", event.Event),
@@ -211,11 +216,6 @@ func (s *Sender) Webhook(ctx context.Context, url string, event Event) error {
 	return nil
 }
 
-// webhookError is a failure to post with the address of the webhook taken
-// out. A *url.Error names the address it failed on, the one a redirect led to
-// among them, and the path and the query of a webhook address are where its
-// token is. What was done and why it failed are kept.
-func webhookError(err error) error {
 // redirectWithoutAlert is the failure of a redirect that would be followed
 // without the alert. The address it leads to is left out, for the reason
 // webhookError leaves out the one of the webhook.
@@ -224,6 +224,11 @@ func redirectWithoutAlert(resp *http.Response) error {
 		"Store the address it leads to as the webhook", &statusError{code: resp.StatusCode, status: resp.Status})
 }
 
+// webhookError is a failure to post with the address of the webhook taken
+// out. A *url.Error names the address it failed on, the one a redirect led to
+// among them, and the path and the query of a webhook address are where its
+// token is. What was done and why it failed are kept.
+func webhookError(err error) error {
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
 		return fmt.Errorf("%s to the webhook: %w", urlErr.Op, urlErr.Err)

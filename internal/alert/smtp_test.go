@@ -14,14 +14,18 @@ import (
 	"math/big"
 	"net"
 	"net/smtp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jollaman999/tunnel-manager/internal/crypto"
+	"github.com/jollaman999/tunnel-manager/internal/logid"
 	"github.com/jollaman999/tunnel-manager/internal/settings"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // mailName is the name every test sends to. The dial is pointed at the fake
@@ -96,6 +100,8 @@ type fakeSMTP struct {
 	// hangUpOnQuit is a server that closes the connection on QUIT and says
 	// nothing.
 	hangUpOnQuit bool
+	// refuseRcpts are the recipients the server has no mailbox for.
+	refuseRcpts []string
 
 	mu       sync.Mutex
 	sessions []mailSession
@@ -301,7 +307,13 @@ func (s *fakeSMTP) serve(conn net.Conn) {
 			session.from = between(line, "<", ">")
 			write("250 ok")
 		case "RCPT":
-			session.rcpts = append(session.rcpts, between(line, "<", ">"))
+			rcpt := between(line, "<", ">")
+			if slices.Contains(s.refuseRcpts, rcpt) {
+				write("550 5.1.1 no such user")
+				continue
+			}
+
+			session.rcpts = append(session.rcpts, rcpt)
 			write("250 ok")
 		case "DATA":
 			write("354 go ahead")
@@ -638,5 +650,61 @@ func TestAMessageTheServerRefusesIsAFailure(t *testing.T) {
 	err := m.sender.Mail(context.Background(), m.config, downEvent())
 	if err == nil || !strings.Contains(err.Error(), "refused as spam") {
 		t.Errorf("a message the server refused came back as %v, want the refusal", err)
+	}
+}
+
+// TestARefusedRecipientDoesNotSilenceTheOthers is a list with a mailbox on it
+// that is gone. The others are sent the alert, whichever place on the list it
+// has, and the failure says who was not. With nobody left there is no message.
+func TestARefusedRecipientDoesNotSilenceTheOthers(t *testing.T) {
+	const gone, ops, other = "gone@example.com", "ops@example.com", "closed@example.net"
+
+	for _, tc := range []struct {
+		name  string
+		to    []string
+		rcpts string
+		sent  bool
+		says  []string
+	}{
+		{"the first", []string{gone, ops}, ops, true, []string{"1 of 2", gone, "550"}},
+		{"the last", []string{ops, gone}, ops, true, []string{"1 of 2", gone, "550"}},
+		{"two of three", []string{gone, ops, other}, ops, true, []string{"1 of 3", gone, other}},
+		{"all of them", []string{gone, other}, "", false, []string{gone, other, "550"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMailTest(t, false, true, settings.SMTPSecurityStartTLS, settings.SMTPAuthPlain)
+			m.server.refuseRcpts = []string{gone, other}
+			m.config.To = tc.to
+
+			core, logs := observer.New(zapcore.InfoLevel)
+			m.sender.logger = zap.New(core)
+
+			err := m.sender.Mail(context.Background(), m.config, downEvent())
+			if err == nil {
+				t.Fatal("a refused recipient was not reported")
+			}
+			for _, want := range tc.says {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the failure lacks %q: %v", want, err)
+				}
+			}
+			if got := FailureOf(err); got != (Failure{Kind: FailureReply, Status: 550}) {
+				t.Errorf("the failure was sorted as %+v, want the reply 550", got)
+			}
+
+			session := m.server.only(t)
+			if strings.Join(session.rcpts, ",") != tc.rcpts || (session.data != "") != tc.sent {
+				t.Errorf("the server took recipients %v and a message %v, want %q and %v",
+					session.rcpts, session.data != "", tc.rcpts, tc.sent)
+			}
+
+			m.sender.Send(context.Background(), Config{SMTP: m.config}, downEvent())
+
+			sent := logs.FilterField(logid.AlertMailSent.Field()).Len()
+			failed := logs.FilterField(logid.AlertMailFailed.Field()).Len()
+			if failed != 1 || (sent == 1) != tc.sent {
+				t.Errorf("logged %d as sent and %d as failed, want %v and 1", sent, failed, tc.sent)
+			}
+		})
 	}
 }
