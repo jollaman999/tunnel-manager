@@ -284,7 +284,7 @@ func listeningAddresses(output string, port int) []string {
 			}
 
 			address, err := netip.ParseAddr(strings.Trim(host, "[]"))
-			if err != nil {
+			if err != nil || !scopePlain(address.Zone()) {
 				continue
 			}
 
@@ -300,6 +300,21 @@ func listeningAddresses(output string, port int) []string {
 	sort.Strings(found)
 
 	return found
+}
+
+// scopePlain says whether the scope of an address is written the way the name or
+// the number of an interface is. netip takes anything at all behind the percent
+// sign, and the address is written by the Host and copied off the screen, so a
+// scope with a character a shell reads as its own is not let through.
+func scopePlain(scope string) bool {
+	for i, r := range scope {
+		letter := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_'
+		if !letter && (i == 0 || r != '-' && r != '.' && r != ':' && r != '@') {
+			return false
+		}
+	}
+
+	return true
 }
 
 // hostAtPort splits a field of output into the address and the port, and says

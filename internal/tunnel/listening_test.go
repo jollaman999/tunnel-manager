@@ -107,6 +107,36 @@ func TestListeningAddressesTakesNothingOutOfWhatIsNotAnAddress(t *testing.T) {
 	}
 }
 
+// TestListeningAddressesTakesAScopeOnlyWhereItNamesAnInterface is the part of
+// an IPv6 address the parser holds to nothing: whatever stands behind the
+// percent sign is a scope to it. What is read here is copied off a screen, so
+// a scope that is no interface name is no address.
+func TestListeningAddressesTakesAScopeOnlyWhereItNamesAnInterface(t *testing.T) {
+	tests := []struct {
+		field string
+		want  string
+	}{
+		{"[fe80::1%eth0]:19601", "fe80::1%eth0"},
+		{"[fe80::1%br-lan.100]:19601", "fe80::1%br-lan.100"},
+		{"[fe80::1%12]:19601", "fe80::1%12"},
+		{"[fe80::1]:19601", "fe80::1"},
+		{"[::2%;id;]:19601", ""},
+		{"[::2%$(id)]:19601", ""},
+		{"[::2%`id`]:19601", ""},
+		{"[::2%a|b]:19601", ""},
+		{"[::2%-a]:19601", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.field, func(t *testing.T) {
+			got := strings.Join(listeningAddresses("tcp LISTEN 0 128 "+tt.field+" [::]:*\n", 19601), ",")
+			if got != tt.want {
+				t.Errorf("addresses = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestCappedWriterDropsTheLineItCutInHalf pins what a Host that prints more
 // than the cap leaves behind. The bytes stop somewhere, and where they stop is
 // not the end of a line: an address cut anywhere still reads as a field, and
