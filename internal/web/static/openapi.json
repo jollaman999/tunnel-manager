@@ -3166,6 +3166,12 @@
                                 }
                             ]
                         }
+                    },
+                    "502": {
+                        "description": "The newest release could not be read. A token made without the read scope is not told the reason: error_args.reason carries a phrase named by error_args.reason_code",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
+                        }
                     }
                 }
             }
@@ -3226,6 +3232,12 @@
                     },
                     "409": {
                         "description": "There is nothing newer, this build cannot install one, an install is already running, or an uninstall is under way",
+                        "schema": {
+                            "$ref": "#/definitions/api.errorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "The install could not be started. A token made without the read scope is not told the reason: error_args.reason carries a phrase named by error_args.reason_code",
                         "schema": {
                             "$ref": "#/definitions/api.errorBody"
                         }

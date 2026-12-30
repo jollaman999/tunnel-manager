@@ -2666,6 +2666,11 @@ webhook やメールサーバーへの `POST /api/settings/alert/test-webhook` �
 `POST /api/logs/clear` がファイルを空にできなかったときも、同じ `logs.clear.failed` と `500` で応答しますが、
 `error_args.path` と `error_args.reason` には、ログファイルの場所とシステムが返した理由の代わりに
 `error_args.path_code` と `error_args.reason_code` が指す語句が入ります。
+`PUT /api/settings` や `POST /api/import/settings` が、すでに別のものがあるキーファイルのパスのために
+拒否されたとき、`POST /api/update/check` が失敗したとき、`POST /api/update/install` がインストールを
+開始できなかったときも、`error_args.reason` には `error_args.reason_code` が指す語句が入ります。元の理由には
+データディレクトリや実行ファイルのパス、外へ出るときに通るプロキシやネームサーバーのアドレスが含まれる
+ためで、その理由はログに残ります。
 変更そのものは同じように行われ、セッションと `read` のあるトークンには行や設定の全体を返します。
 
 トークンの有効期間は 30、90、365 日または無期限で、既定は 90 日です。**アカウントのユーザー名

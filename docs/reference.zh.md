@@ -2279,6 +2279,10 @@ webhook 重定向去的地方）、收件地址，以及证书或服务器说的
 `POST /api/logs/clear` 没能清空文件时，照样以 `logs.clear.failed` 和 `500` 应答，但 `error_args.path` 和
 `error_args.reason` 里放的不是日志文件的位置和系统给出的原因，而是 `error_args.path_code` 和
 `error_args.reason_code` 所指的短语。
+`PUT /api/settings` 或 `POST /api/import/settings` 因密钥文件路径上已有别的东西而被拒绝时，
+`POST /api/update/check` 失败时，以及 `POST /api/update/install` 无法开始安装时，`error_args.reason` 里放的
+同样是 `error_args.reason_code` 所指的短语：原本的原因会带出数据目录或可执行文件的路径，或者对外连接所经过的
+代理或域名服务器的地址。原因会记在日志里。
 修改本身照常进行，会话和带 `read` 的令牌收到的仍是整行或全部设置。
 
 令牌的有效期是 30、90、365 天或永不过期，默认 90 天。**修改账号的用户名或密码会吊销每个令牌**，

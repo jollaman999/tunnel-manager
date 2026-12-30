@@ -2567,7 +2567,11 @@ id, 포워딩이 여는 포트, 마지막 오류가 담기고, 이것은 `read` 
 `GET /api/settings` 가 그 토큰에 감추는 정보입니다. `POST /api/logs/clear` 가 파일을 비우지 못하면
 같은 `logs.clear.failed` 와 `500` 으로 답하지만, `error_args.path` 와 `error_args.reason` 에는 로그 파일의
 위치와 시스템이 알린 이유 대신 `error_args.path_code` 와 `error_args.reason_code` 가 가리키는 문구가
-들어갑니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
+들어갑니다. `PUT /api/settings` 나 `POST /api/import/settings` 가 이미 다른 것이 있는 키 파일 경로 때문에
+거부될 때, `POST /api/update/check` 가 실패할 때, `POST /api/update/install` 이 설치를 시작하지 못할 때도
+`error_args.reason` 에는 `error_args.reason_code` 가 가리키는 문구가 들어갑니다. 원래 이유에는 데이터
+디렉터리나 실행 파일의 경로, 밖으로 나갈 때 거치는 프록시나 네임 서버의 주소가 담기기 때문이며, 그
+이유는 로그에 남습니다. 변경 자체는 똑같이 이뤄지고, 세션과 `read` 가
 있는 토큰은 행이나 설정 전체를 받습니다.
 
 토큰의 유효기간은 30, 90, 365일 또는 무기한이고 기본은 90일입니다. **계정의 사용자명이나

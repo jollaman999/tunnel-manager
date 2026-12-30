@@ -659,6 +659,13 @@ type keyFileCodes struct {
 	writeFailed errorCode
 }
 
+// What a token made without read is told in place of what is wrong with the
+// file at the key path it named, and its English.
+const (
+	textKeyFileReasonWithheld textCode = "settings.security_key_file.reason_withheld"
+	keyFileReasonWithheld     string   = "a reason not shown to a token made without the read scope"
+)
+
 // keyFileRefused leaves the key in use in the key file after names, where that
 // differs from the one before names, and hands back what to refuse the change
 // with when it cannot, or nil.
@@ -679,8 +686,13 @@ type keyFileCodes struct {
 // and off the files SQLite keeps beside it. The key is written while the
 // transaction is open, and is written into a small file, which is no wait the
 // single connection has to be held through for long.
+//
+// withheld is a token made without read. What is wrong with the file is said
+// with the directory of the installation in front of the path, which
+// GET /api/settings keeps from that token, so it is told the code and the path
+// it named with a phrase for the rest. The whole of it is in the log.
 func keyFileRefused(cipher *crypto.Cipher, logger *zap.Logger, installDir string, before *settings.Settings,
-	after *settings.Settings, codes keyFileCodes) *refusal {
+	after *settings.Settings, codes keyFileCodes, withheld bool) *refusal {
 	if after.SecurityKeyFile == before.SecurityKeyFile {
 		return nil
 	}
@@ -692,6 +704,18 @@ func keyFileRefused(cipher *crypto.Cipher, logger *zap.Logger, installDir string
 
 	err := cipher.WriteKeyFile(path, logger)
 	if errors.Is(err, crypto.ErrKeyFileHoldsAnotherKey) {
+		logger.Warn("the key file the settings name is there already and is not one that holds the "+
+			"encryption key in use. The settings were not stored",
+			logid.SettingsKeyFileRefused.Field(),
+			zap.String("key_file", path),
+			zap.Error(err))
+
+		if withheld {
+			return refuse(http.StatusBadRequest, codes.anotherKey,
+				errorArgs{"path": after.SecurityKeyFile, "reason": keyFileReasonWithheld}).
+				named(map[string]textCode{"reason": textKeyFileReasonWithheld}, nil)
+		}
+
 		return refuse(http.StatusBadRequest, codes.anotherKey,
 			errorArgs{"path": after.SecurityKeyFile, "reason": err.Error()})
 	}
@@ -1128,7 +1152,7 @@ func (h *SettingsHandler) UpdateSettings(c *echo.Context) error {
 	// no key file behind, and before the commit, so that a key that could not
 	// be put there leaves the stored path where the key is.
 	refused = keyFileRefused(h.cipher, h.logger, h.installDir, &before, &updated,
-		keyFileCodes{errSettingsKeyFileAnotherKey, errSettingsKeyFileWriteFailed})
+		keyFileCodes{errSettingsKeyFileAnotherKey, errSettingsKeyFileWriteFailed}, tokenLacksScope(c, TokenScopeRead))
 	if refused != nil {
 		tx.Rollback()
 		return refused.answer(c)

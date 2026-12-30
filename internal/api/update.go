@@ -560,6 +560,30 @@ func (h *UpdateHandler) GetUpdate(c *echo.Context) error {
 	return c.JSON(http.StatusOK, models.Response{Success: true, Data: h.view()})
 }
 
+// What a token made without read is told in place of why a look or the start of
+// an install did not go through, and its English.
+const (
+	textUpdateReasonWithheld textCode = "update.reason_withheld"
+	updateReasonWithheld     string   = "a reason not shown to a token made without the read scope"
+)
+
+// updateFailure is the answer to a look or to the start of an install that did
+// not go through, with what went wrong as reason.
+//
+// What went wrong names the proxy or the name server the way out goes through,
+// or the executable and the data directory of the installation. GET /api/update
+// and GET /api/settings keep those from a token made without read, so it is
+// told the code and the status with the phrase above in place of the reason.
+// The whole of it is in the log.
+func updateFailure(c *echo.Context, status int, code errorCode, reason string) *refusal {
+	if !tokenLacksScope(c, TokenScopeRead) {
+		return refuse(status, code, errorArgs{"reason": reason})
+	}
+
+	return refuse(status, code, errorArgs{"reason": updateReasonWithheld}).
+		named(map[string]textCode{"reason": textUpdateReasonWithheld}, nil)
+}
+
 // CheckUpdate looks now.
 //
 // @Summary      Read the newest release now
@@ -568,13 +592,13 @@ func (h *UpdateHandler) GetUpdate(c *echo.Context) error {
 // @Produce  json
 // @Security  CSRFToken
 // @Success  200  {object}  models.Response{data=api.updateView}  "What GET /api/update then answers. A token made without the read scope is answered with no data"
+// @Failure  502  {object}  api.errorBody  "The newest release could not be read. A token made without the read scope is not told the reason: error_args.reason carries a phrase named by error_args.reason_code"
 // @Router       /update/check [post]
 func (h *UpdateHandler) CheckUpdate(c *echo.Context) error {
 	result := h.Look(c.Request().Context())
 
 	if result.Problem != "" {
-		return failure(c, http.StatusBadGateway, errUpdateCheckFailed,
-			errorArgs{"reason": result.Problem})
+		return updateFailure(c, http.StatusBadGateway, errUpdateCheckFailed, result.Problem).answer(c)
 	}
 
 	// What the look found is what GET /update answers under read, the version
@@ -609,6 +633,7 @@ type updateInstallRequest struct {
 // @Success  200  {object}  models.Response{data=api.updateView}  "What GET /api/update answers as the install is handed over. A token made without the read scope is answered with no data"
 // @Failure  401  {object}  api.errorBody  "The password does not open this account"
 // @Failure  409  {object}  api.errorBody  "There is nothing newer, this build cannot install one, an install is already running, or an uninstall is under way"
+// @Failure  500  {object}  api.errorBody  "The install could not be started. A token made without the read scope is not told the reason: error_args.reason carries a phrase named by error_args.reason_code"
 // @Router       /update/install [post]
 func (h *UpdateHandler) InstallUpdate(c *echo.Context) error {
 	var req updateInstallRequest
@@ -686,8 +711,7 @@ func (h *UpdateHandler) InstallUpdate(c *echo.Context) error {
 			return failure(c, http.StatusConflict, errUpdateInstallRunning)
 		}
 
-		return failure(c, http.StatusInternalServerError, errUpdateInstallFailed,
-			errorArgs{"reason": err.Error()})
+		return updateFailure(c, http.StatusInternalServerError, errUpdateInstallFailed, err.Error()).answer(c)
 	}
 
 	// With no data to a token that cannot read, for the reason CheckUpdate

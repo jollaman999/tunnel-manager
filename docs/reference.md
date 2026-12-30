@@ -3056,7 +3056,12 @@ what a certificate or the server said name where the alerts go, which
 empty the file is answered `500` under the same `logs.clear.failed`, but
 `error_args.path` and `error_args.reason` carry phrases named by
 `error_args.path_code` and `error_args.reason_code` in place of where the log file
-is and what the system said about it. The change is made the same way either
+is and what the system said about it. `error_args.reason` likewise carries a phrase
+named by `error_args.reason_code` when `PUT /api/settings` or
+`POST /api/import/settings` is refused over a key file path that is already taken,
+when `POST /api/update/check` fails and when `POST /api/update/install` cannot start
+the install: the reason names the data directory, the executable, or the proxy or
+the name server the way out goes through. It is in the log. The change is made the same way either
 way, and a session and a token with `read` are answered with the whole of it.
 
 A token lives 30, 90 or 365 days, or never runs out; 90 is the default. **Changing

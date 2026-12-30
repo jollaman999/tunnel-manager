@@ -2731,7 +2731,7 @@ func (h *TransferHandler) ImportSettings(c *echo.Context) error {
 	// UpdateSettings gives. The path is read against the directory of the
 	// database file, as the paths of the file are by the rules above.
 	refused = keyFileRefused(h.hosts.cipher, h.hosts.logger, filepath.Dir(h.databaseFile), &before, &updated,
-		keyFileCodes{errImportSettingsKeyFileAnotherKey, errImportSettingsKeyFileWriteFailed})
+		keyFileCodes{errImportSettingsKeyFileAnotherKey, errImportSettingsKeyFileWriteFailed}, tokenLacksScope(c, TokenScopeRead))
 	if refused != nil {
 		tx.Rollback()
 		return refused.answer(c)
