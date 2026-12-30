@@ -314,9 +314,16 @@ func installCommand(running string, databaseFile string) (*exec.Cmd, bool, func(
 
 	command := exec.Command(running, arguments...)
 
+	// The log is what makes this directory otherwise, and the log may be stored
+	// somewhere else under the data directory.
+	err := crypto.MkdirAllPrivate(filepath.Dir(installReportPath(databaseFile, false)), logDirMode)
+	if err != nil {
+		return nil, false, nil, fmt.Errorf("failed to create the directory the install writes its report in: %w", err)
+	}
+
 	// On Windows the report is made with the DACL of the owner, SYSTEM and
 	// Administrators first, as the log beside it is. On Unix this does nothing.
-	err := crypto.ReservePrivateFile(installReportPath(databaseFile, false))
+	err = crypto.ReservePrivateFile(installReportPath(databaseFile, false))
 	if err != nil {
 		return nil, false, nil, fmt.Errorf("failed to open the file the install writes its report to: %w", err)
 	}

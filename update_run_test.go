@@ -248,18 +248,13 @@ func TestAnUpdateReplacesTheExecutableAsTheRegistrationSpellsIt(t *testing.T) {
 	}
 }
 
-// reportPlace makes the directory the report of an install goes in, keeps
-// systemd-run out of reach so that the install is a plain child, and returns
-// the database file the report sits beside.
+// reportPlace keeps systemd-run out of reach so that an install is a plain
+// child, and returns the database file its report sits beside. The directory
+// the report goes in is not there, as where the log is stored elsewhere.
 func reportPlace(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
-
-	err := os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
-	if err != nil {
-		t.Fatalf("failed to make the directory the report goes in: %v", err)
-	}
 
 	t.Setenv("PATH", filepath.Join(dir, "nothing-here"))
 
