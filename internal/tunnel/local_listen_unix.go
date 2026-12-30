@@ -13,8 +13,16 @@ import "net"
 // IPV6_V6ONLY and leaves IPv4 to the tcp4 listener, which makes the pair two
 // listeners that do not overlap, and lets a machine without IPv6 open the IPv4
 // half alone.
+//
+// macOS binds an address over a program that holds the port on another one of
+// the same family, so that is asked first (PortHeldBeside).
 func openLocalListeners(pair localPair) (*openForwards, error) {
 	return openEachAddress(pair, func(network string, address *net.TCPAddr) (net.Listener, error) {
+		err := PortHeldBeside(network, address)
+		if err != nil {
+			return nil, err
+		}
+
 		listener, err := net.ListenTCP(network, address)
 		if err != nil {
 			return nil, err

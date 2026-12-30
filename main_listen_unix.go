@@ -6,12 +6,24 @@ import (
 	"errors"
 	"net"
 	"syscall"
+
+	"github.com/jollaman999/tunnel-manager/internal/tunnel"
 )
 
-// listenAPIPort opens one address for the API. Here a socket that holds the
-// port on any address already makes the bind fail, so a plain listen is
-// enough.
+// listenAPIPort opens one address for the API. On Linux a socket that holds
+// the port on any address already makes the bind fail. macOS binds over one that
+// holds it on another address, so there it is asked for first.
 func listenAPIPort(address string) (net.Listener, error) {
+	resolved, err := net.ResolveTCPAddr("tcp", address)
+	if err != nil {
+		return nil, err
+	}
+
+	err = tunnel.PortHeldBeside("tcp", resolved)
+	if err != nil {
+		return nil, err
+	}
+
 	return net.Listen("tcp", address)
 }
 
