@@ -1,3 +1,34 @@
+# v5.3.8
+
+## Add/fix features:
+
+- **A Host that refuses the login is logged in to once and not once for every forward.** Every forward has a connection of its own, and all of them sent the same wrong key or password, or met the same host key that was not approved yet. OpenSSH counts that against the address it comes from and shuts it out for a while, so with as few as three forwards the Host stayed out of reach after the login was put right: 16 seconds with three, over a minute with ten. One forward now logs in first and answers for the others, on a jump host as well.
+- **The forwards of a Host come back together after an outage.** They all tried again in the same second, and OpenSSH drops connections at random from the tenth that has not logged in, so a few of them waited out another minute. Once the first is in, the others follow eight at a time.
+- **A service port moved to another entry on the same port is no longer refused it.** After an import that gives the same port under another number, a pass started the new tunnel before it stopped the old one. The Host refused the port, or opened one of its two addresses, and the tunnel stayed half open and read as connected. What goes is now stopped first.
+- **A webhook that answers 301, 302 or 303 is a failure.** The redirect was followed with a `GET` that carries nothing, and the alert was logged as posted. A 307 and a 308 are followed with the alert, as before.
+- **One refused recipient no longer keeps an alert mail from the others.** It goes to the ones the mail server takes, and the log and the test button name the one it refused.
+- **A name beside a mail address that is not ASCII is encoded** in the `From` and `To` of an alert mail.
+- **The screen that waits for a restart or an update is no longer drawn over by the settings** when it was pressed right after a save.
+- **What is typed into the Host form while the list is being read stays in it.**
+- **The jump route panel offers its `ssh` command for copying only where every user name in it is plain.** A user name can come from an API token, and one with shell characters in it would have run in the terminal it was pasted into. The command is still shown.
+- **A listening address a Host reports is shown only where its zone reads as the name of an interface.**
+- **A token without the read scope is no longer told a path or a proxy by a refused key file or a failed update.** It is given a phrase and its `reason_code`, and the reason is in the log, a refused key file under the new `settings.key_file_refused`.
+- **The redirect to https stays at its host when the request line names no path.** One written to look like a path could be answered with an address outside this server.
+- **A stop during an uninstall no longer ends the `systemctl` the uninstall is running** on Linux, which could leave the service registered. The macOS service now asks for 90 seconds to stop, as the systemd one does, in place of the 20 launchd gives by itself; macOS 26 allows 60 of them.
+- **An install over a service that is stopped goes through** on Linux and macOS. It was refused, since the database was asked of the running service alone. It is now read from the registration.
+- **A port another program holds is passed over on macOS too.** macOS opens the wildcard over a program that holds the port on `127.0.0.1`, and `127.0.0.1` over one that holds the wildcard, so the clients of one went to the other. The web port moves on to a free one, and a local forward or a SOCKS5 proxy reports the port in use.
+- **A stream the SSH connection dropped under is reset on macOS 26 as well.** That macOS loses the reset of a connection closed with data still to send, so the program on the other end waited on without an error.
+- **An update from the Update tab starts where the log is kept outside the `logs` directory** on Windows and macOS. It failed on the install report, whose directory nothing had made.
+- **A local forward opens on IPv4 alone on a Windows with IPv6 turned off**, as it does elsewhere. It opened on neither.
+- **Every dependency is at its newest release**, except for the libc of the SQLite driver, which `make update` now holds at the version the driver was tested with (1.80.1).
+- **Tunnel Manager is now under the Apache License 2.0.**
+
+## Notes:
+
+- **The new service definition is not in place after an update from the Update tab.** The version being replaced is the one that writes it. Run `tunnel-manager -install` once after the update, or leave it to the next one.
+- **A webhook address that only worked through a 301, a 302 or a 303 now fails.** No alert arrived through it. Store the address it leads to.
+- **A forward of a Host that is slow to answer can take one login longer to connect**, since it waits for the first one.
+
 # v5.3.7
 
 ## Add/fix features:
