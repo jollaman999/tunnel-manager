@@ -3306,27 +3306,28 @@ function enterHosts() {
 // form was drawn is put back, so a value the press itself changed on the server
 // is drawn as the server has it.
 //
-// It is put back by the draw itself and not by whoever waits for it: a draw that
-// was dropped has drawn no form, and what it noted would be written over what
-// was typed since.
+// What was typed is read where the form is taken down and not where the draw
+// begins: the list is read in between, and the form stands and is typed into
+// for as long as that takes.
 function drawHosts() {
-  const kept = typedHostForm();
-
-  return hostDraws(async function (dropped) {
-    if (await drawHostRows(dropped)) {
-      putBackHostForm(kept);
-    }
+  return hostDraws(function (dropped) {
+    return drawHostRows(dropped, typedHostForm);
   });
 }
 
 // drawHostsAnew draws the Host screen from the answer alone.
 function drawHostsAnew() {
-  return hostDraws(drawHostRows);
+  return hostDraws(function (dropped) {
+    return drawHostRows(dropped, function () {
+      return null;
+    });
+  });
 }
 
-// drawHostRows reads the page of the list and draws the screen on it, and says
-// whether it did: a draw that was dropped on the way draws nothing.
-async function drawHostRows(dropped) {
+// drawHostRows reads the page of the list and draws the screen on it. typed
+// answers what is to be put back into the Host form, and is asked right before
+// the form is drawn again. A draw that was dropped on the way draws nothing.
+async function drawHostRows(dropped, typed) {
   const page = listPages.hosts;
 
   const answer = await apiCall("GET", "/api/host?" + pageQuery(page) + searchQuery("hosts"));
@@ -3337,7 +3338,7 @@ async function drawHostRows(dropped) {
   // for, which on this screen would stay: nothing here reads the list again on
   // its own.
   if (dropped()) {
-    return false;
+    return;
   }
 
   takeListPage(page, answer);
@@ -3362,7 +3363,7 @@ async function drawHostRows(dropped) {
     const away = await readHostOrNull(editingHostID);
 
     if (dropped()) {
-      return false;
+      return;
     }
 
     editing = away === null ? undefined : away;
@@ -3391,7 +3392,7 @@ async function drawHostRows(dropped) {
   const known = await readHostsByID(wanted, hosts.concat(editing === undefined ? [] : [editing]));
 
   if (dropped()) {
-    return false;
+    return;
   }
 
   // Taken once this draw is the one that goes up. The press that left the
@@ -3536,9 +3537,10 @@ async function drawHostRows(dropped) {
     }
   }
 
-  render(t("hosts.screen.title"), nodes);
+  const kept = typed();
 
-  return true;
+  render(t("hosts.screen.title"), nodes);
+  putBackHostForm(kept);
 }
 
 // flipRefusalList names the Hosts a flip left as they were, each with what the

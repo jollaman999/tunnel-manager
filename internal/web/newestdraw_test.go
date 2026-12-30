@@ -215,8 +215,8 @@ currentScreen = "login"; await refuse(0, new Redirected());
 
 // TestADroppedDrawOfTheHostsLeavesItsFormAndReasonsAlone holds the two things
 // the Host list carries from one draw to the next. What was typed into the form
-// is put back by the draw that goes up, with what stood in the form when that
-// draw was started, and never by one that was dropped. The reasons a flip was
+// is put back by the draw that goes up, with what stood in the form when it was
+// taken down, and never by one that was dropped. The reasons a flip was
 // refused go up with the draw that goes up, whichever one that is, once.
 func TestADroppedDrawOfTheHostsLeavesItsFormAndReasonsAlone(t *testing.T) {
 	hosts := drawnScreens[1]
@@ -232,11 +232,12 @@ pickedFlipRefusals = ["one"];
 start("the press"); hold();
 typed = "ab";
 start("a search"); hold();
+typed = "abc";
 await answer(0, 1); await answer(2, 3); await answer(1, 2);
 
 start("next"); hold(); await answer(3, 4);
-`), "reasons one", "up 3", "put back ab", "a search done", "before the press done", "the press done",
-		"up 4", "put back ab", "next done")
+`), "reasons one", "up 3", "put back abc", "a search done", "before the press done", "the press done",
+		"up 4", "put back abc", "next done")
 }
 
 // TestAPanelStaysOnThePageTurnedToLast turns a list in a panel to its second
