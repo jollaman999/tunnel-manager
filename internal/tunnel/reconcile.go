@@ -261,6 +261,33 @@ func (m *Manager) runningTunnelFingerprints() map[string]connFingerprint {
 	return running
 }
 
+// tunnelServers returns the addresses of the SSH servers the tunnels a pass is
+// about to stop were built to connect to, which for a Host whose address
+// changed is the one before the change.
+func (m *Manager) tunnelServers(leftover []tunnelRef, restarts []tunnelRestart) map[string]bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	servers := make(map[string]bool)
+
+	add := func(hostID uint, spID uint) {
+		t, ok := m.tunnels[tunnelKey(hostID, spID)]
+		if ok {
+			servers[t.Server] = true
+		}
+	}
+
+	for _, ref := range leftover {
+		add(ref.hostID, ref.spID)
+	}
+
+	for _, r := range restarts {
+		add(r.want.host.ID, r.want.sp.ID)
+	}
+
+	return servers
+}
+
 // tunnelRestart is a running tunnel a pass restarts, with the jump route it is
 // started again on.
 type tunnelRestart struct {
@@ -268,34 +295,30 @@ type tunnelRestart struct {
 	jumps []jumpHop
 }
 
-// restartTunnels stops running tunnels and starts them again, which is what a
-// change to the connection settings needs: the settings are read when the
-// tunnel is built, so an existing one keeps using the old ones. A stop that
-// fails leaves the tunnel as it is, and a start that fails leaves nothing
-// running under the key. Either way the next pass sees the difference again
-// and tries again. They are all stopped first and their old Starts waited for
-// together, out of wait, the one wait of the pass (stopTunnels), before any of
-// them is started again, and a pass whose loop was stopped in the meantime
-// starts none of them again: the tunnels are being stopped for good.
-func (m *Manager) restartTunnels(ctx context.Context, restarts []tunnelRestart, wait *stopWait,
+// tunnelStart is a missing tunnel a pass starts, with the jump route it is
+// started on, or with what kept the credentials of that route from opening.
+type tunnelStart struct {
+	want     desiredTunnel
+	jumps    []jumpHop
+	routeErr error
+}
+
+// restartTunnels starts running tunnels again that the pass has just stopped,
+// which is what a change to the connection settings needs: the settings are
+// read when the tunnel is built, so an existing one keeps using the old ones.
+// stopErrs is what stopping each of them returned. A stop that failed leaves
+// the tunnel as it is, and a start that fails leaves nothing running under the
+// key. Either way the next pass sees the difference again and tries again. A
+// pass whose loop was stopped in the meantime starts none of them again: the
+// tunnels are being stopped for good.
+func (m *Manager) restartTunnels(ctx context.Context, restarts []tunnelRestart, stopErrs []error,
 	result *ReconcileResult) {
-	if len(restarts) == 0 {
-		return
-	}
-
-	refs := make([]tunnelRef, len(restarts))
-	for i, r := range restarts {
-		refs[i] = tunnelRef{hostID: r.want.host.ID, spID: r.want.sp.ID}
-	}
-
-	errs := m.stopTunnels(refs, wait)
-
 	for i, r := range restarts {
 		if ctx.Err() != nil {
 			return
 		}
 
-		err := errs[i]
+		err := stopErrs[i]
 		if err == nil || errors.Is(err, ErrTunnelNotExist) {
 			err = m.startTunnel(ctx, r.want.host, r.want.sp, r.want.bindScope, r.jumps)
 		}
@@ -313,6 +336,35 @@ func (m *Manager) restartTunnels(ctx context.Context, restarts []tunnelRestart, 
 		}
 
 		result.Restarted++
+	}
+}
+
+// startTunnels starts the tunnels a pass found missing. A pass whose loop was
+// stopped in the meantime starts none of the rest.
+func (m *Manager) startTunnels(ctx context.Context, starts []tunnelStart, result *ReconcileResult) {
+	for _, s := range starts {
+		if ctx.Err() != nil {
+			return
+		}
+
+		err := s.routeErr
+		if err == nil {
+			err = m.startTunnel(ctx, s.want.host, s.want.sp, s.want.bindScope, s.jumps)
+		}
+		if errors.Is(err, errPassStopped) {
+			return
+		}
+		if err != nil {
+			m.logger.Error("failed to start tunnel",
+				logid.TunnelStartFailed.Field(),
+				zap.Error(err),
+				zap.String("host_ip", s.want.host.Address),
+				zap.Int("service_port", s.want.sp.ServicePort))
+			result.Failed++
+			continue
+		}
+
+		result.Started++
 	}
 }
 
@@ -446,6 +498,7 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 
 	running := m.runningTunnelFingerprints()
 
+	var starts []tunnelStart
 	var restarts []tunnelRestart
 
 	for key, want := range desired {
@@ -456,24 +509,7 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 		route := routes[want.host.ID]
 		current, isRunning := running[key]
 		if !isRunning {
-			err := route.err
-			if err == nil {
-				err = m.startTunnel(ctx, want.host, want.sp, want.bindScope, route.hops)
-			}
-			if errors.Is(err, errPassStopped) {
-				return result, nil
-			}
-			if err != nil {
-				m.logger.Error("failed to start tunnel",
-					logid.TunnelStartFailed.Field(),
-					zap.Error(err),
-					zap.String("host_ip", want.host.Address),
-					zap.Int("service_port", want.sp.ServicePort))
-				result.Failed++
-				continue
-			}
-
-			result.Started++
+			starts = append(starts, tunnelStart{want: want, jumps: route.hops, routeErr: route.err})
 			continue
 		}
 
@@ -493,11 +529,6 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 		}
 
 		restarts = append(restarts, tunnelRestart{want: want, jumps: route.hops})
-	}
-
-	m.restartTunnels(ctx, restarts, wait, &result)
-	if len(restarts) > 0 && ctx.Err() != nil {
-		return result, nil
 	}
 
 	var leftover []tunnelRef
@@ -520,7 +551,43 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 		leftover = append(leftover, tunnelRef{hostID: hostID, spID: spID})
 	}
 
-	for i, err := range m.stopTunnels(leftover, wait) {
+	// What a tunnel opens is a port of the SSH server, and a tunnel can be
+	// wanted on the port another lets go of in this pass: a service port taken
+	// out and put back under another id, or two that traded their ports. So
+	// everything that goes is stopped, and its ports given back, before
+	// anything is started on the same server. Started first, it would be
+	// refused the port, or be given one address of the pair and stay that way,
+	// open to half of what was asked for. A tunnel on a server nothing is
+	// stopped on waits for none of it, since a Host that is slow to answer can
+	// hold the stops up for as long as the wait of the pass.
+	releasing := m.tunnelServers(leftover, restarts)
+
+	var first, after []tunnelStart
+
+	for _, s := range starts {
+		_, _, server, _ := tunnelAddresses(s.want.host, s.want.sp, s.want.bindScope)
+		if releasing[server] {
+			after = append(after, s)
+		} else {
+			first = append(first, s)
+		}
+	}
+
+	m.startTunnels(ctx, first, &result)
+	if ctx.Err() != nil {
+		return result, nil
+	}
+
+	refs := make([]tunnelRef, 0, len(leftover)+len(restarts))
+	refs = append(refs, leftover...)
+
+	for _, r := range restarts {
+		refs = append(refs, tunnelRef{hostID: r.want.host.ID, spID: r.want.sp.ID})
+	}
+
+	stopErrs := m.stopTunnels(refs, wait)
+
+	for i, err := range stopErrs[:len(leftover)] {
 		if err != nil {
 			if errors.Is(err, ErrTunnelNotExist) {
 				// Already gone, which is what this pass wanted.
@@ -538,6 +605,9 @@ func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 
 		result.Stopped++
 	}
+
+	m.restartTunnels(ctx, restarts, stopErrs[len(leftover):], &result)
+	m.startTunnels(ctx, after, &result)
 
 	if ctx.Err() != nil {
 		return result, nil
