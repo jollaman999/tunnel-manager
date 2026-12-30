@@ -757,9 +757,14 @@ func joinConns(conn, channel net.Conn, client *ssh.Client, idleTimeout time.Dura
 	// conn is closed with a reset rather than the end of its stream: what came
 	// through before the loss is not the whole of what was sent, and a peer
 	// handed an orderly end would take it for the whole. A reset is the one
-	// thing a TCP peer reads as a stream that broke.
+	// thing a TCP peer reads as a stream that broke. The channel is closed
+	// first, since conn may be waited for (emptySendQueue).
 	cutOff := func() {
+		_ = channel.Close()
+
 		if tcp, ok := conn.(interface{ SetLinger(sec int) error }); ok {
+			emptySendQueue(conn)
+
 			_ = tcp.SetLinger(0)
 		}
 
