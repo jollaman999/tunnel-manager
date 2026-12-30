@@ -116,7 +116,17 @@ func RedirectHandler(port int, holder *Holder, logger *zap.Logger) http.Handler 
 		// proxy that is the proxy's port, so echoing it back builds an address
 		// that points at the wrong server. Behind a proxy that terminates TLS
 		// itself, this handler is not reached at all.
-		target := "https://" + net.JoinHostPort(host, strconv.Itoa(port)) + r.URL.RequestURI()
+		//
+		// What follows it is what the request line asked for, and only where
+		// that is a path. A line such as "GET http:@example.org" parses, and
+		// its target written behind the port would turn the host in front of
+		// it into a user name and send the client to example.org.
+		path := r.URL.RequestURI()
+		if !strings.HasPrefix(path, "/") {
+			path = "/"
+		}
+
+		target := "https://" + net.JoinHostPort(host, strconv.Itoa(port)) + path
 
 		logger.Debug("answered a request that arrived in the clear with a redirect to https",
 			logid.TlsserveRedirectedToHttps.Field(),

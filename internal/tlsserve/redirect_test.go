@@ -1,6 +1,7 @@
 package tlsserve
 
 import (
+	"bufio"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -103,6 +104,55 @@ func TestTheRedirectKeepsTheAddressAndUsesThePortWeListenOn(t *testing.T) {
 			}
 			if got := rec.Header().Get("Location"); got != tc.want {
 				t.Errorf("Location = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTheRedirectStaysAtItsHostWhateverTheRequestLineSays sends request lines
+// whose target is not a path. The target goes behind the port, so one that
+// began with an @ would make the host in front of it a user name, and the
+// Location one of another host. A whole address names the host itself, which
+// net/http takes over the header, and is held to the certificate like it.
+func TestTheRedirectStaysAtItsHostWhateverTheRequestLineSays(t *testing.T) {
+	cases := []struct {
+		name   string
+		target string
+		want   string
+	}{
+		{"a user name mark", "http:@example.org/", "https://localhost:8888/"},
+		{"more digits of a port", "http:9@example.org/", "https://localhost:8888/"},
+		{"a word", "http:ui", "https://localhost:8888/"},
+		{"a whole address", "http://example.org/ui/?a=b", "https://example.org:8888/ui/?a=b"},
+		{"two slashes", "//example.org/ui/", "https://localhost:8888//example.org/ui/"},
+		{"a path", "/ui/?a=b", "https://localhost:8888/ui/?a=b"},
+	}
+
+	server := httptest.NewServer(RedirectHandler(8888,
+		NewHolder(certificateFor(t, []string{"localhost", "example.org"}, nil)), zap.NewNop()))
+	t.Cleanup(server.Close)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, err := net.Dial("tcp", server.Listener.Addr().String())
+			if err != nil {
+				t.Fatalf("failed to connect: %v", err)
+			}
+			defer conn.Close()
+
+			_, err = io.WriteString(conn, "GET "+tc.target+" HTTP/1.1\r\nHost: localhost\r\n\r\n")
+			if err != nil {
+				t.Fatalf("failed to send the request: %v", err)
+			}
+
+			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			if err != nil {
+				t.Fatalf("failed to read the answer: %v", err)
+			}
+			defer resp.Body.Close()
+
+			if got := resp.Header.Get("Location"); got != tc.want {
+				t.Errorf("answered %d with Location %q, want %q", resp.StatusCode, got, tc.want)
 			}
 		})
 	}
