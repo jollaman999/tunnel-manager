@@ -190,9 +190,10 @@ func TestATokenThatCannotReadIsToldWhatFailedAndNotWhere(t *testing.T) {
 	requireKindOnlyReason(t, "a test of a webhook that speaks TLS", rec, alertReasonTLS,
 		"localhost", "example.com", tlsPort)
 
-	// Windows checks a certificate with its own verifier, which names no host.
+	// Windows and macOS check a certificate with a verifier of their own, which
+	// may name no host.
 	shown := []string{"certificate", "localhost"}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		shown = shown[:1]
 	}
 
