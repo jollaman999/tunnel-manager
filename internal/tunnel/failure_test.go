@@ -221,7 +221,7 @@ func failureCases(t *testing.T) []failureCase {
 			"error_code": FailureConnectionRefused, "detail": dialRefused.Error()}})
 
 	target, route := prohibitingRoute(t)
-	_, _, prohibited := dialSSHClient(withTarget(route, 1, target, testClientConfig(time.Second)))
+	_, _, prohibited := dialSSHClient(withTarget(route, 1, target, testClientConfig(time.Second), nil))
 
 	var prohibitedJump *JumpError
 	if !errors.As(prohibited, &prohibitedJump) {

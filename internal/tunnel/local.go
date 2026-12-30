@@ -120,6 +120,8 @@ type localTunnel struct {
 	// local forward.
 	jumps   []sshHop
 	refusal *routeRefusal
+	// login is SSHTunnel.login.
+	login *hopLogin
 	// connFP is written before the forward is registered and never again,
 	// the way SSHTunnel.connFP is.
 	connFP   connFingerprint
@@ -285,13 +287,18 @@ func (f *localTunnel) currentPool() *sshPool {
 	return f.pool
 }
 
+// route is SSHTunnel.route for a local forward.
+func (f *localTunnel) route() []sshHop {
+	return withTarget(f.jumps, f.hostID, f.server, f.config, f.login)
+}
+
 // newPool is the pool the clients of client are carried over. An extra
 // connection is dialled over the whole route the forward connects over, jump
 // hosts included, so each of them carries one more session as well.
 func (f *localTunnel) newPool(client *ssh.Client) *sshPool {
 	return newSSHPool(client, sshPoolConfig{
 		dial: func() (*ssh.Client, error) {
-			extra, _, err := dialSSHClient(withTarget(f.jumps, f.hostID, f.server, f.config))
+			extra, _, err := dialRoute(f.done, f.route())
 			return extra, err
 		},
 		limit:       f.maxConns,
@@ -371,7 +378,7 @@ func (f *localTunnel) establish() error {
 	f.opening = opened
 	f.clientMu.Unlock()
 
-	client, _, err := dialSSHClient(withTarget(f.jumps, f.hostID, f.server, f.config))
+	client, _, err := dialRoute(f.done, f.route())
 
 	// The pair is counted in listening under the lock Stop closes done under,
 	// so a Stop that comes after it waits for the port to be closed, and one
@@ -1010,6 +1017,7 @@ func (m *Manager) startLocalForward(ctx context.Context, host *models.Host, lf *
 
 	f.jumps = route
 	f.refusal = refusal
+	f.login = m.hopLogin(host, creds)
 	f.connFP = localForwardFingerprint(host, lf, creds, jumps)
 	f.maxInterval = time.Duration(m.reconnectMaxIntervalSec) * time.Second
 	f.maxConns = m.forwardSSHConnections

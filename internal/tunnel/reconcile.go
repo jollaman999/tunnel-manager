@@ -461,6 +461,8 @@ func (m *Manager) Reconcile() (ReconcileResult, error) {
 func (m *Manager) reconcile(ctx context.Context) (ReconcileResult, error) {
 	var result ReconcileResult
 
+	defer m.logins.beginPass()()
+
 	// Every tunnel the pass stops waits for its Start out of this one wait, so
 	// a pass that meets several tunnels still connecting is held up by the
 	// limit once and not once for each of them. The tunnels stopped for one

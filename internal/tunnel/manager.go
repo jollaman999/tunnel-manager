@@ -186,6 +186,9 @@ type Manager struct {
 	// with it. What is kept and when it is read again is at signerCache.
 	signers signerCache
 
+	// logins orders the logins to each SSH server.
+	logins loginGate
+
 	// undecryptable holds the sealed values of the Hosts that did not open
 	// with the encryption key in use and have been reported, so that each is
 	// reported once rather than on every pass. What is kept and when it is let
@@ -1170,6 +1173,7 @@ func (m *Manager) jumpRoute(host *models.Host, hops []jumpHop) ([]sshHop, *route
 			hostID: hop.id,
 			addr:   hostServer(hop.host),
 			config: m.clientConfig(hop.host, auth),
+			login:  m.hopLogin(hop.host, hop.creds),
 		})
 	}
 
@@ -1312,6 +1316,7 @@ func (m *Manager) startTunnel(ctx context.Context, host *models.Host, sp *models
 
 	t.jumps = route
 	t.refusal = refusal
+	t.login = m.hopLogin(host, creds)
 
 	// The settings this tunnel is connecting with, so a later pass can tell
 	// whether the ones it should have are still the same.

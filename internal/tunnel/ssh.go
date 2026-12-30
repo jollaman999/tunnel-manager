@@ -83,6 +83,8 @@ type SSHTunnel struct {
 	// the tunnel is registered and never again, the way connFP is.
 	jumps   []sshHop
 	refusal *routeRefusal
+	// login is sshHop.login for the Host itself, written with jumps.
+	login *hopLogin
 	// connFP is the fingerprint of the connection settings this tunnel was
 	// built from. A reconcile pass compares it with the fingerprint of the
 	// settings the tunnel should have. It is written before the tunnel is
@@ -100,7 +102,7 @@ type SSHTunnel struct {
 	// tunnelMu serializes the tunnel row the Start loop and the monitor both
 	// write. It is taken before stopMu and never after it.
 	tunnelMu  sync.Mutex
-	done      chan bool
+	done      chan struct{}
 	isStopped bool
 	stopMu    sync.Mutex
 	// ended is closed when Start returns, and is nil until Start begins. A
@@ -141,7 +143,7 @@ func NewSSHTunnel(hostID, spID *uint, localV4Addr, localV6Addr, serverAddr, remo
 		Server: dialAddress(serverAddr),
 		Remote: dialAddress(remoteAddr),
 		Config: sshConfig,
-		done:   make(chan bool),
+		done:   make(chan struct{}),
 		logger: logger,
 	}, nil
 }
@@ -871,6 +873,9 @@ type sshHop struct {
 	hostID uint
 	addr   string
 	config *ssh.ClientConfig
+	// login is what the hop asks its turn to log in with, and nil logs in
+	// without asking.
+	login *hopLogin
 }
 
 // JumpError is a connection that failed at a Host of the jump route rather than
@@ -985,7 +990,7 @@ func (j jumpFailure) setOnSocks(state *SocksState) {
 // handshake, and wrap the result. NewClientConn closes the connection itself
 // when the handshake fails, so a failure here leaves nothing open.
 func (t *SSHTunnel) dialSSH() (*ssh.Client, net.Conn, error) {
-	return dialSSHClient(t.route())
+	return dialRoute(t.done, t.route())
 }
 
 // route is the SSH servers the tunnel connects through, ending at its Host.
@@ -995,15 +1000,15 @@ func (t *SSHTunnel) route() []sshHop {
 		hostID = *t.HostID
 	}
 
-	return withTarget(t.jumps, hostID, t.Server, t.Config)
+	return withTarget(t.jumps, hostID, t.Server, t.Config, t.login)
 }
 
 // withTarget is the route of jumps with the Host at its end.
-func withTarget(jumps []sshHop, hostID uint, addr string, config *ssh.ClientConfig) []sshHop {
+func withTarget(jumps []sshHop, hostID uint, addr string, config *ssh.ClientConfig, login *hopLogin) []sshHop {
 	route := make([]sshHop, 0, len(jumps)+1)
 	route = append(route, jumps...)
 
-	return append(route, sshHop{hostID: hostID, addr: addr, config: config})
+	return append(route, sshHop{hostID: hostID, addr: addr, config: config, login: login})
 }
 
 // dialSSHClient is dialSSH for any route, so the local forwards and the SOCKS5
@@ -1029,16 +1034,40 @@ func withTarget(jumps []sshHop, hostID uint, addr string, config *ssh.ClientConf
 // failed with. A channel the Host before a hop is prohibited from opening is a
 // JumpError naming that Host instead, the last hop included (prohibitedChannel).
 func dialSSHClient(route []sshHop) (*ssh.Client, net.Conn, error) {
+	return dialRoute(nil, route)
+}
+
+// dialRoute is dialSSHClient for a connection that is given up once stop is
+// closed. That ends only the wait for a turn to log in (loginGate), with
+// errLoginStopped: a dial that is under way runs to its timeout.
+//
+// A hop waits for its turn before anything is opened to it, holding the
+// connection to the hop before it and no turn, so no two routes wait for each
+// other.
+func dialRoute(stop <-chan struct{}, route []sshHop) (*ssh.Client, net.Conn, error) {
 	var (
 		client *ssh.Client
 		conn   net.Conn
+		server string
+		id     loginID
 	)
 
 	for i, hop := range route {
-		next, over, err := dialHop(client, hop)
+		if hop.login != nil {
+			// What a login is told depends on the way to the server as well, so
+			// both names carry the hops before this one.
+			server += "/" + hop.addr
+			id = loginIDOf(string(id[:]), string(hop.login.id[:]))
+		}
+
+		next, over, err := dialInTurn(stop, client, hop, server, id)
 		if err != nil {
 			if client != nil {
 				_ = client.Close()
+			}
+
+			if errors.Is(err, errLoginStopped) {
+				return nil, nil, err
 			}
 
 			if i > 0 && prohibitedChannel(err) {
@@ -1071,6 +1100,26 @@ func prohibitedChannel(err error) bool {
 	var openErr *ssh.OpenChannelError
 
 	return errors.As(err, &openErr) && openErr.Reason == ssh.Prohibited
+}
+
+// dialInTurn is dialHop once the turn of the hop to log in has come. A hop that
+// another login answered for fails with what that one failed with, and nothing
+// is opened to it.
+func dialInTurn(stop <-chan struct{}, through *ssh.Client, hop sshHop, server string, id loginID) (*ssh.Client,
+	net.Conn, error) {
+	if hop.login == nil {
+		return dialHop(through, hop)
+	}
+
+	turn, err := hop.login.gate.enter(stop, server, id, hop.login.asked)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	client, conn, err := dialHop(through, hop)
+	hop.login.gate.leave(turn, err)
+
+	return client, conn, err
 }
 
 // dialHop connects to one hop, from here when through is nil and over a
@@ -1313,6 +1362,9 @@ func connectFailureStatus(err error) string {
 
 func (t *SSHTunnel) establishConnection(m *Manager, tunnel *models.Tunnel) error {
 	client, _, err := t.dialSSH()
+	if errors.Is(err, errLoginStopped) {
+		return errTunnelStopped
+	}
 	if err != nil {
 		m.logger.Error("failed to establish SSH connection",
 			logid.TunnelSshConnectFailed.Field(),
@@ -1517,7 +1569,7 @@ func (t *SSHTunnel) askForForwards(client *ssh.Client) (*openForwards, error) {
 	timeout := t.Config.Timeout
 
 	var expired <-chan time.Time
-	var stopped <-chan bool
+	var stopped <-chan struct{}
 	if timeout > 0 {
 		timer := time.NewTimer(timeout)
 		defer timer.Stop()

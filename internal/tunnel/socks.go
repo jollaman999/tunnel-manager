@@ -315,6 +315,8 @@ type socksTunnel struct {
 	// proxy.
 	jumps   []sshHop
 	refusal *routeRefusal
+	// login is SSHTunnel.login.
+	login *hopLogin
 	// connFP is written before the proxy is registered and never again, the
 	// way localTunnel.connFP is.
 	connFP   connFingerprint
@@ -438,11 +440,16 @@ func (p *socksTunnel) currentPool() *sshPool {
 	return p.pool
 }
 
+// route is SSHTunnel.route for a proxy.
+func (p *socksTunnel) route() []sshHop {
+	return withTarget(p.jumps, p.hostID, p.server, p.config, p.login)
+}
+
 // newPool is localTunnel.newPool for a proxy.
 func (p *socksTunnel) newPool(client *ssh.Client) *sshPool {
 	return newSSHPool(client, sshPoolConfig{
 		dial: func() (*ssh.Client, error) {
-			extra, _, err := dialSSHClient(withTarget(p.jumps, p.hostID, p.server, p.config))
+			extra, _, err := dialRoute(p.done, p.route())
 			return extra, err
 		},
 		limit:       p.maxConns,
@@ -514,7 +521,7 @@ func (p *socksTunnel) establish() error {
 	p.opening = opened
 	p.clientMu.Unlock()
 
-	client, _, err := dialSSHClient(withTarget(p.jumps, p.hostID, p.server, p.config))
+	client, _, err := dialRoute(p.done, p.route())
 
 	// Counted in listening under the lock Stop closes done under, for the
 	// reason localTunnel.establish counts its pair there.
@@ -891,6 +898,7 @@ func (m *Manager) startSocks(ctx context.Context, host *models.Host, jumps []jum
 
 	p.jumps = route
 	p.refusal = refusal
+	p.login = m.hopLogin(host, creds)
 	p.connFP = socksFingerprint(host, creds, jumps)
 	p.maxInterval = time.Duration(m.reconnectMaxIntervalSec) * time.Second
 	p.maxConns = m.forwardSSHConnections

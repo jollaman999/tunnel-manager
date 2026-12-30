@@ -344,6 +344,16 @@ where it stays. A connection that stands puts the wait back to the monitoring
 interval. A ceiling below the monitoring interval leaves every wait at the
 interval. The same holds for local forwards and SOCKS5 proxies.
 
+**The forwards of a Host log in one first and then a few at a time.** Each of
+them has a connection of its own, and all of them come at once at a start and
+after an outage. The first logs in alone, and once it stands the others follow,
+eight at the most at the same time, since OpenSSH drops connections at random
+from the tenth that has not logged in yet (`MaxStartups`). When the first is
+refused, or does not reach the Host, the others take that for their answer and
+do not ask: a server that sees the same wrong login once for every forward shuts
+the address out for a while (`PerSourcePenalties`), after the login was put right
+as well. A Host passed through on the way is held to the same.
+
 **Two failures are waited out by rules of their own.** A Host on the
 [jump route](#a-jump-route) that refuses to open the channel to the next hop as
 `administratively prohibited`, as a server where `AllowTcpForwarding` is `no`
