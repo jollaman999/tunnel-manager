@@ -111,8 +111,8 @@ SQLite 驱动是纯 Go 写的（`github.com/glebarez/sqlite` 架在 `modernc.org
 
 随附的 systemd unit 是给 Linux 用的。在其他平台上，需要用那个系统自己的方式让进程持续运行。
 
-实际运行过的只有 Linux 的可执行文件。其余几个只是用对应平台的编译器和 vet 工具构建并检查过，
-仅此而已。
+Linux 和 Windows 的 `amd64` 可执行文件以及 macOS 的两个都实际运行过。Linux 的 `arm64`
+只是用对应平台的编译器和 vet 工具构建并检查过，仅此而已。
 
 ## 工作原理
 
@@ -356,6 +356,8 @@ Host 就能到达 Host 眼中的 `target_address:target_port`，因为 SSH 登�
 地址对里的两个地址会各按自己的地址族去打开，**只要打开一个就继续**：没有 IPv6 的机器只打开 IPv4
 那一半。两个都打不开时，比如端口被别的程序占着，它会报 `error` 并重试。在 Windows 上，wildcard
 是用一个同时接收两个地址族的 `::` socket 打开的，所以别的程序不管在哪个地址上占着这个端口，都是 `error`。
+用 `loopback` 时，即使别的程序在 wildcard 上占着这个端口，Windows 也会打开 `127.0.0.1`，
+这时连到 `127.0.0.1` 的连接会到这个转发，而不是那个程序。
 
 **`local_port` 在所有本地转发和 SOCKS5 代理之间唯一**，不管属于哪台 Host，因为它们都在同一台
 Tunnel Manager 服务器上开端口。用已被另一个本地转发或某台 Host 的 [SOCKS5 代理](#host-的-socks5-代理)占用的端口
@@ -873,8 +875,9 @@ sudo ./tunnel-manager-linux-amd64 -install
 | 运行用的账号 | `root` | `root` | `LocalSystem` |
 | 退出后再起来 | `Restart=always`，5 秒后 | `KeepAlive`，以 0 退出时不再起来 | 5 秒后重启：崩溃时，以及以非 0 退出码停止时 |
 
-`-bin` 把可执行文件放到别处，`-db` 把数据库放到别处。这里给的数据库路径会原样进到服务注册里，
-以后卸载从那份注册里读出来的也是这个路径：
+`-bin` 把可执行文件放到别处，`-db` 把数据库放到别处。这里给的数据库路径会原样进到服务注册里。
+以后在它上面再次 `-install` 时，也要给出同样的两个路径。在 Linux 和 macOS 上，卸载会询问正在运行的
+服务打开的是哪个数据库，所以对已停止的服务执行 `-uninstall -purge` 时，要用 `-db` 给出路径。指定路径安装的例子：
 
 ```bash
 sudo ./tunnel-manager-linux-amd64 -install -bin /opt/tunnel-manager/tunnel-manager \
@@ -1060,9 +1063,8 @@ sudo tunnel-manager -uninstall -purge
 其他程序放在那里的条目保持原样。撤回不了删除预约时，安装会失败，而不是留下一个从下次启动起就
 起不来的服务。
 
-**真正跑起来过的只有 Linux。** macOS 和 Windows 的后端只经过编译器、对应平台的 vet 工具，
-以及把生成的 plist 和服务配置固定下来的单元测试的检查。两者都没有在各自的操作系统上安装过、
-启动过或者卸载过。
+**服务的安装、重启、停止和卸载在三个系统上都实际跑过。** Windows 用的是 Windows Server 2025，
+macOS 用的是 Intel 上的 macOS 15 和 Apple Silicon 上的 macOS 26。
 
 ### 从源码构建
 
@@ -1999,8 +2001,7 @@ API 也按给出按钮的同一条件判断。如果上一次查看没有找到�
 | Windows | 把服务的启动类型设为禁用 | `DeleteService`。正在运行的服务只会被标记为待删除，进程结束后由服务控制管理器删除 | 正在运行的进程的映像无法删除，所以交给 Windows 在下次重启时删除 (`MoveFileEx`) |
 
 数据目录会先按 `-purge` 的方式检查，再连同里面的东西一起删除。装着不止这个安装的目录
-（磁盘的根目录、`/var/lib`、家目录）会保留，原因写在响应里。实际运行过的只有 Linux 这一栏；
-macOS 和 Windows 只做到编译和单元测试。
+（磁盘的根目录、`/var/lib`、家目录）会保留，原因写在响应里。
 
 删不掉的会连同原因一起告知，其余的照样删除。只有一个例外：服务注册还在时，程序文件也保留。
 运行 `-uninstall` 的正是这个程序，而删除剩下的注册的正是 `-uninstall`。

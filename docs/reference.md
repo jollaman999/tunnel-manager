@@ -149,8 +149,9 @@ leave other processes unable to open a file. Lower `LimitNOFILE` there.
 The bundled systemd unit is for Linux. On the other platforms the process has to
 be kept running by whatever that system uses.
 
-Only the Linux binaries have been run. The others are built and checked by the
-compiler and the vet tool for their platform, and no more than that.
+The Linux and Windows `amd64` executables and both macOS ones have been run. The
+Linux `arm64` one is built and checked by the compiler and the vet tool for its
+platform, and no more than that.
 
 ## How it works
 
@@ -465,7 +466,9 @@ of them opening is enough**: a machine without IPv6 opens the IPv4 half alone.
 Where neither opens, a port another program holds for instance, the forward
 reports `error` and tries again. On Windows the wildcard is opened as one
 socket on `::` that takes both families instead, so a port another program
-holds on any address is `error` there.
+holds on any address is `error` there. On `loopback` Windows opens `127.0.0.1`
+over a program that holds the port on the wildcard, and what connects to
+`127.0.0.1` then reaches the forward and not that program.
 
 **`local_port` is unique across every local forward and every SOCKS5 proxy**,
 whichever Host carries them, because every one of them opens its port on the
@@ -1164,7 +1167,10 @@ Where things go when no path is given:
 
 `-bin` puts the executable somewhere else and `-db` puts the database somewhere
 else. The database path given here is the one the registration passes to the
-service, and it is the one a removal reads back out of that registration later:
+service. A later `-install` over it has to name the same two paths. On Linux and
+macOS a removal asks the running service which database it has open, so
+`-uninstall -purge` of a service that is stopped wants the path with `-db`. An
+install at paths of its own:
 
 ```bash
 sudo ./tunnel-manager-linux-amd64 -install -bin /opt/tunnel-manager/tunnel-manager \
@@ -1421,10 +1427,9 @@ The entries other programs keep there are left as they were. An install that
 cannot take the deletions back fails rather than leave a service that stops
 starting at the next boot.
 
-**Only the Linux path has been run.** The macOS and the Windows backends are
-built and checked by the compiler, by the vet tool for their platform and by unit
-tests that hold the plist and the service configuration they produce. Neither has
-been installed, started or removed on the system it is for.
+**The service has been installed, restarted, stopped and removed on all three.**
+On Windows that was Windows Server 2025, and on macOS it was macOS 15 on Intel
+and macOS 26 on Apple Silicon.
 
 ### From source
 
@@ -2709,8 +2714,7 @@ gone and before the answer:
 The data directory is checked the way `-purge` checks it and is then removed with
 everything under it. A directory that holds more than this installation - the
 root of a disk, `/var/lib`, a home directory - is kept, and the reason is in the
-answer. Only the Linux column has been run; the macOS and the Windows ones are
-built and unit tested.
+answer.
 
 What could not go is listed with the reason, and the rest goes all the same. The
 one exception is the program file, which stays while the service entry does: it
