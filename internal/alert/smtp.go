@@ -313,6 +313,23 @@ func headerValue(value string) string {
 	return strings.Join(strings.Fields(value), " ")
 }
 
+// addressHeader writes addresses into a header, with a name beside one that is
+// not ASCII as an encoded word (RFC 2047), the way the subject is.
+func addressHeader(addresses ...string) string {
+	written := make([]string, 0, len(addresses))
+
+	for _, address := range addresses {
+		parsed, err := mail.ParseAddress(address)
+		if err == nil && parsed.Name != "" {
+			address = parsed.String()
+		}
+
+		written = append(written, headerValue(address))
+	}
+
+	return strings.Join(written, ", ")
+}
+
 // kindNames is how each kind is written in a message.
 var kindNames = map[string]string{
 	KindServicePort:  "service port",
@@ -347,8 +364,8 @@ func message(config SMTPConfig, event Event, now time.Time) []byte {
 
 	var b strings.Builder
 
-	b.WriteString("From: " + headerValue(config.From) + "\r\n")
-	b.WriteString("To: " + headerValue(strings.Join(config.To, ", ")) + "\r\n")
+	b.WriteString("From: " + addressHeader(config.From) + "\r\n")
+	b.WriteString("To: " + addressHeader(config.To...) + "\r\n")
 	b.WriteString("Subject: " + mimeHeader(headerValue(subject)) + "\r\n")
 	b.WriteString("Date: " + now.Format(time.RFC1123Z) + "\r\n")
 	b.WriteString("MIME-Version: 1.0\r\n")

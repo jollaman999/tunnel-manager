@@ -13,6 +13,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"slices"
 	"strings"
@@ -706,5 +707,45 @@ func TestARefusedRecipientDoesNotSilenceTheOthers(t *testing.T) {
 				t.Errorf("logged %d as sent and %d as failed, want %v and 1", sent, failed, tc.sent)
 			}
 		})
+	}
+}
+
+// TestANameBesideAnAddressIsEncoded is a sender and a recipient with a name
+// that is not ASCII, which a header may not carry as it is.
+func TestANameBesideAnAddressIsEncoded(t *testing.T) {
+	config := SMTPConfig{
+		From: "터널 알림 <tm@example.com>",
+		To:   []string{"당직 <oncall@example.net>", "ops@example.com", "Ops Team <team@example.com>"},
+	}
+
+	written := string(message(config, downEvent(), time.Now()))
+	headers, _, _ := strings.Cut(written, "\r\n\r\n")
+
+	for _, r := range headers {
+		if r > 127 {
+			t.Fatalf("a header carries %q as it is:\n%s", r, headers)
+		}
+	}
+
+	parsed, err := mail.ReadMessage(strings.NewReader(written))
+	if err != nil {
+		t.Fatalf("the message does not read back: %v", err)
+	}
+
+	for header, want := range map[string][]string{
+		"From": {config.From},
+		"To":   config.To,
+	} {
+		got, err := parsed.Header.AddressList(header)
+		if err != nil || len(got) != len(want) {
+			t.Fatalf("%s reads back as %v: %v", header, got, err)
+		}
+
+		for i := range want {
+			address, err := mail.ParseAddress(want[i])
+			if err != nil || *got[i] != *address {
+				t.Errorf("%s reads back as %v, want %s", header, got[i], want[i])
+			}
+		}
 	}
 }
