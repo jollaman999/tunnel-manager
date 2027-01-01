@@ -3,7 +3,7 @@
 # program is built with CGO_ENABLED=0, so a Go toolchain cross-compiles it by
 # being told where it is going. Left to run on the target instead, an image for
 # another architecture would compile the whole program under emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS builder
 
 RUN apt-get update && apt-get install -y bash
 
